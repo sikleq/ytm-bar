@@ -9,7 +9,7 @@ public readonly record struct Span(int Left, int Right)
 /// <summary>Выбор места для виджета на панели задач. Чистая логика, без Win32.</summary>
 public static class TaskbarLayout
 {
-    public const int Margin = 8;
+    public const int Margin = 6;
 
     /// <summary>
     /// Ищет свободный промежуток между элементами панели. Сначала промежуток прямо перед треем,
@@ -21,16 +21,24 @@ public static class TaskbarLayout
     /// когда открывается или закрывается программа. Запас не даёт виджету заехать на них до следующей проверки.
     /// </param>
     /// <returns>Место виджета или null, если места нет.</returns>
+    /// <param name="current">
+    /// Где виджет стоит сейчас. Пока его промежуток свободен, виджет остаётся в нём (может только подрасти или ужаться):
+    /// при открытом «Пуске» Windows отдаёт неполный список кнопок, и без этого виджет прыгал бы в «освободившееся» место.
+    /// </param>
     public static Span? FindSlot(Span frame, IEnumerable<Span> occupied, int trayLeft, int preferredWidth, int minWidth,
-        int reserve = 0)
+        int reserve = 0, Span? current = null)
     {
         var gaps = FreeGaps(frame, occupied);
         int Usable(Span gap) => gap.Width - 2 * Margin - reserve;
 
+        var home = current is { } c
+            ? gaps.Where(g => g.Left <= c.Left && c.Right <= g.Right && Usable(g) >= minWidth).Cast<Span?>().FirstOrDefault()
+            : null;
         var trayGap = gaps.Where(g => g.Right == trayLeft).Cast<Span?>().FirstOrDefault();
-        Span? chosen = trayGap is { } t && Usable(t) >= preferredWidth
-            ? t
-            : gaps.Where(g => Usable(g) >= minWidth).OrderByDescending(g => g.Width).Cast<Span?>().FirstOrDefault();
+        Span? chosen = home
+            ?? (trayGap is { } t && Usable(t) >= preferredWidth
+                ? t
+                : gaps.Where(g => Usable(g) >= minWidth).OrderByDescending(g => g.Width).Cast<Span?>().FirstOrDefault());
         if (chosen is not { } gap)
             return null;
 
@@ -66,6 +74,14 @@ public static class TaskbarLayout
         var widest = gaps.Where(g => g.Width - 2 * Margin >= width).OrderByDescending(g => g.Width).FirstOrDefault();
         return widest.Width > 0 ? new Span(widest.Left + Margin, widest.Left + Margin + width) : null;
     }
+
+    /// <summary>Место всё ещё свободно: целиком внутри одного свободного промежутка.</summary>
+    public static bool StillFree(Span span, Span frame, IEnumerable<Span> occupied) =>
+        FreeGaps(frame, occupied).Any(g => g.Left <= span.Left && span.Right <= g.Right);
+
+    /// <summary>Место группы делится на виджет (слева) и блок громкости (справа, через зазор gap).</summary>
+    public static (Span Widget, Span Volume) SplitGroup(Span group, int volumeWidth, int gap) =>
+        (new Span(group.Left, group.Right - volumeWidth - gap), new Span(group.Right - volumeWidth, group.Right));
 
     public static IReadOnlyList<Span> FreeGaps(Span frame, IEnumerable<Span> occupied)
     {

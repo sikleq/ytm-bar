@@ -15,6 +15,8 @@
     <!-- Нужен для LibraryImport (вызовы dwmapi/user32) -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Иконка: python tools/gen_app_icon.py -->
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <!-- WFO0003 про DPI в манифесте относится к WinForms-приложениям; здесь WPF, а WinForms только для трея -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>
@@ -27,6 +29,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Assets\*.js" />
+    <Resource Include="Assets\app.ico" />
   </ItemGroup>
 
   <ItemGroup>

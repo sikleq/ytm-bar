@@ -68,6 +68,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
                 (BarsPlacement.NextToWidget, "Рядом с виджетом"),
                 (BarsPlacement.Hidden, "Не показывать")),
         ]);
+        yield return Toggle("Блок громкости на панели", current.ShowVolumeBlock, s => s with { ShowVolumeBlock = !s.ShowVolumeBlock });
         yield return Toggle("Включать клип, а не трек", current.ShowVideo, s => s with { ShowVideo = !s.ShowVideo });
         yield return Toggle("Запускать вместе с Windows", current.StartWithWindows, s => s with { StartWithWindows = !s.StartWithWindows });
     }

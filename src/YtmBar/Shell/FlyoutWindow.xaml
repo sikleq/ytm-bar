@@ -92,7 +92,9 @@
                         <Button x:Name="MixButton" Style="{StaticResource SmallIconButton}" AutomationProperties.Name="Микс"
                                 Content="{StaticResource Icon.Sensors}" Click="OnMix" />
                     </StackPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- Основные кнопки отдельным блоком-«таблеткой» -->
+                    <Border Grid.Column="1" Style="{StaticResource BlockArea}" CornerRadius="24" Padding="4,2" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Button x:Name="ShuffleButton" Style="{StaticResource SmallIconButton}" AutomationProperties.Name="Перемешать"
                                 ToolTip="Перемешать очередь" Content="{StaticResource Icon.Shuffle}" Click="OnShuffle" />
                         <Button Style="{StaticResource IconButton}" Width="36" Height="36" Tag="22" AutomationProperties.Name="Предыдущий"
@@ -104,10 +106,12 @@
                         <Button x:Name="RepeatButton" Style="{StaticResource SmallIconButton}" AutomationProperties.Name="Повтор"
                                 Content="{StaticResource Icon.Repeat}" Click="OnRepeat" />
                     </StackPanel>
+                    </Border>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <Button x:Name="ClipButton" Style="{StaticResource SmallIconButton}" AutomationProperties.Name="Клип"
                                 Content="{StaticResource Icon.SmartDisplay}" Click="OnClip" />
-                        <Button Style="{StaticResource SmallIconButton}" AutomationProperties.Name="Открыть YouTube Music"
+                        <!-- Глиф open_in_new выше соседей (720 против 640 единиц): размер 18 выравнивает верх и низ -->
+                        <Button Style="{StaticResource SmallIconButton}" Tag="18" AutomationProperties.Name="Открыть YouTube Music"
                                 ToolTip="Открыть YouTube Music" Content="{StaticResource Icon.OpenInNew}" Click="OnOpenApp" />
                     </StackPanel>
                 </Grid>

@@ -1,46 +1,25 @@
-using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Drawing = System.Drawing;
+using Forms = System.Windows.Forms;
 
 namespace YtmBar.Shell;
 
-/// <summary>Значок приложения: красный круг с нотой (Material Symbols «music_note»). Рисуется в коде, без файлов.</summary>
+/// <summary>Иконка приложения из Assets/app.ico (эквалайзер на градиенте «закат», tools/gen_app_icon.py).</summary>
 public static class AppIcon
 {
-    private static readonly Color Red = Color.FromRgb(0xFF, 0x00, 0x33);
+    private static readonly Uri IconUri = new("pack://application:,,,/Assets/app.ico", UriKind.Absolute);
 
-    public static ImageSource Image(int size = 64) => Render(size);
+    /// <summary>Для окна: WPF сам выбирает подходящий размер из .ico.</summary>
+    public static ImageSource Image() => BitmapFrame.Create(IconUri);
 
-    /// <summary>Значок для трея. Вызывать один раз: дескриптор живёт до выхода из приложения.</summary>
-    public static Drawing.Icon TrayIcon(int size = 32)
+    /// <summary>Для трея: кадр размера маленькой системной иконки (16 при 100%, 20 при 125% и т.д.).</summary>
+    public static Drawing.Icon TrayIcon()
     {
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(Render(size)));
-        using var stream = new MemoryStream();
-        encoder.Save(stream);
-        stream.Position = 0;
-        using var bitmap = new Drawing.Bitmap(stream);
-        return Drawing.Icon.FromHandle(bitmap.GetHicon());
-    }
-
-    private static BitmapSource Render(int size)
-    {
-        var note = (Geometry)Application.Current.FindResource("Icon.MusicNote");
-        var visual = new DrawingVisual();
-        using (var dc = visual.RenderOpen())
-        {
-            dc.DrawEllipse(new SolidColorBrush(Red), null, new Point(size / 2.0, size / 2.0), size / 2.0, size / 2.0);
-            var scale = size * 0.62 / 960.0;
-            var offset = (size - 960 * scale) / 2;
-            dc.PushTransform(new MatrixTransform(scale, 0, 0, scale, offset, offset));
-            dc.DrawGeometry(Brushes.White, null, note);
-            dc.Pop();
-        }
-        var bitmap = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
-        bitmap.Render(visual);
-        bitmap.Freeze();
-        return bitmap;
+        var info = Application.GetResourceStream(IconUri)
+            ?? throw new InvalidOperationException("Нет ресурса Assets/app.ico");
+        using var stream = info.Stream;
+        return new Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize);
     }
 }

@@ -100,8 +100,75 @@
     return click(chip.querySelector('a, button, [role=button]') || chip);
   }
 
+  // ---------- мгновенные «следующий/предыдущий» ----------
+  // Сайт грузит следующую песню 0,5–1 с, и до этого отдаёт старое название. Поэтому сразу после клика
+  // показываем песню из очереди, пока плеер не переключится (или не пройдёт PENDING_TRACK_MS).
+  const PENDING_TRACK_MS = 4000;
+  const PREVIOUS_RESTARTS_AFTER_S = 3; // после 3 секунд «назад» на сайте перематывает текущую песню в начало
+  let pendingTrack = null;
+
+  function queueNeighbour(offset) {
+    const items = [...document.querySelectorAll('ytmusic-player-queue ytmusic-player-queue-item')];
+    // Текущую песню в очереди ищем по названию: отметка selected иногда остаётся сразу на двух элементах,
+    // а videoId в очереди и в плеере различаются у трека и его клипа.
+    const md = navigator.mediaSession && navigator.mediaSession.metadata;
+    const title = (md && md.title) || '';
+    const titleOf = (i) => { const el = i.querySelector('.song-title'); return el ? el.textContent.trim() : ''; };
+    const selected = items.map((i, n) => (i.hasAttribute('selected') ? n : -1)).filter((n) => n >= 0);
+    const index = selected.find((n) => titleOf(items[n]) === title)
+      ?? items.findIndex((i) => titleOf(i) === title && title !== '')
+      ?? -1;
+    const item = index >= 0 ? items[index + offset] : null;
+    if (!item) return null;
+    const data = item.data || {};
+    const thumbs = (data.thumbnail && data.thumbnail.thumbnails) || [];
+    const text = (sel) => { const el = item.querySelector(sel); return el ? el.textContent.trim() : ''; };
+    return {
+      videoId: data.videoId || '',
+      title: text('.song-title'),
+      artist: text('.byline'),
+      artwork: thumbs.length ? thumbs[thumbs.length - 1].url : '',
+    };
+  }
+
+  function skip(offset) {
+    const p = player();
+    const restartOnly = offset < 0 && p && p.getCurrentTime && p.getCurrentTime() > PREVIOUS_RESTARTS_AFTER_S;
+    const target = restartOnly ? null : queueNeighbour(offset);
+    const ok = click($(offset > 0 ? 'ytmusic-player-bar .next-button' : 'ytmusic-player-bar .previous-button'));
+    if (ok && target && target.title) {
+      pendingTrack = { ...target, fromVideoId: currentVideoId(), until: Date.now() + PENDING_TRACK_MS };
+      pushState();
+    }
+    return ok;
+  }
+
+  function applyPending(s) {
+    if (!pendingTrack) return s;
+    if (Date.now() > pendingTrack.until || s.videoId !== pendingTrack.fromVideoId) {
+      pendingTrack = null;
+      return s;
+    }
+    return { ...s, videoId: pendingTrack.videoId || s.videoId, title: pendingTrack.title, artist: pendingTrack.artist,
+      artwork: pendingTrack.artwork || s.artwork, position: 0, playing: true, likeStatus: '' };
+  }
+
+  // Ctrl+Z на странице: отменить последний лайк/дизлайк. e.code, чтобы работало и в русской раскладке.
+  // В полях ввода (поиск сайта) Ctrl+Z остаётся обычной отменой текста.
+  document.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyZ')) return;
+    const t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA)$/.test(t.tagName))) return;
+    e.preventDefault();
+    post({ type: 'command', name: 'undo' });
+  }, true);
+
   // ---------- состояние ----------
   function state() {
+    return applyPending(rawState());
+  }
+
+  function rawState() {
     const p = player();
     const md = navigator.mediaSession && navigator.mediaSession.metadata;
     const data = p && p.getVideoData ? p.getVideoData() : null;
@@ -480,8 +547,8 @@
   window.__ytmBar = {
     state,
     playPause: () => click($('#play-pause-button')),
-    next: () => click($('ytmusic-player-bar .next-button')),
-    previous: () => click($('ytmusic-player-bar .previous-button')),
+    next: () => skip(1),
+    previous: () => skip(-1),
     like: () => { const r = likeRenderer(); return click(r && r.querySelectorAll('button')[0]); },
     dislike: () => { const r = likeRenderer(); return click(r && r.querySelectorAll('button')[1]); },
     seek: (seconds) => { const p = player(); if (!p || !p.seekTo) return false; p.seekTo(Math.max(0, seconds), true); pushState(); return true; },

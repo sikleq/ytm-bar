@@ -236,6 +236,52 @@
         </Setter>
     </Style>
 
+    <!-- Тот же тонкий ползунок, вертикальный (громкость над блоком на панели задач): заливка снизу до центра ручки -->
+    <Style x:Key="ThinSliderVertical" TargetType="Slider">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsMoveToPointEnabled" Value="True" />
+        <Setter Property="Orientation" Value="Vertical" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Slider">
+                    <Grid Width="20" Background="{StaticResource HitTest}">
+                        <Border x:Name="Rail" Width="4" CornerRadius="2.5" HorizontalAlignment="Center"
+                                Background="{DynamicResource Track}" />
+                        <Border x:Name="Fill" Width="4" CornerRadius="2.5" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                                Background="{DynamicResource Fg}">
+                            <Border.Height>
+                                <MultiBinding Converter="{StaticResource SliderFill}" ConverterParameter="12">
+                                    <Binding Path="Value" RelativeSource="{RelativeSource TemplatedParent}" />
+                                    <Binding Path="Minimum" RelativeSource="{RelativeSource TemplatedParent}" />
+                                    <Binding Path="Maximum" RelativeSource="{RelativeSource TemplatedParent}" />
+                                    <Binding Path="ActualHeight" RelativeSource="{RelativeSource TemplatedParent}" />
+                                </MultiBinding>
+                            </Border.Height>
+                        </Border>
+                        <Track x:Name="PART_Track" IsDirectionReversed="True">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Command="Slider.DecreaseLarge" Opacity="0" Focusable="False" />
+                            </Track.DecreaseRepeatButton>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Command="Slider.IncreaseLarge" Opacity="0" Focusable="False" />
+                            </Track.IncreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb Width="12" Height="12">
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Ellipse Fill="{DynamicResource Fg}" />
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                        </Track>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Фильтр микса: «таблетка», выбранный залит цветом текста -->
     <Style x:Key="Chip" TargetType="ToggleButton">
         <Setter Property="Focusable" Value="False" />

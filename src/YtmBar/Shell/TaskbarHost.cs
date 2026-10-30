@@ -13,15 +13,20 @@ namespace YtmBar.Shell;
 /// </summary>
 public sealed class TaskbarHost
 {
-    // Запас под сдвиг значков по центру панели (полкнопки), см. TaskbarLayout.FindSlot.
-    private const double IconShiftReserveDip = 24;
+    // Запас под сдвиг значков по центру панели, см. TaskbarLayout.FindSlot. Полкнопки (22) давали слишком
+    // большой зазор до «Пуска»; при сдвиге больше запаса виджет переставится на следующем тике (≤1 с).
+    private const double IconShiftReserveDip = 10;
     private const double MiniWidthDip = 320;
     private const double MiniHeightDip = 180;
     private const double MiniGapDip = 8;
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(1);
 
+    // Зазор между виджетом и блоком громкости.
+    private const double GroupGapDip = 4;
+
     private readonly TaskbarWidget _widget;
     private readonly TaskbarBars _bars;
+    private readonly TaskbarVolume _volume;
     private readonly SettingsService _settings;
     private readonly DispatcherTimer _timer;
     private PlayerState _state = PlayerState.Empty;
@@ -31,12 +36,16 @@ public sealed class TaskbarHost
     private AppSettings? _lookFor;
     private AudioSpectrum? _audio;
     private PlayerBridge? _player;
+    private Span? _groupSpan;
+    private Span? _barsSpan;
+    private (BarsPlacement, int)? _barsKey;
     private string _lastProblem = "";
 
-    public TaskbarHost(TaskbarWidget widget, TaskbarBars bars, SettingsService settings)
+    public TaskbarHost(TaskbarWidget widget, TaskbarBars bars, TaskbarVolume volume, SettingsService settings)
     {
         _widget = widget;
         _bars = bars;
+        _volume = volume;
         _settings = settings;
         _timer = new DispatcherTimer { Interval = Interval };
         _timer.Tick += async (_, _) => await TickSafelyAsync();
@@ -47,6 +56,7 @@ public sealed class TaskbarHost
     {
         _widget.EnsureCreated();
         _bars.EnsureCreated();
+        _volume.EnsureCreated();
         _timer.Start();
         _ = TickSafelyAsync();
     }
@@ -55,6 +65,7 @@ public sealed class TaskbarHost
     {
         _player = player;
         _widget.Attach(player);
+        _volume.Attach(player);
         player.StateChanged += (_, state) => OnState(state);
         OnState(player.State);
     }
@@ -65,6 +76,17 @@ public sealed class TaskbarHost
         _audio?.Dispose();
         _widget.Close();
         _bars.Close();
+        _volume.Close();
+    }
+
+    /// <summary>Где блок громкости (пиксели экрана) и рабочая область монитора — для ползунка над ним.</summary>
+    internal (PixelRect Block, PixelRect WorkArea)? VolumePlacement()
+    {
+        if (_snapshot is not { } snap || _volume.ScreenSpan is not { } span)
+            return null;
+        var area = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(span.Left, snap.Bounds.Top)).WorkingArea;
+        return (new PixelRect(span.Left, snap.Bounds.Top, span.Width, snap.Height),
+            new PixelRect(area.Left, area.Top, area.Width, area.Height));
     }
 
     /// <summary>Где сейчас виджет (пиксели экрана) и рабочая область его монитора.</summary>
@@ -150,28 +172,48 @@ public sealed class TaskbarHost
 
     private void Layout(TaskbarSnapshot snapshot)
     {
-        if (!_widget.EnsureParent(snapshot.Handle) || !_bars.EnsureParent(snapshot.Handle))
+        if (!_widget.EnsureParent(snapshot.Handle) || !_bars.EnsureParent(snapshot.Handle) || !_volume.EnsureParent(snapshot.Handle))
             return;
         var frame = new Span(snapshot.Bounds.Left, snapshot.Bounds.Right);
         var scale = snapshot.Scale;
 
-        var widgetSlot = TaskbarLayout.FindSlot(frame, snapshot.Occupied, snapshot.TrayLeft,
-            (int)(TaskbarWidget.PreferredWidthDip * scale), (int)(TaskbarWidget.MinWidthDip * scale),
-            (int)(IconShiftReserveDip * scale));
-        if (widgetSlot is { } ws)
+        // Виджет и блок громкости ищут место вместе: громкость встаёт справа от виджета (у «Пуска»).
+        var withVolume = _settings.Current.ShowVolumeBlock;
+        var extra = withVolume ? (int)((TaskbarVolume.WidthDip + GroupGapDip) * scale) : 0;
+        var groupSlot = TaskbarLayout.FindSlot(frame, snapshot.Occupied, snapshot.TrayLeft,
+            (int)(TaskbarWidget.PreferredWidthDip * scale) + extra, (int)(TaskbarWidget.MinWidthDip * scale) + extra,
+            (int)(IconShiftReserveDip * scale), _groupSpan);
+        _groupSpan = groupSlot;
+        if (groupSlot is { } group)
         {
+            var (ws, vs) = withVolume
+                ? TaskbarLayout.SplitGroup(group, (int)(TaskbarVolume.WidthDip * scale), (int)(GroupGapDip * scale))
+                : (group, default);
             _widget.SetWidthDip(ws.Width / scale);
             _widget.PlaceAt(snapshot, ws);
+            if (withVolume)
+                _volume.PlaceAt(snapshot, vs);
+            else
+                _volume.HideChild();
             _lastProblem = "";
         }
         else
         {
             Problem("На панели задач нет свободного места для виджета");
             _widget.HideChild();
+            _volume.HideChild();
         }
 
-        var barsSlot = TaskbarLayout.FindBarsSlot(frame, snapshot.Occupied, snapshot.TrayLeft, widgetSlot,
-            (int)(TaskbarBars.WidthDip(_settings.Current.BarsWidth) * scale), _settings.Current.BarsPlacement);
+        // «Рядом с виджетом» для полосок — после всей группы. Полоски тоже «липкие»: остаются на месте, пока оно свободно
+        // и не поменялись их настройки (ширина, место).
+        var barsWidth = (int)(TaskbarBars.WidthDip(_settings.Current.BarsWidth) * scale);
+        var barsKey = (_settings.Current.BarsPlacement, barsWidth);
+        var occupiedWithGroup = groupSlot is { } g ? snapshot.Occupied.Append(g).ToList() : snapshot.Occupied.ToList();
+        var barsSlot = _barsSpan is { } prev && _barsKey == barsKey && TaskbarLayout.StillFree(prev, frame, occupiedWithGroup)
+            ? prev
+            : TaskbarLayout.FindBarsSlot(frame, snapshot.Occupied, snapshot.TrayLeft, groupSlot, barsWidth, _settings.Current.BarsPlacement);
+        _barsSpan = barsSlot;
+        _barsKey = barsKey;
         if (barsSlot is { } bs)
             _bars.PlaceAt(snapshot, bs);
         else
@@ -182,6 +224,7 @@ public sealed class TaskbarHost
     {
         _widget.HideChild();
         _bars.HideChild();
+        _volume.HideChild();
     }
 
     private void ApplyLook()
@@ -195,6 +238,7 @@ public sealed class TaskbarHost
         var ink = light ? Color.FromRgb(0x1A, 0x1A, 0x1A) : Colors.White;
         _widget.ApplyInk(ink);
         _bars.ApplyLook(settings, ink, _widget.BlockBrush);
+        _volume.ApplyLook(ink, _widget.BlockBrush, _widget.BlockHoverBrush);
         UpdateAudio(settings);
     }
 

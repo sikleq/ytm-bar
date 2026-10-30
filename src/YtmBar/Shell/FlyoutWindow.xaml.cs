@@ -13,7 +13,7 @@ using YtmBar.Player;
 namespace YtmBar.Shell;
 
 /// <summary>Что всплывающее окно просит сделать у приложения.</summary>
-public sealed record FlyoutActions(Action OpenMainWindow, Func<Task> ToggleMini);
+public sealed record FlyoutActions(Action OpenMainWindow, Func<Task> ToggleMini, Func<Task> Undo);
 
 /// <summary>
 /// Всплывающее окно плеера над виджетом: перемотка, громкость, повтор, фильтры микса.
@@ -55,10 +55,16 @@ public partial class FlyoutWindow : Window
             if (!_settings.Current.FlyoutPinned && !VolumePopup.IsOpen)
                 AnimateHide();
         };
-        PreviewKeyDown += (_, e) =>
+        PreviewKeyDown += async (_, e) =>
         {
             if (e.Key == Key.Escape)
                 AnimateHide();
+            // Ctrl+Z: отменить последний лайк/дизлайк (Key.Z — физическая клавиша, работает и в русской раскладке).
+            else if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                e.Handled = true;
+                await _actions.Undo();
+            }
         };
         // Окно-инструмент: не попадает в Alt+Tab.
         SourceInitialized += (_, _) =>

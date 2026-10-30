@@ -80,6 +80,8 @@ public partial class TaskbarWidget : TaskbarChildWindow
     /// <summary>Тот же цвет блока, что у виджета: полоски оформлены так же.</summary>
     public Brush BlockBrush => (Brush)Resources["Block"];
 
+    public Brush BlockHoverBrush => (Brush)Resources["BlockHover"];
+
     private void SetCompact(bool compact)
     {
         if (compact == _compact)

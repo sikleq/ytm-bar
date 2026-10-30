@@ -20,6 +20,8 @@ public partial class App : Application
     private TrayIcon? _tray;
     private TaskbarHost? _taskbar;
     private FlyoutWindow? _flyout;
+    private VolumePopupWindow? _volumePopup;
+    private readonly LikeHistory _likes = new();
     private PlayerBridge? _player;
     private bool _restored;
 
@@ -47,9 +49,10 @@ public partial class App : Application
         _window = new MainWindow();
         var menu = new SettingsMenu(_settings, _window.ShowFromTray, ExitApp);
         _tray = new TrayIcon(_window.ShowFromTray, ExitApp, menu);
-        _flyout = new FlyoutWindow(new FlyoutActions(_window.ShowFromTray, ToggleMiniAsync), _settings);
+        _flyout = new FlyoutWindow(new FlyoutActions(_window.ShowFromTray, ToggleMiniAsync, UndoAsync), _settings);
+        _volumePopup = new VolumePopupWindow();
         var widget = new TaskbarWidget(new WidgetActions(ToggleFlyout, ToggleMiniAsync, menu.ShowAtCursor));
-        _taskbar = new TaskbarHost(widget, new TaskbarBars(menu.ShowAtCursor), _settings);
+        _taskbar = new TaskbarHost(widget, new TaskbarBars(menu.ShowAtCursor), new TaskbarVolume(ToggleVolumePopup), _settings);
 
         _window.PlayerReady += (_, player) =>
         {
@@ -57,7 +60,12 @@ public partial class App : Application
             _tray.Attach(player);
             _taskbar.Attach(player);
             _flyout.Attach(player);
-            player.StateChanged += (_, state) => RememberSession(state);
+            _volumePopup.Attach(player);
+            player.StateChanged += (_, state) =>
+            {
+                RememberSession(state);
+                _likes.Observe(state);
+            };
             player.CommandReceived += async (_, command) =>
             {
                 if (command == PageCommand.ExitMini)
@@ -68,6 +76,8 @@ public partial class App : Application
                     ResetMini();
                 else if (command == PageCommand.ToggleFlyout)
                     ToggleFlyout();
+                else if (command == PageCommand.Undo)
+                    await UndoAsync();
             };
         };
         _window.PageLoaded += async (_, _) => await OnPageLoadedAsync();
@@ -147,6 +157,21 @@ public partial class App : Application
             _window?.MoveMini(rect);
     }
 
+    // Ctrl+Z: вернуть отметку «нравится/не нравится» текущей песни, какой она была до последнего изменения.
+    private async Task UndoAsync()
+    {
+        if (_player is null || _likes.Undo(_player.State) is not { } button)
+            return;
+        await (button == LikeButton.Like ? _player.LikeAsync() : _player.DislikeAsync());
+    }
+
+    private void ToggleVolumePopup()
+    {
+        if (_volumePopup is null || _taskbar?.VolumePlacement() is not { } placement)
+            return;
+        _volumePopup.Toggle(placement.Block, placement.WorkArea);
+    }
+
     private void ToggleFlyout()
     {
         if (_flyout is null || _taskbar?.WidgetPlacement() is not { } placement)
@@ -187,6 +212,7 @@ public partial class App : Application
         _tray = null;
         _taskbar?.Close();
         _flyout?.Close();
+        _volumePopup?.Close();
         _window?.CloseForExit();
         Shutdown();
     }

@@ -43,6 +43,8 @@ public enum PageCommand
     ResetMini,
     /// <summary>Открыть или закрыть всплывающее окно плеера (то же, что клик по названию в виджете).</summary>
     ToggleFlyout,
+    /// <summary>Ctrl+Z: отменить последний лайк/дизлайк.</summary>
+    Undo,
 }
 
 public static class PageCommands
@@ -55,6 +57,7 @@ public static class PageCommands
             "toggleMini" => PageCommand.ToggleMini,
             "resetMini" => PageCommand.ResetMini,
             "toggleFlyout" => PageCommand.ToggleFlyout,
+            "undo" => PageCommand.Undo,
             _ => null,
         };
 }

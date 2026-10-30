@@ -74,6 +74,9 @@ public sealed record AppSettings
     /// <summary>Полоски двигаются под звук из колонок, а не случайно.</summary>
     public bool BarsReactToSound { get; init; } = true;
 
+    /// <summary>Блок громкости на панели задач рядом с виджетом.</summary>
+    public bool ShowVolumeBlock { get; init; } = true;
+
     public LastSession? LastSession { get; init; }
 
     /// <summary>Куда пользователь перетащил мини-экран клипа (пиксели экрана); null: над виджетом.</summary>

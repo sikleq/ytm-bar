@@ -39,8 +39,39 @@ public sealed class TaskbarLayoutTests
         var slot = TaskbarLayout.FindSlot(Frame, OwnerTaskbar, trayLeft: 1668, preferredWidth: 320, minWidth: 180,
             reserve: 24);
 
-        // Промежуток 158–430: слева отступ 8, справа отступ 8 и запас 24 под сдвиг значков.
-        Assert.Equal(new Span(166, 430 - TaskbarLayout.Margin - 24), slot);
+        // Промежуток 158–430: слева отступ, справа отступ и запас 24 под сдвиг значков.
+        Assert.Equal(new Span(158 + TaskbarLayout.Margin, 430 - TaskbarLayout.Margin - 24), slot);
+    }
+
+    [Fact]
+    public void FindSlot_StaysInCurrentGap_WhenStartMenuHidesIcons()
+    {
+        var current = TaskbarLayout.FindSlot(Frame, OwnerTaskbar, 1668, 320, 180);
+        // «Пуск» открыт: Windows отдала только виджеты погоды и трей — справа «появилось» огромное место.
+        Span[] partial = [new(6, 158), new(430, 475), new(1668, 1920)];
+
+        var slot = TaskbarLayout.FindSlot(Frame, partial, 1668, 320, 180, current: current);
+
+        Assert.Equal(current, slot);
+    }
+
+    [Fact]
+    public void FindSlot_MovesAway_WhenCurrentGapIsTaken()
+    {
+        var current = new Span(166, 420);
+        Span[] crowded = [new(6, 158), new(200, 1491), new(1668, 1920)];
+
+        var slot = TaskbarLayout.FindSlot(Frame, crowded, 1668, 320, 150, current: current);
+
+        Assert.NotNull(slot);
+        Assert.True(slot.Value.Left >= 1491, $"виджет должен уйти к трею, а он в {slot}");
+    }
+
+    [Fact]
+    public void StillFree_IsFalse_WhenSomethingOverlaps()
+    {
+        Assert.True(TaskbarLayout.StillFree(new Span(1600, 1650), Frame, OwnerTaskbar));
+        Assert.False(TaskbarLayout.StillFree(new Span(1480, 1530), Frame, OwnerTaskbar));
     }
 
     [Fact]
@@ -84,6 +115,15 @@ public sealed class TaskbarLayoutTests
     [Fact]
     public void FindBarsSlot_Hidden_ReturnsNull() =>
         Assert.Null(TaskbarLayout.FindBarsSlot(Frame, OwnerTaskbar, 1668, null, 54, BarsPlacement.Hidden));
+
+    [Fact]
+    public void SplitGroup_PutsVolumeOnTheRight()
+    {
+        var (widget, volume) = TaskbarLayout.SplitGroup(new Span(166, 398), volumeWidth: 40, gap: 4);
+
+        Assert.Equal(new Span(166, 354), widget);
+        Assert.Equal(new Span(358, 398), volume);
+    }
 
     [Fact]
     public void FreeGaps_MergesOverlappingElements()
