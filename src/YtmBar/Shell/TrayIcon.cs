@@ -4,20 +4,22 @@ using YtmBar.Player;
 
 namespace YtmBar.Shell;
 
-/// <summary>Значок в трее: показать окно, управление плеером, микс, выход.</summary>
+/// <summary>Значок в трее: показать окно, управление плеером, микс, настройки, выход.</summary>
 public sealed class TrayIcon : IDisposable
 {
     private readonly NotifyIcon _icon;
     private readonly ToolStripMenuItem _track;
     private readonly ToolStripMenuItem _playPause;
     private readonly ToolStripMenuItem _radio;
+    private readonly ToolStripMenuItem _settings;
     private PlayerBridge? _player;
 
-    public TrayIcon(Action showWindow, Action exitApp)
+    public TrayIcon(Action showWindow, Action exitApp, SettingsMenu settingsMenu)
     {
         _track = new ToolStripMenuItem("Ничего не играет") { Enabled = false };
         _playPause = new ToolStripMenuItem("Играть", null, async (_, _) => await Run(p => p.PlayPauseAsync()));
-        _radio = new ToolStripMenuItem("Включить микс по этой песне", null, async (_, _) => await Run(p => p.StartRadioAsync()));
+        _radio = new ToolStripMenuItem("Включить или выключить микс", null, async (_, _) => await Run(p => p.ToggleMixAsync()));
+        _settings = new ToolStripMenuItem("Настройки");
 
         var menu = new ContextMenuStrip();
         menu.Items.AddRange(
@@ -29,9 +31,16 @@ public sealed class TrayIcon : IDisposable
             new ToolStripMenuItem("Предыдущий", null, async (_, _) => await Run(p => p.PreviousAsync())),
             _radio,
             new ToolStripSeparator(),
+            _settings,
             new ToolStripMenuItem("Открыть", null, (_, _) => showWindow()),
             new ToolStripMenuItem("Выход", null, (_, _) => exitApp()),
         ]);
+        // Подменю настроек собирается при каждом открытии, чтобы галочки были свежими.
+        menu.Opening += (_, _) =>
+        {
+            _settings.DropDownItems.Clear();
+            settingsMenu.Fill(_settings.DropDownItems);
+        };
 
         _icon = new NotifyIcon
         {
@@ -60,6 +69,7 @@ public sealed class TrayIcon : IDisposable
         _track.Text = state.HasTrack ? state.ToTrayText() : "Ничего не играет";
         _playPause.Text = state.Playing ? "Пауза" : "Играть";
         _playPause.Enabled = state.HasTrack;
+        _radio.Text = state.MixActive ? "Выключить микс" : "Включить микс по этой песне";
         _radio.Enabled = state.HasTrack;
     }
 

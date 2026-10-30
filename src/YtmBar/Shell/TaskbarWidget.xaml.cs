@@ -1,92 +1,152 @@
-using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
-using System.Windows.Threading;
 using YtmBar.Core;
 using YtmBar.Player;
 
 namespace YtmBar.Shell;
 
-/// <summary>
-/// Виджет внутри панели задач (идея FluentFlyout): окно становится дочерним окном Shell_TrayWnd
-/// и раз в пару секунд встаёт в свободное место между кнопками панели.
-/// </summary>
-public partial class TaskbarWidget : Window
-{
-    private const double PreferredWidthDip = 320;
-    private const double MinWidthDip = 210;
-    // Уже этого полоски прячутся, чтобы осталось место под название.
-    private const double BarsMinWidthDip = 300;
-    // Запас под сдвиг значков по центру панели (полкнопки), см. TaskbarLayout.FindSlot.
-    private const double IconShiftReserveDip = 24;
-    // Окно создаётся за пределами панели, чтобы до первой расстановки не мелькнуть поверх значков.
-    private const double OffscreenDip = -32000;
-    private const int CoverDecodePixels = 64;
-    private static readonly TimeSpan RepositionInterval = TimeSpan.FromSeconds(1);
+/// <summary>Что виджет просит сделать у приложения.</summary>
+public sealed record WidgetActions(Action ToggleMainWindow, Func<Task> ToggleMini, Action ShowMenu);
 
-    private readonly Action _toggleMainWindow;
-    private readonly DispatcherTimer _reposition;
+/// <summary>Плеер на панели задач: обложка, название, кнопки. Размещает его <see cref="TaskbarHost"/>.</summary>
+public partial class TaskbarWidget : TaskbarChildWindow
+{
+    public const double PreferredWidthDip = 430;
+    public const double MinWidthDip = 210;
+    // Уже этого вторые кнопки (микс, лайк, дизлайк, клип) переезжают в блок названия и видны при наведении.
+    private const double InlineSecondaryMinWidthDip = 400;
+    private const int CoverDecodePixels = 64;
+    private static readonly Duration Fade = new(TimeSpan.FromMilliseconds(120));
+
+    private readonly WidgetActions _actions;
     private PlayerBridge? _player;
     private PlayerState _state = PlayerState.Empty;
-    private IntPtr _hwnd;
-    private IntPtr _parent;
-    private bool _probing;
-    private bool _placed;
-    private bool? _lightTheme;
     private string _coverUrl = "";
-    private string _lastProblem = "";
+    private bool? _compact;
 
-    public TaskbarWidget(Action toggleMainWindow)
+    public TaskbarWidget(WidgetActions actions)
     {
         InitializeComponent();
-        _toggleMainWindow = toggleMainWindow;
-        Left = OffscreenDip;
-        Top = OffscreenDip;
-        _reposition = new DispatcherTimer { Interval = RepositionInterval };
-        _reposition.Tick += async (_, _) => await RepositionSafelyAsync();
+        _actions = actions;
+        // Подсказка показывается и у неактивной кнопки клипа, чтобы было понятно, почему она серая.
+        ToolTipService.SetShowOnDisabled(ClipButton, true);
+        SetCompact(true);
+        Apply(_state);
     }
 
-    // Таймер срабатывает каждую секунду: любая ошибка пишется в журнал один раз и не показывает окно ошибки.
-    private async Task RepositionSafelyAsync()
-    {
-        try
-        {
-            await RepositionAsync();
-        }
-        catch (Exception ex)
-        {
-            Problem($"Ошибка виджета: {ex}");
-        }
-    }
+    public void Attach(PlayerBridge player) => _player = player;
 
-    public void Attach(PlayerBridge player)
-    {
-        _player = player;
-        player.StateChanged += (_, state) => Apply(state);
-        Apply(player.State);
-    }
-
-    public void Start()
-    {
-        _hwnd = new WindowInteropHelper(this).EnsureHandle();
-        _reposition.Start();
-        _ = RepositionSafelyAsync();
-    }
-
-    private void Apply(PlayerState state)
+    public void Apply(PlayerState state)
     {
         _state = state;
         TitleText.Text = state.Title;
         ArtistText.Text = state.Artist;
         ShowPlaying(state.Playing);
         SetCover(state.Artwork);
-        if (!state.HasTrack)
-            HideWidget();
-        else if (!_placed)
-            _ = RepositionSafelyAsync();
+
+        MixButton.Foreground = (Brush)FindResource(state.MixActive ? "Active" : "Fg");
+        MixButton.ToolTip = state.MixActive ? "Выключить микс" : "Включить микс по этой песне";
+        LikeButton.Content = FindResource(state.Like == LikeStatus.Like ? "Icon.ThumbUpFilled" : "Icon.ThumbUp");
+        LikeButton.ToolTip = state.Like == LikeStatus.Like ? "Убрать отметку «Нравится»" : "Нравится";
+        DislikeButton.Content = FindResource(state.Like == LikeStatus.Dislike ? "Icon.ThumbDownFilled" : "Icon.ThumbDown");
+        DislikeButton.ToolTip = state.Like == LikeStatus.Dislike ? "Убрать отметку «Не нравится»" : "Не нравится";
+        ClipButton.Content = FindResource(state.Mini ? "Icon.SmartDisplayFilled" : "Icon.SmartDisplay");
+        ClipButton.ToolTip = state.Mini ? "Скрыть клип" : "Показать клип над панелью";
+        ClipButton.IsEnabled = state.HasVideo || state.Mini;
+        if (!ClipButton.IsEnabled)
+            ClipButton.ToolTip = "У этого трека нет клипа";
+    }
+
+    /// <summary>Узкий или широкий вид: зависит от того, сколько места нашлось на панели.</summary>
+    public void SetWidthDip(double widthDip) => SetCompact(widthDip < InlineSecondaryMinWidthDip);
+
+    public void ApplyInk(Color ink)
+    {
+        SolidColorBrush Tint(byte alpha) => new(Color.FromArgb(alpha, ink.R, ink.G, ink.B));
+        Resources["Fg"] = new SolidColorBrush(ink);
+        Resources["FgSubtle"] = Tint(0xB3);
+        Resources["Block"] = Tint(0x12);
+        Resources["BlockHover"] = Tint(0x1C);
+        Resources["Hover"] = Tint(0x1F);
+        Resources["Pressed"] = Tint(0x12);
+        Resources["CoverBack"] = Tint(0x33);
+        Apply(_state);
+    }
+
+    /// <summary>Тот же цвет блока, что у виджета: полоски оформлены так же.</summary>
+    public Brush BlockBrush => (Brush)Resources["Block"];
+
+    private void SetCompact(bool compact)
+    {
+        if (compact == _compact)
+            return;
+        _compact = compact;
+        if (Secondary.Parent is Panel parent)
+            parent.Children.Remove(Secondary);
+        if (compact)
+        {
+            // Поверх названия, ровно по центру всего блока (обе колонки: обложка и текст); видны при наведении.
+            Grid.SetColumn(Secondary, 0);
+            Grid.SetColumnSpan(Secondary, 2);
+            Secondary.HorizontalAlignment = HorizontalAlignment.Center;
+            InfoGrid.Children.Add(Secondary);
+            Secondary.Visibility = Visibility.Hidden;
+            Secondary.Opacity = 0;
+        }
+        else
+        {
+            Grid.SetColumnSpan(Secondary, 1);
+            Secondary.HorizontalAlignment = HorizontalAlignment.Left;
+            ControlsPanel.Children.Insert(0, Secondary);
+            Secondary.BeginAnimation(OpacityProperty, null);
+            Secondary.Visibility = Visibility.Visible;
+            Secondary.Opacity = 1;
+        }
+        TextPanel.BeginAnimation(OpacityProperty, null);
+        TextPanel.Opacity = 1;
+        Cover.BeginAnimation(OpacityProperty, null);
+        Cover.Opacity = 1;
+    }
+
+    private void OnRootMouseEnter(object sender, MouseEventArgs e)
+    {
+        if (_compact != true)
+            return;
+        Secondary.Visibility = Visibility.Visible;
+        Animate(Secondary, 1);
+        Animate(TextPanel, 0);
+        Animate(Cover, 0);
+    }
+
+    private void OnRootMouseLeave(object sender, MouseEventArgs e)
+    {
+        if (_compact != true)
+            return;
+        Animate(Secondary, 0, () =>
+        {
+            if (_compact == true && !Root.IsMouseOver)
+                Secondary.Visibility = Visibility.Hidden;
+        });
+        Animate(TextPanel, 1);
+        Animate(Cover, 1);
+    }
+
+    private static void Animate(UIElement element, double to, Action? done = null)
+    {
+        var animation = new DoubleAnimation(to, Fade) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        if (done is not null)
+            animation.Completed += (_, _) => done();
+        element.BeginAnimation(OpacityProperty, animation);
+    }
+
+    private void ShowPlaying(bool playing)
+    {
+        PlayPauseButton.Content = FindResource(playing ? "Icon.Pause" : "Icon.PlayArrow");
+        PlayPauseButton.ToolTip = playing ? "Пауза" : "Играть";
     }
 
     private void SetCover(string url)
@@ -109,122 +169,17 @@ public partial class TaskbarWidget : Window
         CoverBrush.ImageSource = image;
     }
 
-    private async Task RepositionAsync()
+    private void OnInfoClick(object sender, MouseButtonEventArgs e) => _actions.ToggleMainWindow();
+
+    private void OnRightClick(object sender, MouseButtonEventArgs e)
     {
-        if (_probing || _hwnd == IntPtr.Zero)
-            return;
-        _probing = true;
-        try
-        {
-            ApplyTheme();
-            if (!_state.HasTrack)
-            {
-                HideWidget();
-                return;
-            }
-            var snapshot = await Task.Run(() => TaskbarProbe.Take(Environment.ProcessId));
-            if (snapshot is null)
-            {
-                Problem("Панель задач не найдена");
-                HideWidget();
-                return;
-            }
-            if (snapshot.Handle != _parent || !Native.IsWindow(_parent))
-                AttachToTaskbar(snapshot.Handle);
-
-            var slot = TaskbarLayout.FindSlot(
-                new Span(snapshot.Bounds.Left, snapshot.Bounds.Right), snapshot.Occupied, snapshot.TrayLeft,
-                (int)(PreferredWidthDip * snapshot.Scale), (int)(MinWidthDip * snapshot.Scale),
-                (int)(IconShiftReserveDip * snapshot.Scale));
-            if (slot is not { } s)
-            {
-                Problem("На панели задач нет свободного места для виджета");
-                HideWidget();
-                return;
-            }
-            Place(snapshot, s);
-        }
-        // UIA бросает ElementNotAvailableException и COMException, когда Проводник перезапускается
-        // или панель перестраивается прямо во время обхода.
-        catch (Exception ex) when (ex is COMException or InvalidOperationException
-                                       or System.Windows.Automation.ElementNotAvailableException)
-        {
-            Problem($"Ошибка размещения виджета: {ex.Message}");
-        }
-        finally
-        {
-            _probing = false;
-        }
+        e.Handled = true;
+        _actions.ShowMenu();
     }
-
-    private void AttachToTaskbar(IntPtr taskbar)
-    {
-        var style = (long)Native.GetWindowLongPtr(_hwnd, Native.GwlStyle);
-        style = (style & ~Native.WsPopup) | Native.WsChild;
-        Native.SetWindowLongPtr(_hwnd, Native.GwlStyle, (IntPtr)style);
-        if (Native.SetParent(_hwnd, taskbar) == IntPtr.Zero && Marshal.GetLastPInvokeError() != 0)
-        {
-            Problem($"SetParent не сработал, код {Marshal.GetLastPInvokeError()}");
-            return;
-        }
-        _parent = taskbar;
-        _placed = false;
-        Log.Info("Виджет встроен в панель задач");
-    }
-
-    private void Place(TaskbarSnapshot snapshot, Span slot)
-    {
-        var point = new Native.Point { X = slot.Left, Y = snapshot.Bounds.Top };
-        Native.ScreenToClient(_parent, ref point);
-        Bars.Visibility = slot.Width / snapshot.Scale >= BarsMinWidthDip ? Visibility.Visible : Visibility.Collapsed;
-        if (!IsVisible)
-        {
-            // Сначала ставим окно на место скрытым, потом показываем: иначе WPF покажет его
-            // в старой точке, и оно на миг ляжет поверх закреплённых значков.
-            Native.SetWindowPos(_hwnd, Native.HwndTop, point.X, point.Y, slot.Width, snapshot.Height,
-                Native.SwpNoActivate);
-            Show();
-        }
-        // HWND_TOP: иначе слой XAML самой панели закрывает виджет.
-        Native.SetWindowPos(_hwnd, Native.HwndTop, point.X, point.Y, slot.Width, snapshot.Height,
-            Native.SwpNoActivate | Native.SwpShowWindow);
-        _placed = true;
-        _lastProblem = "";
-    }
-
-    private void HideWidget()
-    {
-        if (IsVisible)
-            Hide();
-        _placed = false;
-    }
-
-    private void ApplyTheme()
-    {
-        var light = SystemTheme.IsTaskbarLight();
-        if (_lightTheme == light)
-            return;
-        _lightTheme = light;
-        var ink = light ? Color.FromRgb(0x1A, 0x1A, 0x1A) : Colors.White;
-        Resources["Fg"] = new SolidColorBrush(ink);
-        Resources["FgSubtle"] = new SolidColorBrush(Color.FromArgb(0xB3, ink.R, ink.G, ink.B));
-        Resources["Hover"] = new SolidColorBrush(Color.FromArgb(0x1A, ink.R, ink.G, ink.B));
-        Resources["Pressed"] = new SolidColorBrush(Color.FromArgb(0x0F, ink.R, ink.G, ink.B));
-        Resources["CoverBack"] = new SolidColorBrush(Color.FromArgb(0x33, ink.R, ink.G, ink.B));
-    }
-
-    // Одна и та же проблема пишется в журнал один раз, а не каждые 2 секунды.
-    private void Problem(string message)
-    {
-        if (message == _lastProblem)
-            return;
-        _lastProblem = message;
-        Log.Warn(message);
-    }
-
-    private void OnInfoClick(object sender, MouseButtonEventArgs e) => _toggleMainWindow();
 
     private async void OnPrevious(object sender, RoutedEventArgs e) => await Run(p => p.PreviousAsync());
+
+    private async void OnNext(object sender, RoutedEventArgs e) => await Run(p => p.NextAsync());
 
     private async void OnPlayPause(object sender, RoutedEventArgs e)
     {
@@ -234,14 +189,13 @@ public partial class TaskbarWidget : Window
         await Run(p => p.PlayPauseAsync());
     }
 
-    private void ShowPlaying(bool playing)
-    {
-        PlayPauseButton.Content = FindResource(playing ? "Icon.Pause" : "Icon.PlayArrow");
-        PlayPauseButton.ToolTip = playing ? "Пауза" : "Играть";
-        Bars.Playing = playing;
-    }
+    private async void OnMix(object sender, RoutedEventArgs e) => await Run(p => p.ToggleMixAsync());
 
-    private async void OnNext(object sender, RoutedEventArgs e) => await Run(p => p.NextAsync());
+    private async void OnLike(object sender, RoutedEventArgs e) => await Run(p => p.LikeAsync());
+
+    private async void OnDislike(object sender, RoutedEventArgs e) => await Run(p => p.DislikeAsync());
+
+    private async void OnClip(object sender, RoutedEventArgs e) => await _actions.ToggleMini();
 
     private async Task Run(Func<PlayerBridge, Task<bool>> command)
     {

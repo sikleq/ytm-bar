@@ -11,4 +11,6 @@ public static class AppPaths
     public static string WebViewData { get; } = Path.Combine(DataRoot, "WebView2");
 
     public static string LogFile { get; } = Path.Combine(DataRoot, "log.txt");
+
+    public static string SettingsFile { get; } = Path.Combine(DataRoot, "settings.json");
 }

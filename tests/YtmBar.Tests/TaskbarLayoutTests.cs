@@ -1,3 +1,4 @@
+using YtmBar.Core;
 using YtmBar.Shell;
 
 namespace YtmBar.Tests;
@@ -49,6 +50,40 @@ public sealed class TaskbarLayoutTests
 
         Assert.Null(TaskbarLayout.FindSlot(Frame, full, trayLeft: 1000, preferredWidth: 320, minWidth: 180));
     }
+
+    [Fact]
+    public void FindBarsSlot_NearTray_HugsTray()
+    {
+        var widget = new Span(166, 398);
+
+        var slot = TaskbarLayout.FindBarsSlot(Frame, OwnerTaskbar, 1668, widget, 54, BarsPlacement.NearTray);
+
+        Assert.Equal(new Span(1668 - TaskbarLayout.Margin - 54, 1668 - TaskbarLayout.Margin), slot);
+    }
+
+    [Fact]
+    public void FindBarsSlot_NextToWidget_SitsRightAfterWidget_WhenFree()
+    {
+        var widget = new Span(166, 300);
+
+        var slot = TaskbarLayout.FindBarsSlot(Frame, OwnerTaskbar, 1668, widget, 54, BarsPlacement.NextToWidget);
+
+        Assert.Equal(new Span(300 + TaskbarLayout.Margin / 2, 300 + TaskbarLayout.Margin / 2 + 54), slot);
+    }
+
+    [Fact]
+    public void FindBarsSlot_NextToWidget_FallsBackToTray_WhenNoRoomAfterWidget()
+    {
+        var widget = new Span(166, 398); // до «Пуска» (430) остаётся 32 px, полоскам нужно 54
+
+        var slot = TaskbarLayout.FindBarsSlot(Frame, OwnerTaskbar, 1668, widget, 54, BarsPlacement.NextToWidget);
+
+        Assert.Equal(new Span(1668 - TaskbarLayout.Margin - 54, 1668 - TaskbarLayout.Margin), slot);
+    }
+
+    [Fact]
+    public void FindBarsSlot_Hidden_ReturnsNull() =>
+        Assert.Null(TaskbarLayout.FindBarsSlot(Frame, OwnerTaskbar, 1668, null, 54, BarsPlacement.Hidden));
 
     [Fact]
     public void FreeGaps_MergesOverlappingElements()

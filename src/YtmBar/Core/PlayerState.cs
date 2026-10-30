@@ -2,7 +2,15 @@ using System.Text.Json;
 
 namespace YtmBar.Core;
 
-/// <summary>Что сейчас играет. Приходит из player.js раз в секунду, если что-то изменилось.</summary>
+public enum LikeStatus
+{
+    Unknown,
+    Indifferent,
+    Like,
+    Dislike,
+}
+
+/// <summary>Что сейчас играет. Приходит из player.js по событиям видео и раз в секунду, если что-то изменилось.</summary>
 public sealed record PlayerState(
     string VideoId,
     string Title,
@@ -12,15 +20,19 @@ public sealed record PlayerState(
     int Position,
     int Duration,
     string PlaylistId,
-    bool SignedIn)
+    bool SignedIn,
+    LikeStatus Like = LikeStatus.Unknown,
+    bool HasVideo = false,
+    bool VideoMode = false,
+    bool MixActive = false,
+    bool Autoplay = false,
+    bool Mini = false)
 {
     public const int TrayTextLimit = 127;
 
     public static PlayerState Empty { get; } = new("", "", "", "", false, 0, 0, "", false);
 
     public bool HasTrack => YtmUrls.IsValidVideoId(VideoId) && Title.Length > 0;
-
-    public bool IsRadio => PlaylistId.StartsWith(YtmUrls.RadioPrefix, StringComparison.Ordinal);
 
     /// <summary>Разбирает сообщение страницы. Не состояние или битый JSON: null.</summary>
     public static PlayerState? Parse(string json)
@@ -40,7 +52,13 @@ public sealed record PlayerState(
                 Int(root, "position"),
                 Int(root, "duration"),
                 Str(root, "playlistId"),
-                Bool(root, "signedIn"));
+                Bool(root, "signedIn"),
+                ParseLike(Str(root, "likeStatus")),
+                Bool(root, "hasVideo"),
+                Bool(root, "videoMode"),
+                Bool(root, "mixActive"),
+                Bool(root, "autoplay"),
+                Bool(root, "mini"));
         }
         catch (JsonException)
         {
@@ -53,6 +71,14 @@ public sealed record PlayerState(
         var text = HasTrack ? $"{Artist} — {Title}".Trim(' ', '—') : "YTM Bar";
         return text.Length <= TrayTextLimit ? text : text[..(TrayTextLimit - 1)] + "…";
     }
+
+    private static LikeStatus ParseLike(string value) => value switch
+    {
+        "LIKE" => LikeStatus.Like,
+        "DISLIKE" => LikeStatus.Dislike,
+        "INDIFFERENT" => LikeStatus.Indifferent,
+        _ => LikeStatus.Unknown,
+    };
 
     private static string Str(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";

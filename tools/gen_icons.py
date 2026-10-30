@@ -18,19 +18,26 @@ JS = ROOT / "src" / "YtmBar" / "Assets" / "icons.js"
 PATH_RE = re.compile(r'<path d="([^"]+)"')
 
 
-def icon_name(file: Path) -> str:
-    # play_arrow-fill.svg -> PlayArrow
+def icon_name(file: Path, stems: set[str]) -> str:
+    # play_arrow-fill.svg -> PlayArrow; если рядом есть и контурная thumb_up.svg, то thumb_up-fill -> ThumbUpFilled
     base = file.stem.removesuffix("-fill")
-    return "".join(part.capitalize() for part in base.split("_"))
+    name = "".join(part.capitalize() for part in base.split("_"))
+    is_fill = file.stem.endswith("-fill")
+    return name + "Filled" if is_fill and base in stems else name
 
 
 def load_icons() -> dict[str, str]:
     icons = {}
-    for file in sorted(SRC.glob("*.svg")):
+    files = sorted(SRC.glob("*.svg"))
+    stems = {f.stem for f in files}
+    for file in files:
         paths = PATH_RE.findall(file.read_text("utf-8"))
         if len(paths) != 1:
             raise SystemExit(f"{file.name}: ожидался один <path>, найдено {len(paths)}")
-        icons[icon_name(file)] = paths[0]
+        name = icon_name(file, stems)
+        if name in icons:
+            raise SystemExit(f"{file.name}: имя {name} уже занято")
+        icons[name] = paths[0]
     return icons
 
 

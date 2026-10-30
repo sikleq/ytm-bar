@@ -7,6 +7,7 @@ public static class Log
 {
     private const long MaxBytes = 1024 * 1024;
     private static readonly object Gate = new();
+    private static string _file = AppPaths.LogFile;
 
     public static void Info(string message) => Write("INFO", message);
 
@@ -15,17 +16,24 @@ public static class Log
     public static void Error(string message, Exception? ex = null) =>
         Write("ERROR", ex is null ? message : $"{message}: {ex}");
 
+    /// <summary>Для тестов: писать не в журнал приложения пользователя.</summary>
+    internal static void RedirectTo(string file)
+    {
+        lock (Gate)
+            _file = file;
+    }
+
     private static void Write(string level, string message)
     {
         try
         {
             lock (Gate)
             {
-                Directory.CreateDirectory(AppPaths.DataRoot);
-                var file = new FileInfo(AppPaths.LogFile);
+                Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
+                var file = new FileInfo(_file);
                 if (file.Exists && file.Length > MaxBytes)
                     file.Delete();
-                File.AppendAllText(AppPaths.LogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {level} {message}{Environment.NewLine}");
+                File.AppendAllText(_file, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {level} {message}{Environment.NewLine}");
             }
         }
         catch (IOException)

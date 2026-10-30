@@ -1,6 +1,9 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <!-- Сгенерировано tools/gen_icons.py, руками не править -->
+    <PathGeometry x:Key="Icon.Close" Figures="M480-438 270-228q-9 9-21 9t-21-9q-9-9-9-21t9-21l210-210-210-210q-9-9-9-21t9-21q9-9 21-9t21 9l210 210 210-210q9-9 21-9t21 9q9 9 9 21t-9 21L522-480l210 210q9 9 9 21t-9 21q-9 9-21 9t-21-9L480-438Z">
+        <PathGeometry.Transform><TranslateTransform Y="960" /></PathGeometry.Transform>
+    </PathGeometry>
     <PathGeometry x:Key="Icon.MusicNote" Figures="M286.5-163.5Q243-207 243-270t43.5-106.5Q330-420 393-420q28 0 50.5 8t39.5 22v-420q0-13 8.5-21.5T513-840h174q13 0 21.5 8.5T717-810v75q0 13-8.5 21.5T687-705H543v435q0 63-43.5 106.5T393-120q-63 0-106.5-43.5Z">
         <PathGeometry.Transform><TranslateTransform Y="960" /></PathGeometry.Transform>
     </PathGeometry>
@@ -26,6 +29,21 @@
         <PathGeometry.Transform><TranslateTransform Y="960" /></PathGeometry.Transform>
     </PathGeometry>
     <PathGeometry x:Key="Icon.SkipPrevious" Figures="M220-270v-420q0-13 8.5-21.5T250-720q13 0 21.5 8.5T280-690v420q0 13-8.5 21.5T250-240q-13 0-21.5-8.5T220-270Zm473-3L430-455q-7-5-10-11.5t-3-13.5q0-7 3-13.5t10-11.5l263-182q4-3 8-4.5t9-1.5q12 0 21 8t9 22v366q0 14-9 22t-21 8q-5 0-9-1.5t-8-4.5Z">
+        <PathGeometry.Transform><TranslateTransform Y="960" /></PathGeometry.Transform>
+    </PathGeometry>
+    <PathGeometry x:Key="Icon.SmartDisplayFilled" Figures="m415-328 218-141q7-5 7-13t-7-13L415-636q-8-5-15.5-.5T392-623v282q0 9 7.5 13.5t15.5-.5ZM140-160q-24 0-42-18t-18-42v-520q0-24 18-42t42-18h680q24 0 42 18t18 42v520q0 24-18 42t-42 18H140Z">
+        <PathGeometry.Transform><TranslateTransform Y="960" /></PathGeometry.Transform>
+    </PathGeometry>
+    <PathGeometry x:Key="Icon.SmartDisplay" Figures="m415-328 218-141q7-4.5 7-12.75T633-495L415-636q-8-5-15.5-.5T392-623v282q0 9 7.5 13.5t15.5-.5ZM140-160q-24 0-42-18t-18-42v-520q0-24 18-42t42-18h680q24 0 42 18t18 42v520q0 24-18 42t-42 18H140Zm0-60h680v-520H140v520Zm0 0v-520 520Z">
+        <PathGeometry.Transform><TranslateTransform Y="960" /></PathGeometry.Transform>
+    </PathGeometry>
+    <PathGeometry x:Key="Icon.ThumbDownFilled" Figures="M100-328q-23 0-41.5-18.5T40-388v-82q0-11 2.5-25.5T50-521l116-268q9-21 29.5-36t43.5-15h407q25 0 42.5 17.5T706-780v428q0 11-4.5 22T689-311L482-93q-14 14-33.5 17T412-83q-17-10-25.5-28t-4.5-37l38-180H100Zm723-512q23 0 40 17t17 40v398q0 23-17 40t-40 17q-23 0-40-17t-17-40v-398q0-23 17-40t40-17Z">
+        <PathGeometry.Transform><TranslateTransform Y="960" /></PathGeometry.Transform>
+    </PathGeometry>
+    <PathGeometry x:Key="Icon.ThumbDown" Figures="M105-328q-24 0-42-18t-18-42v-81.84q0-7.16-1.5-14.66T45-499l126-290q8.88-21.25 29.59-36.13Q221.31-840 244-840h444v512L463-90q-13.6 14-32.19 16.5Q412.23-71 395-81q-17-10-25.5-27.5t-4.2-36.5L404-328H105Zm523-25v-427H231L105-481v93h373l-53 249 203-214Zm193-487q24.75 0 42.38 17.62Q881-804.75 881-780v392q0 24.75-17.62 42.37Q845.75-328 821-328H688v-60h133v-392H688v-60h133Zm-193 60v427-427Z">
+        <PathGeometry.Transform><TranslateTransform Y="960" /></PathGeometry.Transform>
+    </PathGeometry>
+    <PathGeometry x:Key="Icon.ThumbUpFilled" Figures="M860-632q23 0 41.5 18.5T920-572v82q0 11-2.5 25.5T910-439L794-171q-9 21-29.5 36T721-120H314q-25 0-42.5-17.5T254-180v-428q0-11 4.5-22t12.5-19l207-218q14-14 33.5-17t36.5 7q17 10 25.5 28t4.5 37l-38 180h320ZM137-120q-23 0-40-17t-17-40v-398q0-23 17-40t40-17q23 0 40 17t17 40v398q0 23-17 40t-40 17Z">
         <PathGeometry.Transform><TranslateTransform Y="960" /></PathGeometry.Transform>
     </PathGeometry>
     <PathGeometry x:Key="Icon.ThumbUp" Figures="M855-632q24 0 42 18t18 42v81.84q0 7.16 1.5 14.66T915-461L789-171q-8.88 21.25-29.59 36.12Q738.69-120 716-120H272v-512l225-238q13.6-14 32.19-16.5Q547.77-889 565-879q17 10 25.5 27.5t4.2 36.5L556-632h299Zm-523 25v427h397l126-299v-93H482l53-249-203 214ZM139-120q-24.75 0-42.37-17.63Q79-155.25 79-180v-392q0-24.75 17.63-42.38Q114.25-632 139-632h133v60H139v392h133v60H139Zm193-60v-427 427Z">

@@ -1,0 +1,59 @@
+namespace YtmBar.Core;
+
+/// <summary>Текущие настройки приложения: меняются через Update, сохраняются сразу.</summary>
+public sealed class SettingsService(SettingsStore store)
+{
+    public event EventHandler<AppSettings>? Changed;
+
+    public AppSettings Current { get; private set; } = store.Load();
+
+    public void Update(Func<AppSettings, AppSettings> change)
+    {
+        var next = change(Current);
+        if (next == Current)
+            return;
+        Current = next;
+        store.Save(next);
+        Changed?.Invoke(this, next);
+    }
+
+    /// <summary>Запомнить, где остановилась музыка. Без события Changed: это не настройка, интерфейс не перестраивается.</summary>
+    public void SaveSession(LastSession session) => SaveQuietly(s => s with { LastSession = session });
+
+    /// <summary>Сохранить без события Changed (служебные данные: место мини-экрана, последняя песня).</summary>
+    public void SaveQuietly(Func<AppSettings, AppSettings> change)
+    {
+        var next = change(Current);
+        if (next == Current)
+            return;
+        Current = next;
+        store.Save(next);
+    }
+}
+
+/// <summary>Решает, когда записать «где остановилась музыка»: при смене трека или очереди и раз в 15 секунд.</summary>
+public sealed class SessionTracker
+{
+    public static readonly TimeSpan SaveInterval = TimeSpan.FromSeconds(15);
+
+    private LastSession? _saved;
+    private DateTime _savedAt = DateTime.MinValue;
+
+    public SessionTracker(LastSession? initial) => _saved = initial;
+
+    /// <returns>Что сохранить, или null, если сохранять пока нечего.</returns>
+    public LastSession? Next(PlayerState state, DateTime now)
+    {
+        if (!state.HasTrack)
+            return null;
+        var candidate = new LastSession(state.VideoId, state.PlaylistId, state.Position);
+        if (!candidate.IsValid || candidate == _saved)
+            return null;
+        var trackChanged = _saved is null || _saved.VideoId != candidate.VideoId || _saved.PlaylistId != candidate.PlaylistId;
+        if (!trackChanged && now - _savedAt < SaveInterval)
+            return null;
+        _saved = candidate;
+        _savedAt = now;
+        return candidate;
+    }
+}

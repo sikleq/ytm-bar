@@ -15,7 +15,25 @@ public sealed class PlayerBridge
 
     public event EventHandler<PlayerState>? StateChanged;
 
+    public event EventHandler<PageCommand>? CommandReceived;
+
     public PlayerState State { get; private set; } = PlayerState.Empty;
+
+    /// <summary>Процесс браузера WebView2: в его дереве играет звук (нужен для полосок).</summary>
+    public uint? BrowserProcessId
+    {
+        get
+        {
+            try
+            {
+                return _core.BrowserProcessId;
+            }
+            catch (InvalidOperationException)
+            {
+                return null; // WebView2 закрыт
+            }
+        }
+    }
 
     public static async Task<PlayerBridge> AttachAsync(CoreWebView2 core)
     {
@@ -31,7 +49,14 @@ public sealed class PlayerBridge
 
     public Task<bool> PreviousAsync() => CallAsync("previous()");
 
-    /// <summary>Микс (радио) по текущей песне.</summary>
+    public Task<bool> LikeAsync() => CallAsync("like()");
+
+    public Task<bool> DislikeAsync() => CallAsync("dislike()");
+
+    /// <summary>Микс по текущей песне: включить или выключить (вернуть прежнюю очередь).</summary>
+    public Task<bool> ToggleMixAsync() => CallAsync("toggleMix()");
+
+    /// <summary>Микс по текущей песне (пункт трея, всегда включает).</summary>
     public Task<bool> StartRadioAsync()
     {
         var id = State.VideoId;
@@ -39,6 +64,21 @@ public sealed class PlayerBridge
             return Task.FromResult(false);
         return CallAsync($"startRadio({JsonSerializer.Serialize(id)})");
     }
+
+    public Task<bool> SetMiniAsync(bool on) => CallAsync($"setMini({Js(on)})");
+
+    public Task<bool> SetAudioOnlyAsync(bool audioOnly) => CallAsync($"setPrefs({{ audioOnly: {Js(audioOnly)} }})");
+
+    /// <summary>Открыть последний трек на паузе с той же секунды.</summary>
+    public Task<bool> RestoreAsync(LastSession session)
+    {
+        if (!session.IsValid)
+            return Task.FromResult(false);
+        var json = JsonSerializer.Serialize(new { videoId = session.VideoId, playlistId = session.PlaylistId, position = session.Position });
+        return CallAsync($"restore({json})");
+    }
+
+    private static string Js(bool value) => value ? "true" : "false";
 
     private async Task<bool> CallAsync(string call)
     {
@@ -60,15 +100,21 @@ public sealed class PlayerBridge
     {
         if (!YtmUrls.IsFromYtMusic(e.Source))
             return;
-        if (PageError.TryParse(e.WebMessageAsJson) is { } pageError)
+        var json = e.WebMessageAsJson;
+        if (PageError.TryParse(json) is { } pageError)
         {
             Log.Warn($"Ошибка скрипта на странице: {pageError}");
             return;
         }
-        var state = PlayerState.Parse(e.WebMessageAsJson);
+        if (PageCommands.TryParse(json) is { } command)
+        {
+            CommandReceived?.Invoke(this, command);
+            return;
+        }
+        var state = PlayerState.Parse(json);
         if (state is null)
         {
-            Log.Warn($"Непонятное сообщение страницы: {Truncate(e.WebMessageAsJson, 200)}");
+            Log.Warn($"Непонятное сообщение страницы: {Truncate(json, 200)}");
             return;
         }
         State = state;

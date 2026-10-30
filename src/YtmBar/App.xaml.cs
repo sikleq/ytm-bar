@@ -2,6 +2,7 @@
 using System.Windows;
 using System.Windows.Threading;
 using YtmBar.Core;
+using YtmBar.Player;
 using YtmBar.Shell;
 
 namespace YtmBar;
@@ -13,9 +14,13 @@ public partial class App : Application
 
     private Mutex? _instanceMutex;
     private EventWaitHandle? _showEvent;
+    private SettingsService? _settings;
+    private SessionTracker? _session;
     private MainWindow? _window;
     private TrayIcon? _tray;
-    private TaskbarWidget? _widget;
+    private TaskbarHost? _taskbar;
+    private PlayerBridge? _player;
+    private bool _restored;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -33,18 +38,101 @@ public partial class App : Application
         DispatcherUnhandledException += OnUnhandledException;
         ListenForShowRequests(_showEvent);
 
+        _settings = new SettingsService(new SettingsStore(AppPaths.SettingsFile));
+        _session = new SessionTracker(_settings.Current.LastSession);
+        Autostart.Apply(_settings.Current.StartWithWindows);
+        _settings.Changed += OnSettingsChanged;
+
         _window = new MainWindow();
-        _tray = new TrayIcon(_window.ShowFromTray, ExitApp);
-        _widget = new TaskbarWidget(_window.Toggle);
+        var menu = new SettingsMenu(_settings, _window.ShowFromTray, ExitApp);
+        _tray = new TrayIcon(_window.ShowFromTray, ExitApp, menu);
+        var widget = new TaskbarWidget(new WidgetActions(_window.Toggle, ToggleMiniAsync, menu.ShowAtCursor));
+        _taskbar = new TaskbarHost(widget, new TaskbarBars(menu.ShowAtCursor), _settings);
+
         _window.PlayerReady += (_, player) =>
         {
+            _player = player;
             _tray.Attach(player);
-            _widget.Attach(player);
+            _taskbar.Attach(player);
+            player.StateChanged += (_, state) => RememberSession(state);
+            player.CommandReceived += async (_, command) =>
+            {
+                if (command == PageCommand.ExitMini)
+                    await ExitMiniAsync();
+                else if (command == PageCommand.ToggleMini)
+                    await ToggleMiniAsync();
+            };
         };
-        _window.Show();
-        _widget.Start();
+        _window.PageLoaded += async (_, _) => await OnPageLoadedAsync();
+        _window.MiniCloseRequested += async (_, _) => await ExitMiniAsync();
+        _window.MiniMoved += (_, rect) => _settings.SaveQuietly(s => s with { MiniLeft = rect.Left, MiniTop = rect.Top });
+
+        // --tray: запуск вместе с Windows, окно не показываем.
+        if (e.Args.Contains(Autostart.TrayArgument))
+            _window.ShowHiddenForStartup();
+        else
+            _window.Show();
+        _taskbar.Start();
         await _window.InitializeAsync();
         Log.Info("Запуск");
+    }
+
+    private async Task OnPageLoadedAsync()
+    {
+        if (_player is null || _settings is null)
+            return;
+        await _player.SetAudioOnlyAsync(!_settings.Current.ShowVideo);
+        // Последний трек открывается один раз за запуск: на паузе и с той же секунды.
+        if (!_restored && _settings.Current.LastSession is { IsValid: true } last)
+        {
+            _restored = true;
+            await _player.RestoreAsync(last);
+        }
+        _restored = true;
+    }
+
+    private void RememberSession(PlayerState state)
+    {
+        if (_session?.Next(state, DateTime.Now) is { } next)
+            _settings?.SaveSession(next);
+    }
+
+    private async void OnSettingsChanged(object? sender, AppSettings settings)
+    {
+        Autostart.Apply(settings.StartWithWindows);
+        if (_player is not null)
+            await _player.SetAudioOnlyAsync(!settings.ShowVideo);
+    }
+
+    private async Task ToggleMiniAsync()
+    {
+        if (_window is null || _player is null || _taskbar is null)
+            return;
+        if (_window.IsMini)
+        {
+            await ExitMiniAsync();
+            return;
+        }
+        if (_taskbar.MiniScreenRect() is not { } aboveWidget)
+        {
+            Log.Warn("Мини-экран: виджет ещё не на панели задач");
+            return;
+        }
+        // Туда, куда его перетащили в прошлый раз, если это место ещё на экране.
+        var screens = System.Windows.Forms.Screen.AllScreens
+            .Select(s => new PixelRect(s.WorkingArea.Left, s.WorkingArea.Top, s.WorkingArea.Width, s.WorkingArea.Height));
+        var settings = _settings!.Current;
+        var rect = MiniPlacement.Choose(settings.MiniLeft, settings.MiniTop, aboveWidget, screens);
+        await _player.SetMiniAsync(true);
+        _window.EnterMini(rect);
+    }
+
+    private async Task ExitMiniAsync()
+    {
+        if (_window is null || _player is null || !_window.IsMini)
+            return;
+        _window.ExitMini();
+        await _player.SetMiniAsync(false);
     }
 
     private void ListenForShowRequests(EventWaitHandle showEvent)
@@ -60,9 +148,16 @@ public partial class App : Application
 
     private void ExitApp()
     {
+        // Точная секунда на выходе, а не та, что была сохранена до 15 секунд назад.
+        if (_player?.State is { HasTrack: true } state)
+        {
+            var last = new LastSession(state.VideoId, state.PlaylistId, state.Position);
+            if (last.IsValid)
+                _settings?.SaveSession(last);
+        }
         _tray?.Dispose();
         _tray = null;
-        _widget?.Close();
+        _taskbar?.Close();
         _window?.CloseForExit();
         Shutdown();
     }

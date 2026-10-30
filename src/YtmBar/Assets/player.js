@@ -1,6 +1,7 @@
 // Мост между приложением и страницей music.youtube.com.
 // Подключается в каждый документ до загрузки страницы (AddScriptToExecuteOnDocumentCreated).
 // Перед этим файлом подключается icons.js (константа YTM_BAR_ICONS).
+// Как устроены места сайта, которые здесь используются, описано в docs/ARCHITECTURE.md.
 (() => {
   'use strict';
   if (window.top !== window || window.__ytmBar) return;
@@ -8,26 +9,79 @@
   const RADIO_PREFIX = 'RDAMVM';
   const MIX_PARAMS = 'wAEB';
   const STATE_POLL_MS = 1000;
+  const RESTORE_WAIT_MS = 30000;
+  const RESTORE_SETTLE_MS = 1500;
   const MIX_BUTTON_ID = 'ytm-bar-mix';
+  const MINI_CLASS = 'ytm-bar-mini';
+  const MINI_STYLE_ID = 'ytm-bar-mini-style';
+  const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const $ = (sel) => document.querySelector(sel);
   const player = () => $('#movie_player');
-  const click = (sel) => {
-    const el = $(sel);
+  const avToggle = () => $('ytmusic-av-toggle');
+  const likeRenderer = () => $('ytmusic-player-bar ytmusic-like-button-renderer');
+  const click = (el) => {
     if (!el) return false;
     el.click();
     return true;
   };
+  const post = (msg) => window.chrome && window.chrome.webview && window.chrome.webview.postMessage(msg);
 
+  // ---------- ошибки: каждая уходит в журнал приложения один раз ----------
+  const reported = new Set();
+  function report(where, err) {
+    const message = `${where}: ${err && err.message ? err.message : err}`;
+    if (reported.has(message)) return;
+    reported.add(message);
+    post({ type: 'error', message });
+  }
+
+  // ---------- настройки, которые присылает приложение ----------
+  const prefs = { audioOnly: true };
+  let audioEnforcedFor = '';
+  let miniOn = false;
+
+  // ---------- микс ----------
+  // mix: { prevPlaylistId, baseline } пока включён наш микс; prevPlaylistId — очередь до микса.
+  let mix = null;
+
+  function currentVideoId() {
+    const p = player();
+    const data = p && p.getVideoData ? p.getVideoData() : null;
+    return (data && data.video_id) || '';
+  }
+
+  function currentPlaylistId() {
+    const p = player();
+    return (p && p.getPlaylistId && p.getPlaylistId()) || '';
+  }
+
+  const automixToggle = () => $('#automix');
+  const autoplayOn = () => {
+    const t = automixToggle();
+    return !!(t && t.getAttribute('aria-pressed') === 'true');
+  };
+
+  // Сайт сам продолжает любую песню похожими треками (очередь RDAMVM), пока включено
+  // «Автовоспроизведение». Поэтому «микс включён» = наш микс или очередь RDAMVM при включённом автовоспроизведении.
+  function mixActive() {
+    const pl = currentPlaylistId();
+    if (mix && pl && !pl.startsWith(RADIO_PREFIX) && pl !== mix.baseline) mix = null; // включили другую очередь
+    return !!mix || (pl.startsWith(RADIO_PREFIX) && autoplayOn());
+  }
+
+  // ---------- состояние ----------
   function state() {
     const p = player();
     const md = navigator.mediaSession && navigator.mediaSession.metadata;
     const data = p && p.getVideoData ? p.getVideoData() : null;
     const artwork = md && md.artwork && md.artwork.length ? md.artwork[md.artwork.length - 1].src : '';
-    // Флаг самого видео меняется синхронно с событиями play/pause, статус плеера YouTube запаздывает.
     // На странице бывает несколько <video>: берём видео внутри основного плеера.
+    // Его флаг меняется синхронно с событиями play/pause, статус плеера YouTube запаздывает.
     const video = p ? p.querySelector('video') : null;
     const playing = video ? !video.paused && !video.ended : !!(p && p.getPlayerState && p.getPlayerState() === 1);
+    const toggle = avToggle();
+    const like = likeRenderer();
     return {
       type: 'state',
       videoId: (data && data.video_id) || '',
@@ -37,11 +91,18 @@
       playing,
       position: Math.floor(p && p.getCurrentTime ? p.getCurrentTime() : 0),
       duration: Math.floor(p && p.getDuration ? p.getDuration() : 0),
-      playlistId: (p && p.getPlaylistId && p.getPlaylistId()) || '',
+      playlistId: currentPlaylistId(),
       signedIn: !$('a[href*="ServiceLogin"]'),
+      likeStatus: (like && like.getAttribute('like-status')) || '',
+      hasVideo: !!(toggle && toggle.hasAttribute('selected-item-has-video')),
+      videoMode: !!(toggle && toggle.getAttribute('is-video-playback-mode-selected') === 'true'),
+      mixActive: mixActive(),
+      autoplay: autoplayOn(),
+      mini: miniOn,
     };
   }
 
+  // ---------- переходы внутри сайта ----------
   // Переход внутри приложения YouTube Music, без перезагрузки страницы.
   function navigateWatch(watchEndpoint) {
     const app = $('ytmusic-app');
@@ -56,7 +117,7 @@
 
   // Пункт сайта «Включить микс» для песни: берём его из данных меню плеера,
   // а если меню ещё не загружено, собираем такой же (очередь RDAMVM<id>, params wAEB).
-  // Без params сайт молча игнорирует повторный микс по уже играющей песне.
+  // Без params сайт молча игнорирует микс по уже играющей песне.
   function mixEndpoint(videoId) {
     const menus = document.querySelectorAll('ytmusic-player-page ytmusic-menu-renderer, ytmusic-player-bar ytmusic-menu-renderer');
     for (const menu of menus) {
@@ -74,14 +135,209 @@
   // Микс по песне. Если песня уже играет, она продолжается с того же места, меняется очередь.
   function startRadio(videoId) {
     if (!videoId) return false;
-    return navigateWatch(mixEndpoint(videoId));
+    const pl = currentPlaylistId();
+    const prev = pl && !pl.startsWith(RADIO_PREFIX) ? pl : (mix ? mix.prevPlaylistId : '');
+    if (!navigateWatch(mixEndpoint(videoId))) return false;
+    mix = { prevPlaylistId: prev, baseline: pl };
+    if (!autoplayOn()) click(automixToggle()); // без автовоспроизведения микс кончится на первой очереди
+    return true;
   }
 
-  function startRadioForCurrent() {
-    return startRadio(state().videoId);
+  // Выключить микс: вернуть очередь, которая была до него (альбом, плейлист), а если её не было,
+  // выключить автовоспроизведение, чтобы похожие треки больше не добавлялись.
+  function mixOff() {
+    const videoId = currentVideoId();
+    const prev = mix ? mix.prevPlaylistId : '';
+    mix = null;
+    if (prev && videoId) return navigateWatch({ videoId, playlistId: prev, params: MIX_PARAMS });
+    if (autoplayOn()) click(automixToggle());
+    return true;
   }
 
-  // Кнопка «Микс по этой песне» в нижней панели плеера сайта.
+  function toggleMix() {
+    return mixActive() ? mixOff() : startRadio(currentVideoId());
+  }
+
+  // ---------- трек или клип ----------
+  function setVideoMode(video) {
+    const toggle = avToggle();
+    if (!toggle) return false;
+    const isVideo = toggle.getAttribute('is-video-playback-mode-selected') === 'true';
+    if (isVideo === video) return true;
+    if (!video && !toggle.hasAttribute('audio-only-playback-available')) return false;
+    return click(toggle.querySelector(video ? '.video-button' : '.song-button'));
+  }
+
+  // По умолчанию включается «Трек», а не клип: один раз на каждую песню,
+  // чтобы не спорить с пользователем, если он сам выбрал «Видео».
+  function enforceAudio() {
+    if (!prefs.audioOnly || miniOn) return;
+    const videoId = currentVideoId();
+    if (!videoId || videoId === audioEnforcedFor) return;
+    const toggle = avToggle();
+    if (!toggle) return;
+    if (toggle.getAttribute('is-video-playback-mode-selected') === 'true' && toggle.hasAttribute('audio-only-playback-available')) {
+      if (click(toggle.querySelector('.song-button'))) audioEnforcedFor = videoId;
+    } else if (toggle.getAttribute('is-audio-playback-mode-selected') === 'true') {
+      audioEnforcedFor = videoId;
+    }
+  }
+
+  // ---------- мини-экран клипа ----------
+  // Окно приложения сжимается до маленького экрана, а на странице остаётся только видео.
+  // Страница плеера сайта задаёт систему координат (transform), поэтому растягивается она сама.
+  const MINI_CSS = `
+    html.${MINI_CLASS}, html.${MINI_CLASS} body { overflow: hidden !important; }
+    html.${MINI_CLASS} ytmusic-player-page {
+      left: 0 !important; top: 0 !important; right: auto !important; bottom: auto !important;
+      width: 100vw !important; height: 100vh !important; margin: 0 !important; padding: 0 !important;
+      visibility: visible !important; z-index: 2147482000 !important;
+    }
+    html.${MINI_CLASS} ytmusic-player#player {
+      position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important;
+      max-width: none !important; max-height: none !important; margin: 0 !important;
+      visibility: visible !important; z-index: 2147483000 !important; background: #000 !important;
+    }
+    html.${MINI_CLASS} #movie_player, html.${MINI_CLASS} #movie_player .html5-video-container {
+      width: 100% !important; height: 100% !important;
+    }
+    html.${MINI_CLASS} #movie_player video {
+      width: 100% !important; height: 100% !important; left: 0 !important; top: 0 !important; object-fit: contain !important;
+    }
+    html.${MINI_CLASS} ytmusic-player .top-row-buttons, html.${MINI_CLASS} ytmusic-player .song-media-controls,
+    html.${MINI_CLASS} ytmusic-player-bar, html.${MINI_CLASS} ytmusic-nav-bar,
+    html.${MINI_CLASS} ytmusic-player-page #side-panel, html.${MINI_CLASS} .ytp-chrome-top,
+    html.${MINI_CLASS} .ytp-chrome-bottom, html.${MINI_CLASS} .ytp-gradient-top,
+    html.${MINI_CLASS} .ytp-gradient-bottom { visibility: hidden !important; }
+    /* Окно мини-экрана перетаскивается за любое место видео (WebView2 non-client region). */
+    html.${MINI_CLASS} body, html.${MINI_CLASS} ytmusic-player#player { app-region: drag; -webkit-app-region: drag; cursor: move; }
+  `;
+
+  function iconSvg(name, size) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 -960 960 960');
+    svg.setAttribute('width', String(size));
+    svg.setAttribute('height', String(size));
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('fill', 'currentColor');
+    path.setAttribute('d', YTM_BAR_ICONS[name]);
+    svg.appendChild(path);
+    return svg;
+  }
+
+  function ensureMiniChrome() {
+    if (document.getElementById(MINI_STYLE_ID)) return;
+    const style = document.createElement('style');
+    style.id = MINI_STYLE_ID;
+    style.textContent = MINI_CSS;
+    document.head.appendChild(style);
+  }
+
+  // Кнопок на мини-экране нет: закрывается кнопкой клипа в виджете или клавишей Esc.
+  document.addEventListener('keydown', (e) => {
+    if (miniOn && e.key === 'Escape') post({ type: 'command', name: 'exitMini' });
+  }, true);
+
+  // Страница плеера, закрытая на сайте, сдвинута вниз на высоту окна (transform), и видео вместе с ней.
+  // Поэтому на время мини-экрана она открывается, а потом закрывается обратно.
+  let pageOpenedForMini = false;
+  const playerPageOpen = () => {
+    const page = $('ytmusic-player-page');
+    return !!(page && page.hasAttribute('player-page-open'));
+  };
+  const togglePlayerPage = () => click($('ytmusic-player-bar .toggle-player-page-button'));
+
+  // Сайт ставит паузу при переключении «Трек» ↔ «Видео»: если музыка играла, включаем её обратно.
+  function switchModeKeepingPlayback(video) {
+    const wasPlaying = state().playing;
+    setVideoMode(video);
+    if (!wasPlaying) return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      tries += 1;
+      const p = player();
+      const v = p && p.querySelector('video');
+      if (v && !v.paused) {
+        clearInterval(timer);
+      } else if (tries > 20) {
+        clearInterval(timer);
+        report('mini', 'воспроизведение не возобновилось после переключения трек/видео');
+      } else if (v && v.readyState >= 2) {
+        click($('#play-pause-button'));
+      }
+    }, 250);
+  }
+
+  function setMini(on) {
+    if (on === miniOn) return true;
+    if (on) {
+      ensureMiniChrome();
+      if (!playerPageOpen()) pageOpenedForMini = togglePlayerPage();
+      switchModeKeepingPlayback(true);
+    }
+    miniOn = on;
+    document.documentElement.classList.toggle(MINI_CLASS, on);
+    window.dispatchEvent(new Event('resize'));
+    if (!on) {
+      if (pageOpenedForMini && playerPageOpen()) togglePlayerPage();
+      pageOpenedForMini = false;
+      if (prefs.audioOnly) {
+        audioEnforcedFor = currentVideoId();
+        switchModeKeepingPlayback(false);
+      }
+    }
+    pushState();
+    return true;
+  }
+
+  // ---------- восстановление последнего трека (на паузе, с той же секунды) ----------
+  let restoring = null;
+
+  function restore(session) {
+    if (!session || !session.videoId) return false;
+    const started = Date.now();
+    const begin = () => {
+      const p = player();
+      if (!$('ytmusic-app') || !p) {
+        if (Date.now() - started < RESTORE_WAIT_MS) setTimeout(begin, 500);
+        return;
+      }
+      restoring = { videoId: session.videoId, position: session.position || 0, wasMuted: p.isMuted && p.isMuted(), seeked: false };
+      if (p.mute) p.mute(); // чтобы при старте Windows не прозвучал кусок трека
+      const endpoint = { videoId: session.videoId };
+      if (session.playlistId) endpoint.playlistId = session.playlistId;
+      navigateWatch(endpoint);
+      setTimeout(finishRestore, RESTORE_WAIT_MS);
+    };
+    begin();
+    return true;
+  }
+
+  function handleRestore() {
+    const p = player();
+    if (!restoring || !p || currentVideoId() !== restoring.videoId) return;
+    p.pauseVideo();
+    if (!restoring.seeked && restoring.position > 2) {
+      p.seekTo(restoring.position, true);
+      p.pauseVideo();
+    }
+    restoring.seeked = true;
+    setTimeout(finishRestore, RESTORE_SETTLE_MS);
+  }
+
+  function finishRestore() {
+    if (!restoring) return;
+    const p = player();
+    if (p) {
+      p.pauseVideo();
+      if (!restoring.wasMuted && p.unMute) p.unMute();
+    }
+    restoring = null;
+    pushState();
+  }
+
+  // ---------- кнопка «Включить микс» в нижней панели сайта ----------
   function ensureMixButton() {
     if (document.getElementById(MIX_BUTTON_ID)) return;
     const host = $('ytmusic-player-bar .right-controls-buttons');
@@ -89,56 +345,36 @@
     const btn = document.createElement('button');
     btn.id = MIX_BUTTON_ID;
     btn.type = 'button';
-    btn.title = 'Включить микс по этой песне';
     btn.setAttribute('aria-label', 'Включить микс по этой песне');
-    // innerHTML запрещён политикой Trusted Types на YouTube, поэтому SVG собирается из элементов.
-    const SVG_NS = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(SVG_NS, 'svg');
-    svg.setAttribute('viewBox', '0 -960 960 960');
-    svg.setAttribute('width', '24');
-    svg.setAttribute('height', '24');
-    svg.setAttribute('aria-hidden', 'true');
-    const path = document.createElementNS(SVG_NS, 'path');
-    path.setAttribute('fill', 'currentColor');
-    path.setAttribute('d', YTM_BAR_ICONS.Sensors);
-    svg.appendChild(path);
-    btn.appendChild(svg);
+    btn.title = 'Включить микс по этой песне';
+    btn.appendChild(iconSvg('Sensors', 24));
     Object.assign(btn.style, {
       width: '40px', height: '40px', padding: '8px', margin: '0 4px',
       border: '0', borderRadius: '50%', background: 'transparent',
       color: 'rgba(255,255,255,0.7)', cursor: 'pointer', display: 'inline-flex',
       alignItems: 'center', justifyContent: 'center',
     });
-    btn.addEventListener('mouseenter', () => { btn.style.color = '#fff'; btn.style.background = 'rgba(255,255,255,0.1)'; });
-    btn.addEventListener('mouseleave', () => { btn.style.color = 'rgba(255,255,255,0.7)'; btn.style.background = 'transparent'; });
-    btn.addEventListener('click', (e) => { e.stopPropagation(); startRadioForCurrent(); });
+    btn.addEventListener('mouseenter', () => { btn.style.background = 'rgba(255,255,255,0.1)'; });
+    btn.addEventListener('mouseleave', () => { btn.style.background = 'transparent'; });
+    btn.addEventListener('click', (e) => { e.stopPropagation(); toggleMix(); });
     host.prepend(btn);
   }
 
-  window.__ytmBar = {
-    state,
-    playPause: () => click('#play-pause-button'),
-    next: () => click('ytmusic-player-bar .next-button'),
-    previous: () => click('ytmusic-player-bar .previous-button'),
-    startRadio,
-    startRadioForCurrent,
-  };
-
-  const post = (msg) => window.chrome && window.chrome.webview && window.chrome.webview.postMessage(msg);
-
-  // Каждая ошибка уходит в журнал приложения один раз, чтобы сбой не проходил молча.
-  const reported = new Set();
-  function report(where, err) {
-    const message = `${where}: ${err && err.message ? err.message : err}`;
-    if (reported.has(message)) return;
-    reported.add(message);
-    post({ type: 'error', message });
+  function paintMixButton(active) {
+    const btn = document.getElementById(MIX_BUTTON_ID);
+    if (!btn) return;
+    btn.style.color = active ? '#ff4e8c' : 'rgba(255,255,255,0.7)';
+    const label = active ? 'Выключить микс' : 'Включить микс по этой песне';
+    btn.setAttribute('aria-label', label);
+    btn.title = label;
   }
 
+  // ---------- отправка состояния ----------
   let last = '';
   function pushState() {
     try {
       const s = state();
+      paintMixButton(s.mixActive);
       const key = JSON.stringify(s);
       if (key !== last) {
         last = key;
@@ -150,18 +386,42 @@
   }
 
   // Пауза, воспроизведение и смена трека отправляются сразу по событиям видео,
-  // опрос раз в секунду нужен только для позиции и подстраховки.
+  // опрос раз в секунду нужен для позиции и подстраховки.
   // События медиа не всплывают, поэтому слушаем на фазе перехвата.
   for (const name of ['play', 'playing', 'pause', 'ended', 'loadeddata', 'emptied']) {
-    document.addEventListener(name, pushState, true);
+    document.addEventListener(name, () => {
+      try {
+        handleRestore();
+      } catch (err) {
+        report('restore', err);
+      }
+      pushState();
+    }, true);
   }
 
   setInterval(() => {
-    try {
-      ensureMixButton();
-    } catch (err) {
-      report('mix-button', err);
+    for (const [where, fn] of [['mix-button', ensureMixButton], ['audio-only', enforceAudio]]) {
+      try {
+        fn();
+      } catch (err) {
+        report(where, err);
+      }
     }
     pushState();
   }, STATE_POLL_MS);
+
+  window.__ytmBar = {
+    state,
+    playPause: () => click($('#play-pause-button')),
+    next: () => click($('ytmusic-player-bar .next-button')),
+    previous: () => click($('ytmusic-player-bar .previous-button')),
+    like: () => { const r = likeRenderer(); return click(r && r.querySelectorAll('button')[0]); },
+    dislike: () => { const r = likeRenderer(); return click(r && r.querySelectorAll('button')[1]); },
+    startRadio,
+    toggleMix,
+    setVideoMode,
+    setMini,
+    restore,
+    setPrefs: (p) => { if (typeof p.audioOnly === 'boolean') { prefs.audioOnly = p.audioOnly; audioEnforcedFor = ''; } return true; },
+  };
 })();

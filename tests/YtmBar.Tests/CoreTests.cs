@@ -85,9 +85,27 @@ public sealed class PlayerStateTests
         Assert.Equal(42, s.Position);
         Assert.Equal(200, s.Duration);
         Assert.True(s.HasTrack);
-        Assert.True(s.IsRadio);
         Assert.True(s.SignedIn);
     }
+
+    [Fact]
+    public void Parse_ReadsLikeVideoAndMixFlags()
+    {
+        var s = PlayerState.Parse(
+            """{"type":"state","videoId":"4NRXx6U8ABQ","title":"x","likeStatus":"DISLIKE","hasVideo":true,"videoMode":true,"mixActive":true,"autoplay":true,"mini":true}""");
+
+        Assert.NotNull(s);
+        Assert.Equal(LikeStatus.Dislike, s.Like);
+        Assert.True(s.HasVideo && s.VideoMode && s.MixActive && s.Autoplay && s.Mini);
+    }
+
+    [Theory]
+    [InlineData("LIKE", LikeStatus.Like)]
+    [InlineData("INDIFFERENT", LikeStatus.Indifferent)]
+    [InlineData("", LikeStatus.Unknown)]
+    [InlineData("SOMETHING_NEW", LikeStatus.Unknown)]
+    public void Parse_MapsLikeStatus(string raw, LikeStatus expected) =>
+        Assert.Equal(expected, PlayerState.Parse($$"""{"type":"state","likeStatus":"{{raw}}"}""")!.Like);
 
     [Theory]
     [InlineData("""{"type":"other"}""")]
