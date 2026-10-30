@@ -52,7 +52,7 @@ public partial class App : Application
         _flyout = new FlyoutWindow(new FlyoutActions(_window.ShowFromTray, ToggleMiniAsync, UndoAsync), _settings);
         _volumePopup = new VolumePopupWindow();
         var widget = new TaskbarWidget(new WidgetActions(ToggleFlyout, ToggleMiniAsync, menu.ShowAtCursor));
-        _taskbar = new TaskbarHost(widget, new TaskbarBars(menu.ShowAtCursor), new TaskbarVolume(ToggleVolumePopup), _settings);
+        _taskbar = new TaskbarHost(widget, new TaskbarBars(menu.ShowAtCursor), new TaskbarVolume(new VolumeBlockActions(ShowVolumeOnHover, () => _volumePopup?.HoverLeft(), ToggleVolumePopup)), _settings);
 
         _window.PlayerReady += (_, player) =>
         {
@@ -78,6 +78,8 @@ public partial class App : Application
                     ToggleFlyout();
                 else if (command == PageCommand.Undo)
                     await UndoAsync();
+                else if (command == PageCommand.ToggleVolume)
+                    ToggleVolumePopup();
             };
         };
         _window.PageLoaded += async (_, _) => await OnPageLoadedAsync();
@@ -163,6 +165,12 @@ public partial class App : Application
         if (_player is null || _likes.Undo(_player.State) is not { } button)
             return;
         await (button == LikeButton.Like ? _player.LikeAsync() : _player.DislikeAsync());
+    }
+
+    private void ShowVolumeOnHover()
+    {
+        if (_volumePopup is not null && _taskbar?.VolumePlacement() is { } placement)
+            _volumePopup.ShowForHover(placement.Block, placement.WorkArea);
     }
 
     private void ToggleVolumePopup()

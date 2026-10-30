@@ -7,6 +7,12 @@ public static class SpectrumMath
     public const double MaxHz = 16000;
     /// <summary>Полоса на столько децибел тише самой громкой за последнее время рисуется пустой.</summary>
     public const double RangeDb = 42;
+    /// <summary>
+    /// Поправка на «розовый» спектр музыки: каждая октава выше 1 кГц тише примерно на 3–6 дБ, и правая часть
+    /// полосок пустовала. +4,5 дБ на октаву относительно 1 кГц выравнивают картинку.
+    /// </summary>
+    public const double TiltDbPerOctave = 4.5;
+    private const double TiltPivotHz = 1000;
     private const double SilenceDb = -90;
 
     /// <summary>
@@ -27,7 +33,9 @@ public static class SpectrumMath
             var peak = 0.0;
             for (var i = lo; i < hi; i++)
                 peak = Math.Max(peak, magnitudes[i]);
-            bandsDb[b] = peak > 0 ? 20 * Math.Log10(peak) : SilenceDb;
+            var centerHz = Math.Sqrt(lowHz * highHz);
+            var tilt = TiltDbPerOctave * Math.Log2(centerHz / TiltPivotHz);
+            bandsDb[b] = peak > 0 ? 20 * Math.Log10(peak) + tilt : SilenceDb;
         }
     }
 

@@ -10,6 +10,7 @@ public readonly record struct Span(int Left, int Right)
 public static class TaskbarLayout
 {
     public const int Margin = 6;
+    public const int TrayMargin = 2;
 
     /// <summary>
     /// Ищет свободный промежуток между элементами панели. Сначала промежуток прямо перед треем,
@@ -68,8 +69,9 @@ public static class TaskbarLayout
                 return candidate;
         }
 
-        if (gaps.FirstOrDefault(g => g.Right == trayLeft) is { Width: var trayGapWidth } && trayGapWidth - 2 * Margin >= width)
-            return new Span(trayLeft - Margin - width, trayLeft - Margin);
+        // У трея зазор меньше обычного: у кнопки «^» трея свои поля, и обычный отступ выглядел дырой.
+        if (gaps.FirstOrDefault(g => g.Right == trayLeft) is { Width: var trayGapWidth } && trayGapWidth - Margin - TrayMargin >= width)
+            return new Span(trayLeft - TrayMargin - width, trayLeft - TrayMargin);
 
         var widest = gaps.Where(g => g.Width - 2 * Margin >= width).OrderByDescending(g => g.Width).FirstOrDefault();
         return widest.Width > 0 ? new Span(widest.Left + Margin, widest.Left + Margin + width) : null;

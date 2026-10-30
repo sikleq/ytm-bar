@@ -29,6 +29,19 @@ public sealed class SpectrumMathTests
     }
 
     [Fact]
+    public void ToBandsDb_LiftsHighBands_ForPinkMusicSpectrum()
+    {
+        var bands = new double[16];
+        SpectrumMath.ToBandsDb(ToneAt(125, 1), SampleRate, FftSize, bands);
+        var low = bands.Max();
+        SpectrumMath.ToBandsDb(ToneAt(8000, 1), SampleRate, FftSize, bands);
+        var high = bands.Max();
+
+        // Одинаковая громкость, 6 октав разницы: высокая полоса выше примерно на 6 × 4,5 = 27 дБ.
+        Assert.InRange(high - low, 20, 34);
+    }
+
+    [Fact]
     public void ToBandsDb_GivesSilenceFloor_WhenNoSound()
     {
         var bands = new double[8];

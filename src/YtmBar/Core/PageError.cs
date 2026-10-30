@@ -45,6 +45,8 @@ public enum PageCommand
     ToggleFlyout,
     /// <summary>Ctrl+Z: отменить последний лайк/дизлайк.</summary>
     Undo,
+    /// <summary>Открыть или закрыть ползунок громкости над блоком на панели (то же, что клик по блоку).</summary>
+    ToggleVolume,
 }
 
 public static class PageCommands
@@ -58,6 +60,7 @@ public static class PageCommands
             "resetMini" => PageCommand.ResetMini,
             "toggleFlyout" => PageCommand.ToggleFlyout,
             "undo" => PageCommand.Undo,
+            "toggleVolume" => PageCommand.ToggleVolume,
             _ => null,
         };
 }

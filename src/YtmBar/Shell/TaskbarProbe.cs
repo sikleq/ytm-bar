@@ -3,7 +3,12 @@ using System.Windows.Automation;
 namespace YtmBar.Shell;
 
 /// <summary>Снимок панели задач: её размер, трей и занятые кнопками места (через UI Automation).</summary>
-internal sealed record TaskbarSnapshot(IntPtr Handle, Native.Rect Bounds, int TrayLeft, IReadOnlyList<Span> Occupied, uint Dpi)
+/// <param name="ShellFlyoutOpen">
+/// Открыт «Пуск», поиск, виджеты или представление задач. Пока они открыты, Windows отдаёт кнопки панели
+/// с неверными местами, и раскладку по такому снимку делать нельзя.
+/// </param>
+internal sealed record TaskbarSnapshot(IntPtr Handle, Native.Rect Bounds, int TrayLeft, IReadOnlyList<Span> Occupied, uint Dpi,
+    bool ShellFlyoutOpen = false)
 {
     public int Height => Bounds.Bottom - Bounds.Top;
     public double Scale => Dpi > 0 ? Dpi / 96.0 : 1.0;
@@ -27,14 +32,31 @@ internal static class TaskbarProbe
         var occupied = new List<Span> { new(trayLeft, bounds.Right) };
         var frameWidth = bounds.Right - bounds.Left;
         var frameHeight = bounds.Bottom - bounds.Top;
+        var flyoutOpen = false;
         foreach (AutomationElement element in AutomationElement.FromHandle(taskbar)
                      .FindAll(TreeScope.Descendants, Condition.TrueCondition))
         {
             if (ReadSpan(element, ownProcessId, frameWidth, frameHeight) is { } span)
                 occupied.Add(span);
+            flyoutOpen |= IsToggledOn(element);
         }
 
-        return new TaskbarSnapshot(taskbar, bounds, trayLeft, occupied, Native.GetDpiForWindow(taskbar));
+        return new TaskbarSnapshot(taskbar, bounds, trayLeft, occupied, Native.GetDpiForWindow(taskbar), flyoutOpen);
+    }
+
+    // «Пуск», поиск, виджеты, представление задач — кнопки-переключатели; On, пока открыто их окно.
+    private static bool IsToggledOn(AutomationElement element)
+    {
+        try
+        {
+            return element.Current.ClassName == "ToggleButton"
+                && element.TryGetCurrentPattern(TogglePattern.Pattern, out var pattern)
+                && ((TogglePattern)pattern).Current.ToggleState == ToggleState.On;
+        }
+        catch (ElementNotAvailableException)
+        {
+            return false;
+        }
     }
 
     private static Span? ReadSpan(AutomationElement element, int ownProcessId, int frameWidth, int frameHeight)

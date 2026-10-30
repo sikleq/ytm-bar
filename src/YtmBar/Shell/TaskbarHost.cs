@@ -155,6 +155,9 @@ public sealed class TaskbarHost
                 HideAll();
                 return;
             }
+            // Открыт «Пуск» (или поиск, виджеты): кнопки панели в снимке на неверных местах — ничего не двигаем.
+            if (snapshot.ShellFlyoutOpen)
+                return;
             _snapshot = snapshot;
             Layout(snapshot);
         }

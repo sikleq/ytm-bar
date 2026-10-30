@@ -8,9 +8,17 @@ using YtmBar.Player;
 
 namespace YtmBar.Shell;
 
-/// <summary>Вертикальный ползунок громкости над блоком громкости на панели задач. Закрывается кликом мимо и Esc.</summary>
+/// <summary>
+/// Вертикальный ползунок громкости над блоком громкости на панели задач.
+/// Наведение на блок показывает его без перехвата фокуса (видно, как меняется громкость от колеса) и прячет,
+/// когда мышь ушла; клик по блоку закрепляет окно — тогда оно закрывается кликом мимо и Esc.
+/// </summary>
 public partial class VolumePopupWindow : Window
 {
+    private static readonly TimeSpan HoverHideDelay = TimeSpan.FromMilliseconds(350);
+    private readonly DispatcherTimer _hoverHide;
+    private bool _clickOpened;
+
     public const int WheelStep = 5;
     private const double GapDip = 4;
     private const int GwlExStyle = -20;
@@ -31,7 +39,20 @@ public partial class VolumePopupWindow : Window
         InitializeComponent();
         _timer = new DispatcherTimer { Interval = Throttle };
         _timer.Tick += async (_, _) => await FlushAsync();
-        Deactivated += (_, _) => HidePopup();
+        _hoverHide = new DispatcherTimer { Interval = HoverHideDelay };
+        _hoverHide.Tick += (_, _) =>
+        {
+            _hoverHide.Stop();
+            if (!_clickOpened && !IsMouseOver)
+                HidePopup();
+        };
+        MouseEnter += (_, _) => _hoverHide.Stop();
+        MouseLeave += (_, _) => HoverLeft();
+        Deactivated += (_, _) =>
+        {
+            if (_clickOpened)
+                HidePopup();
+        };
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape)
@@ -51,16 +72,41 @@ public partial class VolumePopupWindow : Window
         Apply(player.State);
     }
 
-    /// <summary>Открыть над блоком (пиксели экрана) или закрыть, если уже открыто.</summary>
+    /// <summary>Мышь над блоком: показать, не забирая фокус.</summary>
+    internal void ShowForHover(PixelRect anchor, PixelRect workArea)
+    {
+        _hoverHide.Stop();
+        if (!IsVisible)
+            Place(anchor, workArea, activate: false);
+    }
+
+    /// <summary>Мышь ушла с блока или с окна: спрятать чуть позже, если она не перешла на окно.</summary>
+    internal void HoverLeft()
+    {
+        if (!_clickOpened && IsVisible)
+            _hoverHide.Start();
+    }
+
+    /// <summary>Клик по блоку: закрепить открытым (закроется кликом мимо) или закрыть закреплённое.</summary>
     internal void Toggle(PixelRect anchor, PixelRect workArea)
     {
-        if (IsVisible)
+        if (IsVisible && _clickOpened)
         {
             HidePopup();
             return;
         }
-        if (DateTime.UtcNow - _hiddenAt < ReopenGuard)
+        if (!IsVisible && DateTime.UtcNow - _hiddenAt < ReopenGuard)
             return;
+        _hoverHide.Stop();
+        if (!IsVisible)
+            Place(anchor, workArea, activate: true);
+        _clickOpened = true;
+        Activate();
+    }
+
+    private void Place(PixelRect anchor, PixelRect workArea, bool activate)
+    {
+        ShowActivated = activate;
         Show();
         UpdateLayout();
         var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
@@ -68,14 +114,16 @@ public partial class VolumePopupWindow : Window
         var h = (int)(ActualHeight * scale);
         var left = Math.Clamp((anchor.Left + anchor.Right) / 2 - w / 2, workArea.Left, workArea.Right - w);
         var top = anchor.Top - h - (int)(GapDip * scale) + (int)(10 * scale); // +10: тень окна заходит на панель
-        Native.SetWindowPos(new WindowInteropHelper(this).Handle, new IntPtr(-1), left, top, w, h, Native.SwpShowWindow);
-        Activate();
+        var flags = Native.SwpShowWindow | (activate ? 0 : Native.SwpNoActivate);
+        Native.SetWindowPos(new WindowInteropHelper(this).Handle, new IntPtr(-1), left, top, w, h, flags);
     }
 
     private void HidePopup()
     {
+        _hoverHide.Stop();
         if (!IsVisible)
             return;
+        _clickOpened = false;
         _hiddenAt = DateTime.UtcNow;
         Hide();
     }

@@ -8,16 +8,19 @@ using YtmBar.Player;
 
 namespace YtmBar.Shell;
 
+/// <summary>Что блок громкости просит у приложения: показать ползунок при наведении, спрятать, закрепить по клику.</summary>
+public sealed record VolumeBlockActions(Action HoverEnter, Action HoverLeave, Action Click);
+
 /// <summary>
-/// Блок громкости на панели задач рядом с виджетом. Колесо — громкость, правый клик — без звука,
-/// левый клик — вертикальный ползунок вверх.
+/// Блок громкости на панели задач рядом с виджетом. Наведение показывает ползунок, колесо — громкость,
+/// правый клик — без звука, левый клик закрепляет ползунок открытым.
 /// </summary>
 public sealed class TaskbarVolume : TaskbarChildWindow
 {
     public const double WidthDip = 40;
     private const double GlyphDip = 20;
 
-    private readonly Action _togglePopup;
+    private readonly VolumeBlockActions _actions;
     private readonly Border _block;
     private readonly Path _glyph;
     private PlayerBridge? _player;
@@ -25,9 +28,9 @@ public sealed class TaskbarVolume : TaskbarChildWindow
     private Brush _blockBrush = Brushes.Transparent;
     private Brush _hoverBrush = Brushes.Transparent;
 
-    public TaskbarVolume(Action togglePopup)
+    public TaskbarVolume(VolumeBlockActions actions)
     {
-        _togglePopup = togglePopup;
+        _actions = actions;
         Title = "YTM Bar Volume Block";
         Width = WidthDip;
         Height = 48;
@@ -44,9 +47,17 @@ public sealed class TaskbarVolume : TaskbarChildWindow
             },
         };
         Content = _block;
-        _block.MouseEnter += (_, _) => _block.Background = _hoverBrush;
-        _block.MouseLeave += (_, _) => _block.Background = _blockBrush;
-        _block.MouseLeftButtonUp += (_, _) => _togglePopup();
+        _block.MouseEnter += (_, _) =>
+        {
+            _block.Background = _hoverBrush;
+            _actions.HoverEnter();
+        };
+        _block.MouseLeave += (_, _) =>
+        {
+            _block.Background = _blockBrush;
+            _actions.HoverLeave();
+        };
+        _block.MouseLeftButtonUp += (_, _) => _actions.Click();
         _block.MouseRightButtonUp += async (_, e) =>
         {
             e.Handled = true;
@@ -75,8 +86,8 @@ public sealed class TaskbarVolume : TaskbarChildWindow
     private void Apply(PlayerState state)
     {
         _state = state;
+        // Подсказки нет: при наведении над блоком появляется сам ползунок с процентами.
         _glyph.Data = (Geometry)Application.Current.FindResource(VolumePopupWindow.VolumeIcon(state));
-        ToolTip = state.Muted ? "Звук выключен (правый клик — включить)" : $"Громкость {state.Volume}% (колесо — громче/тише, правый клик — без звука)";
     }
 
     private async Task OnWheel(MouseWheelEventArgs e)

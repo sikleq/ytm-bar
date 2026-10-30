@@ -89,7 +89,7 @@ public sealed class TaskbarLayoutTests
 
         var slot = TaskbarLayout.FindBarsSlot(Frame, OwnerTaskbar, 1668, widget, 54, BarsPlacement.NearTray);
 
-        Assert.Equal(new Span(1668 - TaskbarLayout.Margin - 54, 1668 - TaskbarLayout.Margin), slot);
+        Assert.Equal(new Span(1668 - TaskbarLayout.TrayMargin - 54, 1668 - TaskbarLayout.TrayMargin), slot);
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public sealed class TaskbarLayoutTests
 
         var slot = TaskbarLayout.FindBarsSlot(Frame, OwnerTaskbar, 1668, widget, 54, BarsPlacement.NextToWidget);
 
-        Assert.Equal(new Span(1668 - TaskbarLayout.Margin - 54, 1668 - TaskbarLayout.Margin), slot);
+        Assert.Equal(new Span(1668 - TaskbarLayout.TrayMargin - 54, 1668 - TaskbarLayout.TrayMargin), slot);
     }
 
     [Fact]
