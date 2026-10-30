@@ -45,6 +45,10 @@ internal static partial class Native
     public static partial bool IsWindow(IntPtr hwnd);
 
     [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetCursorPos(out Point point);
+
+    [LibraryImport("user32.dll")]
     public static partial uint GetDpiForWindow(IntPtr hwnd);
 
     [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]

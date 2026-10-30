@@ -186,6 +186,10 @@ public sealed class TaskbarHost
         var groupSlot = TaskbarLayout.FindSlot(frame, snapshot.Occupied, snapshot.TrayLeft,
             (int)(TaskbarWidget.PreferredWidthDip * scale) + extra, (int)(TaskbarWidget.MinWidthDip * scale) + extra,
             (int)(IconShiftReserveDip * scale), _groupSpan);
+        // Переезд виджета пишется в журнал вместе с тем, что видно на панели: так находятся случаи вроде «Пуска».
+        if (_groupSpan is { } was && groupSlot is { } now && (now.Left != was.Left || now.Right != was.Right))
+            Log.Info($"Виджет переехал {was.Left}–{was.Right} → {now.Left}–{now.Right}; трей {snapshot.TrayLeft}, " +
+                     $"занято: {string.Join(" ", snapshot.Occupied.OrderBy(o => o.Left).Select(o => $"{o.Left}-{o.Right}"))}");
         _groupSpan = groupSlot;
         if (groupSlot is { } group)
         {

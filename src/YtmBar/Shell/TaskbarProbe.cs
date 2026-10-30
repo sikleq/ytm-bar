@@ -4,8 +4,8 @@ namespace YtmBar.Shell;
 
 /// <summary>Снимок панели задач: её размер, трей и занятые кнопками места (через UI Automation).</summary>
 /// <param name="ShellFlyoutOpen">
-/// Открыт «Пуск», поиск, виджеты или представление задач. Пока они открыты, Windows отдаёт кнопки панели
-/// с неверными местами, и раскладку по такому снимку делать нельзя.
+/// Снимку нельзя верить: открыт «Пуск», поиск, виджеты или представление задач, или панель отдала неполный
+/// список кнопок (нет даже кнопки «Пуск»). Раскладку по такому снимку не делаем.
 /// </param>
 internal sealed record TaskbarSnapshot(IntPtr Handle, Native.Rect Bounds, int TrayLeft, IReadOnlyList<Span> Occupied, uint Dpi,
     bool ShellFlyoutOpen = false)
@@ -33,15 +33,32 @@ internal static class TaskbarProbe
         var frameWidth = bounds.Right - bounds.Left;
         var frameHeight = bounds.Bottom - bounds.Top;
         var flyoutOpen = false;
+        var startFound = false;
         foreach (AutomationElement element in AutomationElement.FromHandle(taskbar)
                      .FindAll(TreeScope.Descendants, Condition.TrueCondition))
         {
             if (ReadSpan(element, ownProcessId, frameWidth, frameHeight) is { } span)
                 occupied.Add(span);
             flyoutOpen |= IsToggledOn(element);
+            startFound |= IsStartButton(element);
         }
 
-        return new TaskbarSnapshot(taskbar, bounds, trayLeft, occupied, Native.GetDpiForWindow(taskbar), flyoutOpen);
+        // Запись 30.10.2026: в момент открытия «Пуска» Windows на долю секунды отдаёт пустую панель (только трей,
+        // даже без кнопки «Пуск»). По такому снимку виджет «видел» свободную панель и уезжал к трею.
+        var incomplete = !startFound;
+        return new TaskbarSnapshot(taskbar, bounds, trayLeft, occupied, Native.GetDpiForWindow(taskbar), flyoutOpen || incomplete);
+    }
+
+    private static bool IsStartButton(AutomationElement element)
+    {
+        try
+        {
+            return element.Current.AutomationId == "StartButton";
+        }
+        catch (ElementNotAvailableException)
+        {
+            return false;
+        }
     }
 
     // «Пуск», поиск, виджеты, представление задач — кнопки-переключатели; On, пока открыто их окно.

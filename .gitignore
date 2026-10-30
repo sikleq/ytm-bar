@@ -5,4 +5,5 @@ obj/
 TestResults/
 docs/todo.md
 tools/dev/*.png
+tools/dev/*.log
 __pycache__/

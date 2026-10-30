@@ -56,6 +56,18 @@ public sealed class TaskbarLayoutTests
     }
 
     [Fact]
+    public void FindSlot_KeepsLeftEdge_WhenSnapshotShowsOnlyTray()
+    {
+        // Запись 30.10.2026: при открытии «Пуска» в снимке был только трей, и виджет уезжал 164–479 → 1188–1662.
+        var current = new Span(164, 479);
+        Span[] onlyTray = [new(1668, 1920)];
+
+        var slot = TaskbarLayout.FindSlot(Frame, onlyTray, 1668, 320 + 44, 210 + 44, reserve: 10, current: current);
+
+        Assert.Equal(164, slot!.Value.Left);
+    }
+
+    [Fact]
     public void FindSlot_MovesAway_WhenCurrentGapIsTaken()
     {
         var current = new Span(166, 420);

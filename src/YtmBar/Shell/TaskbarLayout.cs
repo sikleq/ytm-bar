@@ -35,6 +35,14 @@ public static class TaskbarLayout
         var home = current is { } c
             ? gaps.Where(g => g.Left <= c.Left && c.Right <= g.Right && Usable(g) >= minWidth).Cast<Span?>().FirstOrDefault()
             : null;
+        // В своём промежутке виджет держит прежний левый край и только подрастает или ужимается справа,
+        // а не выравнивается заново: если промежуток вдруг стал шире (неполный снимок), виджет не прыгает.
+        if (home is { } h && current is { } cur)
+        {
+            var room = h.Right - Margin - reserve - cur.Left;
+            if (room >= minWidth)
+                return new Span(cur.Left, cur.Left + Math.Min(preferredWidth, room));
+        }
         var trayGap = gaps.Where(g => g.Right == trayLeft).Cast<Span?>().FirstOrDefault();
         Span? chosen = home
             ?? (trayGap is { } t && Usable(t) >= preferredWidth

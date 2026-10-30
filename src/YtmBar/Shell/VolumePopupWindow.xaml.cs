@@ -15,9 +15,14 @@ namespace YtmBar.Shell;
 /// </summary>
 public partial class VolumePopupWindow : Window
 {
-    private static readonly TimeSpan HoverHideDelay = TimeSpan.FromMilliseconds(350);
+    // События «мышь ушла» от окна внутри панели задач приходят с задержкой до ~2 с, поэтому положение курсора
+    // проверяется само: каждые 50 мс, и окно прячется, если курсор 200 мс вне блока и вне окна.
+    private static readonly TimeSpan HoverPoll = TimeSpan.FromMilliseconds(50);
+    private static readonly TimeSpan HoverHideAfter = TimeSpan.FromMilliseconds(200);
     private readonly DispatcherTimer _hoverHide;
     private bool _clickOpened;
+    private PixelRect _anchor;
+    private DateTime? _outsideSince;
 
     public const int WheelStep = 5;
     private const double GapDip = 4;
@@ -39,15 +44,8 @@ public partial class VolumePopupWindow : Window
         InitializeComponent();
         _timer = new DispatcherTimer { Interval = Throttle };
         _timer.Tick += async (_, _) => await FlushAsync();
-        _hoverHide = new DispatcherTimer { Interval = HoverHideDelay };
-        _hoverHide.Tick += (_, _) =>
-        {
-            _hoverHide.Stop();
-            if (!_clickOpened && !IsMouseOver)
-                HidePopup();
-        };
-        MouseEnter += (_, _) => _hoverHide.Stop();
-        MouseLeave += (_, _) => HoverLeft();
+        _hoverHide = new DispatcherTimer { Interval = HoverPoll };
+        _hoverHide.Tick += (_, _) => CheckHover();
         Deactivated += (_, _) =>
         {
             if (_clickOpened)
@@ -72,20 +70,44 @@ public partial class VolumePopupWindow : Window
         Apply(player.State);
     }
 
-    /// <summary>Мышь над блоком: показать, не забирая фокус.</summary>
+    /// <summary>Мышь над блоком: показать, не забирая фокус, и следить за курсором.</summary>
     internal void ShowForHover(PixelRect anchor, PixelRect workArea)
     {
-        _hoverHide.Stop();
+        _anchor = anchor;
+        _outsideSince = null;
         if (!IsVisible)
             Place(anchor, workArea, activate: false);
-    }
-
-    /// <summary>Мышь ушла с блока или с окна: спрятать чуть позже, если она не перешла на окно.</summary>
-    internal void HoverLeft()
-    {
-        if (!_clickOpened && IsVisible)
+        if (!_clickOpened)
             _hoverHide.Start();
     }
+
+    /// <summary>Мышь ушла с блока: дальше решает проверка курсора (окно могло быть под ним).</summary>
+    internal void HoverLeft() => CheckHover();
+
+    private void CheckHover()
+    {
+        if (_clickOpened || !IsVisible)
+        {
+            _hoverHide.Stop();
+            return;
+        }
+        if (!Native.GetCursorPos(out var cursor))
+            return;
+        var inside = Contains(_anchor, cursor)
+            || Native.GetWindowRect(new WindowInteropHelper(this).Handle, out var r)
+               && cursor.X >= r.Left && cursor.X < r.Right && cursor.Y >= r.Top && cursor.Y < r.Bottom;
+        if (inside)
+        {
+            _outsideSince = null;
+            return;
+        }
+        _outsideSince ??= DateTime.UtcNow;
+        if (DateTime.UtcNow - _outsideSince >= HoverHideAfter)
+            HidePopup();
+    }
+
+    private static bool Contains(PixelRect rect, Native.Point p) =>
+        p.X >= rect.Left && p.X < rect.Right && p.Y >= rect.Top && p.Y < rect.Bottom;
 
     /// <summary>Клик по блоку: закрепить открытым (закроется кликом мимо) или закрыть закреплённое.</summary>
     internal void Toggle(PixelRect anchor, PixelRect workArea)
@@ -98,6 +120,7 @@ public partial class VolumePopupWindow : Window
         if (!IsVisible && DateTime.UtcNow - _hiddenAt < ReopenGuard)
             return;
         _hoverHide.Stop();
+        _anchor = anchor;
         if (!IsVisible)
             Place(anchor, workArea, activate: true);
         _clickOpened = true;
