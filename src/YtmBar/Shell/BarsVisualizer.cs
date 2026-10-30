@@ -6,7 +6,7 @@ using YtmBar.Core;
 namespace YtmBar.Shell;
 
 /// <summary>
-/// Анимация «музыка играет» в пяти видах. Уровни берутся из звука колонок (<see cref="AudioSpectrum"/>),
+/// Анимация «музыка играет» в девяти видах. Уровни берутся из звука колонок (<see cref="AudioSpectrum"/>),
 /// а если звука нет или захват недоступен, двигаются случайно. На паузе всё опускается и таймер останавливается.
 /// </summary>
 public sealed class BarsVisualizer : FrameworkElement
@@ -19,6 +19,28 @@ public sealed class BarsVisualizer : FrameworkElement
     private const double WavePhaseStep = 0.3;
     private const int WaveSamples = 48;
     private const double DotSize = 3;
+    private const double MirrorOpacity = 0.4;
+    private const double LedWidth = 4;
+    private const double LedGap = 2;
+    private const double LedSegment = 3;
+    private const double LedOffOpacity = 0.1;
+    private const double PixelSize = 3;
+    private const int ScopeSamples = 96;
+    private const double ScopeCycles = 6;
+    private const double ScopeAxisOpacity = 0.15;
+    private static readonly Brush LedGreen = Frozen(Color.FromRgb(0x5E, 0xE0, 0x7A));
+    private static readonly Brush LedYellow = Frozen(Color.FromRgb(0xFF, 0xC9, 0x4A));
+    private static readonly Brush LedRed = Frozen(Color.FromRgb(0xFF, 0x4F, 0x4F));
+    private Pen _thinPen = new(Brushes.White, 1.5);
+    private IReadOnlyList<Color>? _spread;
+    private double _spreadWidth = -1;
+
+    private static Brush Frozen(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
     private static readonly TimeSpan Frame = TimeSpan.FromMilliseconds(33);
 
     private readonly Random _random = new();
@@ -55,13 +77,42 @@ public sealed class BarsVisualizer : FrameworkElement
         set => _audio = value;
     }
 
-    public void SetLook(Brush brush, BarsMode mode)
+    /// <param name="spread">
+    /// Несколько цветов слева направо по всей ширине (свои цвета, цвета обложки): тогда каждая полоска своего цвета,
+    /// а <paramref name="brush"/> не используется.
+    /// </param>
+    public void SetLook(Brush brush, BarsMode mode, IReadOnlyList<Color>? spread = null)
+    {
+        _spread = spread is { Count: > 1 } ? spread : null;
+        _spreadWidth = -1;
+        SetPaint(brush);
+        _mode = mode;
+        InvalidateVisual();
+    }
+
+    private void SetPaint(Brush brush)
     {
         _brush = brush;
         _pen = new Pen(brush, 2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
         _pen.Freeze();
-        _mode = mode;
-        InvalidateVisual();
+        _thinPen = new Pen(brush, 1.5) { LineJoin = PenLineJoin.Round };
+        _thinPen.Freeze();
+    }
+
+    // Градиент «слева направо» задаётся в пикселях всей ширины: кисть в долях ширины каждой фигуры
+    // покрасила бы каждую полоску всеми цветами сразу.
+    private void EnsureSpreadPaint()
+    {
+        if (_spread is not { } colors || _spreadWidth == ActualWidth)
+            return;
+        _spreadWidth = ActualWidth;
+        var stops = new GradientStopCollection(colors.Select((c, i) => new GradientStop(c, (double)i / (colors.Count - 1))));
+        var brush = new LinearGradientBrush(stops, new Point(0, 0), new Point(Math.Max(1, ActualWidth), 0))
+        {
+            MappingMode = BrushMappingMode.Absolute,
+        };
+        brush.Freeze();
+        SetPaint(brush);
     }
 
     private int BandCount => Math.Max(4, (int)((ActualWidth + Gap) / (BarWidth + Gap)));
@@ -114,12 +165,17 @@ public sealed class BarsVisualizer : FrameworkElement
     {
         if (_levels.Length == 0)
             return;
+        EnsureSpreadPaint();
         switch (_mode)
         {
             case BarsMode.BarsBottom: RenderBars(dc, fromBottom: true); break;
             case BarsMode.Wave: RenderWave(dc); break;
             case BarsMode.Spectrum: RenderSpectrum(dc); break;
             case BarsMode.Dots: RenderDots(dc); break;
+            case BarsMode.Mirror: RenderMirror(dc); break;
+            case BarsMode.Led: RenderLed(dc); break;
+            case BarsMode.Pixel: RenderPixel(dc); break;
+            case BarsMode.Scope: RenderScope(dc); break;
             default: RenderBars(dc, fromBottom: false); break;
         }
     }
@@ -152,6 +208,93 @@ public sealed class BarsVisualizer : FrameworkElement
             }
         }
     }
+
+    // Столбики растут вверх от середины, под серединой — их бледное отражение.
+    private void RenderMirror(DrawingContext dc)
+    {
+        var middle = ActualHeight / 2;
+        for (var i = 0; i < _levels.Length; i++)
+        {
+            var h = Math.Max(1, (middle - 1) * _levels[i]);
+            var x = OffsetX + i * (BarWidth + Gap);
+            dc.DrawRectangle(_brush, null, new Rect(x, middle - 0.5 - h, BarWidth, h));
+            dc.PushOpacity(MirrorOpacity);
+            dc.DrawRectangle(_brush, null, new Rect(x, middle + 0.5, BarWidth, h));
+            dc.Pop();
+        }
+    }
+
+    // Сегменты снизу вверх: нижние зелёные, выше жёлтые, верхние красные; погасшие едва видны.
+    private void RenderLed(DrawingContext dc)
+    {
+        var columns = Math.Max(4, (int)((ActualWidth + LedGap) / (LedWidth + LedGap)));
+        var offset = (ActualWidth - (columns * (LedWidth + LedGap) - LedGap)) / 2;
+        var rows = Math.Max(3, (int)((ActualHeight + 1) / (LedSegment + 1)));
+        for (var c = 0; c < columns; c++)
+        {
+            var lit = (int)Math.Round(rows * LevelAt((double)c / columns));
+            for (var r = 0; r < rows; r++)
+            {
+                var rect = new Rect(offset + c * (LedWidth + LedGap), ActualHeight - (r + 1) * (LedSegment + 1) + 1, LedWidth, LedSegment);
+                if (r < lit)
+                    dc.DrawRectangle(LedBrush(r, rows), null, rect);
+                else
+                {
+                    dc.PushOpacity(LedOffOpacity);
+                    dc.DrawRectangle(_brush, null, rect);
+                    dc.Pop();
+                }
+            }
+        }
+    }
+
+    private static Brush LedBrush(int row, int rows) =>
+        row >= rows - 1 ? LedRed : row >= rows * 0.6 ? LedYellow : LedGreen;
+
+    // Квадратные пиксели столбиками снизу, цвет — из выбранной палитры.
+    private void RenderPixel(DrawingContext dc)
+    {
+        var columns = Math.Max(4, (int)((ActualWidth + 1) / (PixelSize + 1)));
+        var offset = (ActualWidth - (columns * (PixelSize + 1) - 1)) / 2;
+        var rows = Math.Max(3, (int)((ActualHeight + 1) / (PixelSize + 1)));
+        for (var c = 0; c < columns; c++)
+        {
+            var lit = Math.Max(1, (int)Math.Round(rows * LevelAt((double)c / columns)));
+            for (var r = 0; r < lit; r++)
+                dc.DrawRectangle(_brush, null,
+                    new Rect(offset + c * (PixelSize + 1), ActualHeight - (r + 1) * (PixelSize + 1) + 1, PixelSize, PixelSize));
+        }
+    }
+
+    // Линия осциллографа: синусоида, размах в каждой точке — уровень ближайшей полосы.
+    private void RenderScope(DrawingContext dc)
+    {
+        var width = ActualWidth;
+        var middle = ActualHeight / 2;
+        var geometry = new StreamGeometry();
+        using (var ctx = geometry.Open())
+        {
+            for (var s = 0; s <= ScopeSamples; s++)
+            {
+                var t = (double)s / ScopeSamples;
+                var amplitude = (middle - 2) * LevelAt(t) * Math.Sin(Math.PI * t);
+                var point = new Point(width * t, middle + amplitude * Math.Sin(t * ScopeCycles * 2 * Math.PI + _phase * 2));
+                if (s == 0)
+                    ctx.BeginFigure(point, false, false);
+                else
+                    ctx.LineTo(point, true, true);
+            }
+        }
+        geometry.Freeze();
+        dc.PushOpacity(ScopeAxisOpacity);
+        dc.DrawLine(_thinPen, new Point(0, middle), new Point(width, middle));
+        dc.Pop();
+        dc.DrawGeometry(null, _thinPen, geometry);
+    }
+
+    /// <summary>Уровень в доле ширины 0..1 (для видов, у которых своё число столбцов).</summary>
+    private double LevelAt(double fraction) =>
+        _levels[Math.Clamp((int)(fraction * _levels.Length), 0, _levels.Length - 1)];
 
     // Плавная кривая через уровни полос, залитая до низа.
     private void RenderSpectrum(DrawingContext dc)

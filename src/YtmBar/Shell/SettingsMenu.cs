@@ -10,7 +10,7 @@ namespace YtmBar.Shell;
 /// Меню настроек. Одно описание пунктов, два вида: тёмное WPF-меню у виджета и полосок
 /// (закрывается при клике в любом месте, даже когда приложение не активно) и подменю «Настройки» в трее (WinForms).
 /// </summary>
-public sealed class SettingsMenu(SettingsService settings, Action showWindow, Action exitApp)
+public sealed class SettingsMenu(SettingsService settings, Action showWindow, Action exitApp, Action editBarsColors)
 {
     private sealed record Entry(string Text, bool? Checked = null, Action? Click = null, IReadOnlyList<Entry>? Children = null)
     {
@@ -47,17 +47,18 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         var current = settings.Current;
         yield return new Entry("Полоски", Children:
         [
-            Group("Цвет", current.BarsPalette, (s, v) => s with { BarsPalette = v },
-                (BarsPalette.Sunset, "Закат"),
-                (BarsPalette.YouTubeRed, "Красный YouTube"),
-                (BarsPalette.Accent, "Цвет акцента Windows"),
-                (BarsPalette.Mono, "Как текст панели")),
+            Toggle("Свёрнуто", current.BarsCollapsed, s => s with { BarsCollapsed = !s.BarsCollapsed }),
+            ColorGroup(current.BarsPalette),
             Group("Вид", current.BarsMode, (s, v) => s with { BarsMode = v },
                 (BarsMode.Bars, "Столбики от середины"),
                 (BarsMode.BarsBottom, "Эквалайзер"),
                 (BarsMode.Spectrum, "Спектр"),
                 (BarsMode.Wave, "Волна"),
-                (BarsMode.Dots, "Точки")),
+                (BarsMode.Dots, "Точки"),
+                (BarsMode.Mirror, "Зеркальные столбики"),
+                (BarsMode.Led, "Сегменты LED"),
+                (BarsMode.Pixel, "Пиксели"),
+                (BarsMode.Scope, "Осциллограф")),
             Group("Ширина", current.BarsWidth, (s, v) => s with { BarsWidth = v },
                 (BarsWidth.Narrow, "Узкие"),
                 (BarsWidth.Medium, "Средние"),
@@ -71,6 +72,19 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         yield return Toggle("Блок громкости на панели", current.ShowVolumeBlock, s => s with { ShowVolumeBlock = !s.ShowVolumeBlock });
         yield return Toggle("Включать клип, а не трек", current.ShowVideo, s => s with { ShowVideo = !s.ShowVideo });
         yield return Toggle("Запускать вместе с Windows", current.StartWithWindows, s => s with { StartWithWindows = !s.StartWithWindows });
+    }
+
+    // «Свои цвета…» не просто выбирает палитру, а открывает окно выбора цветов.
+    private Entry ColorGroup(BarsPalette current)
+    {
+        var group = Group("Цвет", current, (s, v) => s with { BarsPalette = v },
+            (BarsPalette.Sunset, "Закат"),
+            (BarsPalette.YouTubeRed, "Красный YouTube"),
+            (BarsPalette.Accent, "Цвет акцента Windows"),
+            (BarsPalette.Mono, "Как текст панели"),
+            (BarsPalette.Cover, "Из обложки"));
+        var custom = new Entry("Свои цвета…", current == BarsPalette.Custom, editBarsColors);
+        return group with { Children = [.. group.Children!, custom] };
     }
 
     private Entry Toggle(string text, bool isChecked, Func<AppSettings, AppSettings> change) =>

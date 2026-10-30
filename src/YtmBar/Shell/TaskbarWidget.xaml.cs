@@ -15,7 +15,8 @@ public sealed record WidgetActions(Action ToggleFlyout, Func<Task> ToggleMini, A
 /// <summary>Плеер на панели задач: обложка, название, кнопки. Размещает его <see cref="TaskbarHost"/>.</summary>
 public partial class TaskbarWidget : TaskbarChildWindow
 {
-    public const double PreferredWidthDip = 430;
+    // Обычная ширина: название и обложка, вторые кнопки при наведении. Шире не растягивается, даже если место есть.
+    public const double PreferredWidthDip = 320;
     public const double MinWidthDip = 210;
     // Уже этого вторые кнопки (микс, лайк, дизлайк, клип) переезжают в блок названия и видны при наведении.
     private const double InlineSecondaryMinWidthDip = 400;
@@ -159,6 +160,7 @@ public partial class TaskbarWidget : TaskbarChildWindow
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
         {
             CoverBrush.ImageSource = null;
+            CoverColorsChanged?.Invoke([]);
             return;
         }
         var image = new BitmapImage();
@@ -169,6 +171,23 @@ public partial class TaskbarWidget : TaskbarChildWindow
         image.EndInit();
         image.DownloadFailed += (_, e) => Log.Warn($"Обложка не загрузилась: {e.ErrorException.Message}");
         CoverBrush.ImageSource = image;
+        if (image.IsDownloading)
+            image.DownloadCompleted += (_, _) => ReportCoverColors(image, url);
+        else
+            ReportCoverColors(image, url);
+    }
+
+    /// <summary>Яркие цвета загруженной обложки — для полосок «Из обложки».</summary>
+    public event Action<IReadOnlyList<Rgb>>? CoverColorsChanged;
+
+    private void ReportCoverColors(BitmapSource image, string url)
+    {
+        if (url != _coverUrl)
+            return; // пока качалась, песня уже сменилась
+        var bgra = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+        var pixels = new byte[bgra.PixelWidth * bgra.PixelHeight * 4];
+        bgra.CopyPixels(pixels, bgra.PixelWidth * 4, 0);
+        CoverColorsChanged?.Invoke(CoverColors.Pick(pixels));
     }
 
     private void OnInfoClick(object sender, MouseButtonEventArgs e) => _actions.ToggleFlyout();

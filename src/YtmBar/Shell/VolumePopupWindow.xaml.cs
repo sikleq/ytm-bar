@@ -16,9 +16,10 @@ namespace YtmBar.Shell;
 public partial class VolumePopupWindow : Window
 {
     // События «мышь ушла» от окна внутри панели задач приходят с задержкой до ~2 с, поэтому положение курсора
-    // проверяется само: каждые 50 мс, и окно прячется, если курсор 200 мс вне блока и вне окна.
-    private static readonly TimeSpan HoverPoll = TimeSpan.FromMilliseconds(50);
-    private static readonly TimeSpan HoverHideAfter = TimeSpan.FromMilliseconds(200);
+    // проверяется само: каждые 30 мс, и окно прячется, если курсор 60 мс вне блока и вне окна
+    // (окно нижним краем-тенью заходит на блок, так что путь мыши от блока к ползунку не выходит наружу).
+    private static readonly TimeSpan HoverPoll = TimeSpan.FromMilliseconds(30);
+    private static readonly TimeSpan HoverHideAfter = TimeSpan.FromMilliseconds(60);
     private readonly DispatcherTimer _hoverHide;
     private bool _clickOpened;
     private PixelRect _anchor;
@@ -60,6 +61,7 @@ public partial class VolumePopupWindow : Window
         {
             var hwnd = new WindowInteropHelper(this).Handle;
             Native.SetWindowLongPtr(hwnd, GwlExStyle, (IntPtr)((long)Native.GetWindowLongPtr(hwnd, GwlExStyle) | WsExToolWindow));
+            WindowChrome.DisableTransitions(hwnd);
         };
     }
 

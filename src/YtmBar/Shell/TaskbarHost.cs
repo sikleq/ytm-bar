@@ -13,9 +13,10 @@ namespace YtmBar.Shell;
 /// </summary>
 public sealed class TaskbarHost
 {
-    // Запас под сдвиг значков по центру панели, см. TaskbarLayout.FindSlot. Полкнопки (22) давали слишком
-    // большой зазор до «Пуска»; при сдвиге больше запаса виджет переставится на следующем тике (≤1 с).
-    private const double IconShiftReserveDip = 10;
+    // Запас под сдвиг значков по центру панели, см. TaskbarLayout.FindSlot. Владелец просил зазор до «Пуска»
+    // как у полосок до «^» (30.10.2026), поэтому запаса нет: когда открывается программа и «Пуск» сдвигается
+    // влево, виджет ужмётся на следующем тике (≤1 с).
+    private const double IconShiftReserveDip = 0;
     private const double MiniWidthDip = 320;
     private const double MiniHeightDip = 180;
     private const double MiniGapDip = 8;
@@ -47,6 +48,7 @@ public sealed class TaskbarHost
         _bars = bars;
         _volume = volume;
         _settings = settings;
+        widget.CoverColorsChanged += colors => _bars.SetCoverColors(colors);
         _timer = new DispatcherTimer { Interval = Interval };
         _timer.Tick += async (_, _) => await TickSafelyAsync();
         settings.Changed += async (_, _) => await TickSafelyAsync();
@@ -213,12 +215,16 @@ public sealed class TaskbarHost
 
         // «Рядом с виджетом» для полосок — после всей группы. Полоски тоже «липкие»: остаются на месте, пока оно свободно
         // и не поменялись их настройки (ширина, место).
-        var barsWidth = (int)(TaskbarBars.WidthDip(_settings.Current.BarsWidth) * scale);
+        var barsWidth = (int)(TaskbarBars.WidthDip(_settings.Current.BarsWidth, _settings.Current.BarsCollapsed) * scale);
         var barsKey = (_settings.Current.BarsPlacement, barsWidth);
         var occupiedWithGroup = groupSlot is { } g ? snapshot.Occupied.Append(g).ToList() : snapshot.Occupied.ToList();
-        var barsSlot = _barsSpan is { } prev && _barsKey == barsKey && TaskbarLayout.StillFree(prev, frame, occupiedWithGroup)
-            ? prev
-            : TaskbarLayout.FindBarsSlot(frame, snapshot.Occupied, snapshot.TrayLeft, groupSlot, barsWidth, _settings.Current.BarsPlacement);
+        var fresh = TaskbarLayout.FindBarsSlot(frame, snapshot.Occupied, snapshot.TrayLeft, groupSlot, barsWidth, _settings.Current.BarsPlacement);
+        var previous = _barsKey == barsKey ? _barsSpan : null;
+        var barsSlot = TaskbarLayout.KeepOrMoveBars(previous,
+            previous is { } prev && TaskbarLayout.StillFree(prev, frame, occupiedWithGroup), fresh, snapshot.TrayLeft);
+        if (_barsSpan is { } barsWas && barsSlot is { } barsNow && barsKey == _barsKey && barsNow != barsWas)
+            Log.Info($"Полоски переехали {barsWas.Left}–{barsWas.Right} → {barsNow.Left}–{barsNow.Right}; трей {snapshot.TrayLeft}, " +
+                     $"занято: {string.Join(" ", snapshot.Occupied.OrderBy(o => o.Left).Select(o => $"{o.Left}-{o.Right}"))}");
         _barsSpan = barsSlot;
         _barsKey = barsKey;
         if (barsSlot is { } bs)
@@ -244,7 +250,7 @@ public sealed class TaskbarHost
         _lookFor = settings;
         var ink = light ? Color.FromRgb(0x1A, 0x1A, 0x1A) : Colors.White;
         _widget.ApplyInk(ink);
-        _bars.ApplyLook(settings, ink, _widget.BlockBrush);
+        _bars.ApplyLook(settings, ink, _widget.BlockBrush, _widget.BlockHoverBrush);
         _volume.ApplyLook(ink, _widget.BlockBrush, _widget.BlockHoverBrush);
         UpdateAudio(settings);
     }

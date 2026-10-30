@@ -519,10 +519,10 @@
     }
   }
 
-  // Пауза, воспроизведение и смена трека отправляются сразу по событиям видео,
+  // Пауза, воспроизведение, смена трека, громкость и «без звука» отправляются сразу по событиям видео,
   // опрос раз в секунду нужен для позиции и подстраховки.
   // События медиа не всплывают, поэтому слушаем на фазе перехвата.
-  for (const name of ['play', 'playing', 'pause', 'ended', 'loadeddata', 'emptied']) {
+  for (const name of ['play', 'playing', 'pause', 'ended', 'loadeddata', 'emptied', 'volumechange']) {
     document.addEventListener(name, () => {
       try {
         handleRestore();
@@ -553,7 +553,7 @@
     dislike: () => { const r = likeRenderer(); return click(r && r.querySelectorAll('button')[1]); },
     seek: (seconds) => { const p = player(); if (!p || !p.seekTo) return false; p.seekTo(Math.max(0, seconds), true); pushState(); return true; },
     setVolume,
-    toggleMute: () => click(playerBar() && playerBar().querySelector('.volume')),
+    toggleMute: () => { const ok = click(playerBar() && playerBar().querySelector('.volume')); pushState(); return ok; },
     shuffle: () => click(playerBar() && playerBar().querySelector('.shuffle')),
     cycleRepeat: () => click(playerBar() && playerBar().querySelector('.repeat')),
     selectChip,

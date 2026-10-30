@@ -12,6 +12,8 @@ public sealed class TrayIcon : IDisposable
     private readonly ToolStripMenuItem _playPause;
     private readonly ToolStripMenuItem _radio;
     private readonly ToolStripMenuItem _settings;
+    private readonly System.Drawing.Icon _playingIcon = AppIcon.TrayIcon();
+    private readonly System.Drawing.Icon _pausedIcon = AppIcon.TrayIcon(paused: true);
     private PlayerBridge? _player;
 
     public TrayIcon(Action showWindow, Action exitApp, SettingsMenu settingsMenu)
@@ -44,7 +46,7 @@ public sealed class TrayIcon : IDisposable
 
         _icon = new NotifyIcon
         {
-            Icon = AppIcon.TrayIcon(),
+            Icon = _playingIcon,
             Text = "YTM Bar",
             ContextMenuStrip = menu,
             Visible = true,
@@ -66,6 +68,10 @@ public sealed class TrayIcon : IDisposable
     private void Update(PlayerState state)
     {
         _icon.Text = state.ToTrayText();
+        // На паузе (и когда песни нет) значок тусклее, с жёлтым значком паузы.
+        var icon = state.Playing ? _playingIcon : _pausedIcon;
+        if (_icon.Icon != icon)
+            _icon.Icon = icon;
         _track.Text = state.HasTrack ? state.ToTrayText() : "Ничего не играет";
         _playPause.Text = state.Playing ? "Пауза" : "Играть";
         _playPause.Enabled = state.HasTrack;
@@ -83,5 +89,7 @@ public sealed class TrayIcon : IDisposable
     {
         _icon.Visible = false;
         _icon.Dispose();
+        _playingIcon.Dispose();
+        _pausedIcon.Dispose();
     }
 }

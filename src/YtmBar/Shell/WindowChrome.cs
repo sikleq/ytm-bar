@@ -24,6 +24,15 @@ public static partial class WindowChrome
     [LibraryImport("dwmapi.dll", EntryPoint = "DwmSetWindowAttribute")]
     private static partial int DwmSetWindowAttributeUInt(IntPtr hwnd, int attribute, ref uint value, int size);
 
+    private const int DwmwaTransitionsForceDisabled = 3;
+
+    /// <summary>Без плавного появления и исчезновения окна: всплывашка у панели должна пропадать сразу.</summary>
+    public static void DisableTransitions(IntPtr hwnd)
+    {
+        var off = 1;
+        _ = DwmSetWindowAttribute(hwnd, DwmwaTransitionsForceDisabled, ref off, sizeof(int));
+    }
+
     // Ошибки DWM игнорируются намеренно: на старых сборках Windows просто останется обычное оформление.
     public static void ApplyDark(Window window)
     {

@@ -30,15 +30,13 @@ internal static class TaskbarProbe
         var trayLeft = tray != IntPtr.Zero && Native.GetWindowRect(tray, out var trayRect) ? trayRect.Left : bounds.Right;
 
         var occupied = new List<Span> { new(trayLeft, bounds.Right) };
-        var frameWidth = bounds.Right - bounds.Left;
-        var frameHeight = bounds.Bottom - bounds.Top;
         var flyoutOpen = false;
         var startFound = false;
         foreach (AutomationElement element in AutomationElement.FromHandle(taskbar)
                      .FindAll(TreeScope.Descendants, Condition.TrueCondition))
         {
-            if (ReadSpan(element, ownProcessId, frameWidth, frameHeight) is { } span)
-                occupied.Add(span);
+            if (ReadSpan(element, ownProcessId, bounds) is { } span)
+                occupied.Add(TaskbarLayout.ClipToTray(span, trayLeft));
             flyoutOpen |= IsToggledOn(element);
             startFound |= IsStartButton(element);
         }
@@ -76,15 +74,16 @@ internal static class TaskbarProbe
         }
     }
 
-    private static Span? ReadSpan(AutomationElement element, int ownProcessId, int frameWidth, int frameHeight)
+    private static Span? ReadSpan(AutomationElement element, int ownProcessId, Native.Rect bar)
     {
         try
         {
             var info = element.Current;
             var r = info.BoundingRectangle;
-            // Наше же окно виджета и большие контейнеры (сама панель) не считаем.
-            if (info.ProcessId == ownProcessId || r.IsEmpty || r.Width <= 0 || r.Width > frameWidth / 2.0
-                || r.Height < frameHeight / 2.0)
+            // Наше же окно виджета, большие контейнеры (сама панель) и всплывающее над панелью (подсказки значков трея,
+            // окно скрытых значков) не считаем: иначе место у трея «занято», пока мышь у даты, и полоски уезжают.
+            if (info.ProcessId == ownProcessId || r.IsEmpty || r.Width <= 0 || r.Width > (bar.Right - bar.Left) / 2.0
+                || !TaskbarLayout.SitsOnBar(r.Top, r.Bottom, bar.Top, bar.Bottom))
                 return null;
             return new Span((int)r.Left, (int)r.Right);
         }

@@ -35,12 +35,27 @@ public sealed class SettingsStoreTests : IDisposable
             BarsPalette = BarsPalette.Accent,
             BarsMode = BarsMode.Wave,
             BarsPlacement = BarsPlacement.NextToWidget,
+            BarsCollapsed = true,
             LastSession = new LastSession("4NRXx6U8ABQ", "RDAMVM4NRXx6U8ABQ", 42),
         };
 
         store.Save(saved);
 
         Assert.Equal(saved, store.Load());
+    }
+
+    [Theory]
+    [InlineData(BarsMode.Mirror)]
+    [InlineData(BarsMode.Led)]
+    [InlineData(BarsMode.Pixel)]
+    [InlineData(BarsMode.Scope)]
+    public void SaveThenLoad_KeepsNewBarsModes(BarsMode mode)
+    {
+        var store = new SettingsStore(FilePath);
+
+        store.Save(new AppSettings { BarsMode = mode });
+
+        Assert.Equal(mode, store.Load().BarsMode);
     }
 
     [Fact]

@@ -47,12 +47,12 @@ public partial class App : Application
         _settings.Changed += OnSettingsChanged;
 
         _window = new MainWindow();
-        var menu = new SettingsMenu(_settings, _window.ShowFromTray, ExitApp);
+        var menu = new SettingsMenu(_settings, _window.ShowFromTray, ExitApp, () => BarsColorsWindow.Edit(_settings));
         _tray = new TrayIcon(_window.ShowFromTray, ExitApp, menu);
         _flyout = new FlyoutWindow(new FlyoutActions(_window.ShowFromTray, ToggleMiniAsync, UndoAsync), _settings);
         _volumePopup = new VolumePopupWindow();
         var widget = new TaskbarWidget(new WidgetActions(ToggleFlyout, ToggleMiniAsync, menu.ShowAtCursor));
-        _taskbar = new TaskbarHost(widget, new TaskbarBars(menu.ShowAtCursor), new TaskbarVolume(new VolumeBlockActions(ShowVolumeOnHover, () => _volumePopup?.HoverLeft(), ToggleVolumePopup)), _settings);
+        _taskbar = new TaskbarHost(widget, new TaskbarBars(menu.ShowAtCursor, () => _settings.Update(s => s with { BarsCollapsed = !s.BarsCollapsed })), new TaskbarVolume(new VolumeBlockActions(ShowVolumeOnHover, () => _volumePopup?.HoverLeft(), ToggleVolumePopup)), _settings);
 
         _window.PlayerReady += (_, player) =>
         {

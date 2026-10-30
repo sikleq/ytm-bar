@@ -13,9 +13,10 @@ public static class TaskbarLayout
     public const int TrayMargin = 2;
 
     /// <summary>
-    /// Ищет свободный промежуток между элементами панели. Сначала промежуток прямо перед треем,
-    /// если там помещается желаемая ширина, иначе самый широкий, где помещается минимальная.
-    /// У трея виджет прижимается вправо (к трею), в остальных промежутках влево.
+    /// Ищет свободный промежуток между элементами панели. Сначала промежуток, где виджет стоит сейчас, затем прямо
+    /// перед треем, если там помещается желаемая ширина, иначе самый широкий, где помещается минимальная.
+    /// Виджет занимает желаемую ширину (или сколько есть, но не меньше минимальной); у трея прижимается к трею,
+    /// в остальных промежутках влево.
     /// </summary>
     /// <param name="reserve">
     /// Запас со стороны значков приложений: значки стоят по центру и сдвигаются на полкнопки,
@@ -30,16 +31,17 @@ public static class TaskbarLayout
         int reserve = 0, Span? current = null)
     {
         var gaps = FreeGaps(frame, occupied);
-        int Usable(Span gap) => gap.Width - 2 * Margin - reserve;
+        // Справа (к «Пуску» или трею) отступ маленький, как у полосок перед «^»: у этих кнопок свои поля.
+        int Usable(Span gap) => gap.Width - Margin - TrayMargin - reserve;
 
         var home = current is { } c
             ? gaps.Where(g => g.Left <= c.Left && c.Right <= g.Right && Usable(g) >= minWidth).Cast<Span?>().FirstOrDefault()
             : null;
-        // В своём промежутке виджет держит прежний левый край и только подрастает или ужимается справа,
-        // а не выравнивается заново: если промежуток вдруг стал шире (неполный снимок), виджет не прыгает.
-        if (home is { } h && current is { } cur)
+        // Неполный снимок: промежуток виджета вдруг дотянулся до трея, хотя виджет стоял у «Пуска» (значков в снимке
+        // нет). Тогда виджет держит прежний левый край и только ужимается, а не уезжает к трею.
+        if (home is { } h && current is { } cur && h.Right == trayLeft && cur.Right < trayLeft - TrayMargin - reserve)
         {
-            var room = h.Right - Margin - reserve - cur.Left;
+            var room = h.Right - TrayMargin - reserve - cur.Left;
             if (room >= minWidth)
                 return new Span(cur.Left, cur.Left + Math.Min(preferredWidth, room));
         }
@@ -51,8 +53,9 @@ public static class TaskbarLayout
         if (chosen is not { } gap)
             return null;
 
+        // У трея виджет прижат к трею, в остальных промежутках — влево (к погоде), а не к «Пуску» (просьба владельца).
         var width = Math.Min(preferredWidth, Usable(gap));
-        var left = gap.Right == trayLeft ? gap.Right - Margin - width : gap.Left + Margin;
+        var left = gap.Right == trayLeft ? gap.Right - TrayMargin - reserve - width : gap.Left + Margin;
         return new Span(left, left + width);
     }
 
@@ -84,6 +87,32 @@ public static class TaskbarLayout
         var widest = gaps.Where(g => g.Width - 2 * Margin >= width).OrderByDescending(g => g.Width).FirstOrDefault();
         return widest.Width > 0 ? new Span(widest.Left + Margin, widest.Left + Margin + width) : null;
     }
+
+    /// <summary>
+    /// Оставить полоски на прежнем месте или переставить. Прежнее место держится, пока свободно (чтобы не прыгать при
+    /// неполном снимке панели), но место у трея важнее: если полоски когда-то ушли в другой промежуток, потому что
+    /// у трея было тесно, они возвращаются, как только там освободилось.
+    /// </summary>
+    public static Span? KeepOrMoveBars(Span? previous, bool previousStillFree, Span? fresh, int trayLeft)
+    {
+        if (fresh is { } f && f.Right == trayLeft - TrayMargin)
+            return fresh;
+        return previous is not null && previousStillFree ? previous : fresh;
+    }
+
+    /// <summary>
+    /// Элемент стоит на самой панели: перекрывает её по высоте хотя бы наполовину. Подсказки и окна, всплывающие
+    /// над панелью, этого не делают, даже если они высокие.
+    /// </summary>
+    public static bool SitsOnBar(double top, double bottom, int barTop, int barBottom) =>
+        Math.Min(bottom, barBottom) - Math.Max(top, barTop) >= (barBottom - barTop) / 2.0;
+
+    /// <summary>
+    /// То, что заходит в трей, считается частью трея: подсветка нажатой «^» на несколько пикселей шире кнопки
+    /// и вылезает левее трея (запись 30.10.2026: 1628–1674 при трее с 1636), из-за чего полоски уезжали.
+    /// </summary>
+    public static Span ClipToTray(Span span, int trayLeft) =>
+        span.Right > trayLeft && span.Left < trayLeft ? new Span(trayLeft, span.Right) : span;
 
     /// <summary>Место всё ещё свободно: целиком внутри одного свободного промежутка.</summary>
     public static bool StillFree(Span span, Span frame, IEnumerable<Span> occupied) =>

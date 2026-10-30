@@ -50,5 +50,6 @@ src\YtmBar\bin\Debug\net10.0-windows10.0.19041.0\YtmBar.exe
 - [CHANGELOG.md](CHANGELOG.md) — что и когда менялось
 - [CLAUDE.md](CLAUDE.md) — как разрабатывать и проверять, текущее состояние
 
-Иконки: Material Symbols (Apache 2.0); иконка приложения собрана из «graphic_eq» (`tools/gen_app_icon.py`).
+Иконки: Material Symbols (Apache 2.0); иконка приложения — тающая пластинка под звёздным небом, нарисована
+с нуля (`tools/gen_app_icon.py`, на паузе в трее — тусклый вариант с жёлтым значком паузы).
 Звук для полосок: NAudio (MIT). Идея встраивания в панель задач: FluentFlyout (GPL-3.0, код не копировался).

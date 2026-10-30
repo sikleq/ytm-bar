@@ -14,6 +14,10 @@ public enum BarsPalette
     Accent,
     /// <summary>Цвет текста панели задач.</summary>
     Mono,
+    /// <summary>Яркие цвета обложки текущей песни, каждая полоска своим цветом.</summary>
+    Cover,
+    /// <summary>Свои цвета владельца (1–6), см. <see cref="AppSettings.BarsCustomColors"/>.</summary>
+    Custom,
 }
 
 public enum BarsMode
@@ -28,6 +32,14 @@ public enum BarsMode
     Spectrum,
     /// <summary>Столбики из точек.</summary>
     Dots,
+    /// <summary>Столбики над серединой и их бледное отражение под ней.</summary>
+    Mirror,
+    /// <summary>Индикатор из сегментов: зелёные, жёлтые, красные сверху.</summary>
+    Led,
+    /// <summary>Столбики из квадратных пикселей.</summary>
+    Pixel,
+    /// <summary>Линия осциллографа, размах по громкости.</summary>
+    Scope,
 }
 
 public enum BarsWidth
@@ -70,6 +82,12 @@ public sealed record AppSettings
     public BarsPlacement BarsPlacement { get; init; } = BarsPlacement.NearTray;
 
     public BarsWidth BarsWidth { get; init; } = BarsWidth.Narrow;
+
+    /// <summary>Свои цвета полосок: 1–6 цветов через запятую, «FF5C93,FFB35C» (см. <see cref="CoverColors.Parse"/>).</summary>
+    public string BarsCustomColors { get; init; } = "FF5C93,FFB35C";
+
+    /// <summary>Полоски свёрнуты в маленькую кнопку; клик по ней разворачивает обратно.</summary>
+    public bool BarsCollapsed { get; init; }
 
     /// <summary>Полоски двигаются под звук из колонок, а не случайно.</summary>
     public bool BarsReactToSound { get; init; } = true;

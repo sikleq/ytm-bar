@@ -20,7 +20,39 @@ public sealed class TaskbarLayoutTests
     {
         var slot = TaskbarLayout.FindSlot(Frame, OwnerTaskbar, trayLeft: 1668, preferredWidth: 320, minWidth: 180);
 
-        Assert.Equal(new Span(158 + TaskbarLayout.Margin, 430 - TaskbarLayout.Margin), slot);
+        Assert.Equal(new Span(158 + TaskbarLayout.Margin, 430 - TaskbarLayout.TrayMargin), slot);
+    }
+
+    [Fact]
+    public void FindSlot_KeepsPreferredWidth_NextToWeather_WhenGapIsWide()
+    {
+        // Поиск убран с панели: «Пуск» сдвинулся вправо, промежуток 158–615 шире желаемого.
+        Span[] noSearch = [new(6, 158), new(615, 1300), new(1668, 1920)];
+
+        var slot = TaskbarLayout.FindSlot(Frame, noSearch, 1668, preferredWidth: 364, minWidth: 254,
+            current: new Span(164, 607));
+
+        Assert.Equal(new Span(158 + TaskbarLayout.Margin, 158 + TaskbarLayout.Margin + 364), slot);
+    }
+
+    [Fact]
+    public void FindSlot_GapToStart_MatchesGapBeforeTray()
+    {
+        Span[] fewIcons = [new(6, 158), new(430, 475), new(475, 800), new(1668, 1920)];
+
+        var nearStart = TaskbarLayout.FindSlot(Frame, OwnerTaskbar, 1668, 320, 180)!.Value;
+        var bars = TaskbarLayout.FindBarsSlot(Frame, fewIcons, 1668, null, 54, BarsPlacement.NearTray)!.Value;
+
+        Assert.Equal(1668 - bars.Right, 430 - nearStart.Right);
+    }
+
+    [Theory]
+    [InlineData(BarsWidth.Narrow)]
+    [InlineData(BarsWidth.Wide)]
+    public void BarsWidth_IsSmallButton_WhenCollapsed(BarsWidth width)
+    {
+        Assert.Equal(TaskbarBars.CollapsedWidthDip, TaskbarBars.WidthDip(width, collapsed: true));
+        Assert.True(TaskbarBars.WidthDip(width, collapsed: false) > TaskbarBars.CollapsedWidthDip);
     }
 
     [Fact]
@@ -30,7 +62,7 @@ public sealed class TaskbarLayoutTests
 
         var slot = TaskbarLayout.FindSlot(Frame, fewIcons, trayLeft: 1668, preferredWidth: 320, minWidth: 180);
 
-        Assert.Equal(new Span(1668 - TaskbarLayout.Margin - 320, 1668 - TaskbarLayout.Margin), slot);
+        Assert.Equal(new Span(1668 - TaskbarLayout.TrayMargin - 320, 1668 - TaskbarLayout.TrayMargin), slot);
     }
 
     [Fact]
@@ -39,8 +71,8 @@ public sealed class TaskbarLayoutTests
         var slot = TaskbarLayout.FindSlot(Frame, OwnerTaskbar, trayLeft: 1668, preferredWidth: 320, minWidth: 180,
             reserve: 24);
 
-        // Промежуток 158–430: слева отступ, справа отступ и запас 24 под сдвиг значков.
-        Assert.Equal(new Span(158 + TaskbarLayout.Margin, 430 - TaskbarLayout.Margin - 24), slot);
+        // Промежуток 158–430: слева отступ, справа маленький отступ и запас 24 под сдвиг значков.
+        Assert.Equal(new Span(158 + TaskbarLayout.Margin, 430 - TaskbarLayout.TrayMargin - 24), slot);
     }
 
     [Fact]
@@ -77,6 +109,28 @@ public sealed class TaskbarLayoutTests
 
         Assert.NotNull(slot);
         Assert.True(slot.Value.Left >= 1491, $"виджет должен уйти к трею, а он в {slot}");
+    }
+
+    [Theory]
+    [InlineData(1032, 1080, true)]   // кнопка на панели 1032–1080
+    [InlineData(1040, 1072, true)]   // значок трея ниже высоты панели, но на ней
+    [InlineData(980, 1030, false)]   // подсказка значка у даты: над панелью
+    [InlineData(700, 1031, false)]   // окно скрытых значков: высокое, но над панелью
+    public void SitsOnBar_IgnoresPopupsAboveTaskbar(double top, double bottom, bool expected)
+    {
+        Assert.Equal(expected, TaskbarLayout.SitsOnBar(top, bottom, barTop: 1032, barBottom: 1080));
+    }
+
+    [Fact]
+    public void ClipToTray_KeepsBarsAtTray_WhenPressedChevronHighlightSticksOut()
+    {
+        // Запись 30.10.2026: при нажатой «^» в снимке был элемент 1628–1674, трей с 1636, полоски 1602–1634.
+        Span[] snapshot = [new(629, 1291), new(1628, 1674), new(1636, 1920)];
+        var occupied = snapshot.Select(s => TaskbarLayout.ClipToTray(s, 1636));
+
+        var bars = TaskbarLayout.FindBarsSlot(Frame, occupied, 1636, null, 32, BarsPlacement.NearTray);
+
+        Assert.Equal(new Span(1636 - TaskbarLayout.TrayMargin - 32, 1636 - TaskbarLayout.TrayMargin), bars);
     }
 
     [Fact]
@@ -122,6 +176,24 @@ public sealed class TaskbarLayoutTests
         var slot = TaskbarLayout.FindBarsSlot(Frame, OwnerTaskbar, 1668, widget, 54, BarsPlacement.NextToWidget);
 
         Assert.Equal(new Span(1668 - TaskbarLayout.TrayMargin - 54, 1668 - TaskbarLayout.TrayMargin), slot);
+    }
+
+    [Fact]
+    public void KeepOrMoveBars_ReturnsToTray_WhenTrayGapFreedUp()
+    {
+        // При запуске у трея было тесно, полоски встали после значков (1491+6); теперь у трея свободно.
+        var stuck = new Span(1497, 1551);
+        var atTray = new Span(1668 - TaskbarLayout.TrayMargin - 54, 1668 - TaskbarLayout.TrayMargin);
+
+        Assert.Equal(atTray, TaskbarLayout.KeepOrMoveBars(stuck, previousStillFree: true, atTray, trayLeft: 1668));
+    }
+
+    [Fact]
+    public void KeepOrMoveBars_KeepsPrevious_WhenFreshIsNotAtTray()
+    {
+        var previous = new Span(1497, 1551);
+
+        Assert.Equal(previous, TaskbarLayout.KeepOrMoveBars(previous, previousStillFree: true, new Span(200, 254), trayLeft: 1668));
     }
 
     [Fact]

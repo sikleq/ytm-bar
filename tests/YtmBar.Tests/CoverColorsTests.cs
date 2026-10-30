@@ -1,0 +1,78 @@
+using YtmBar.Core;
+
+namespace YtmBar.Tests;
+
+public sealed class CoverColorsTests
+{
+    private static byte[] Pixels(params (Rgb Color, int Count)[] parts) =>
+        parts.SelectMany(p => Enumerable.Repeat(new byte[] { p.Color.B, p.Color.G, p.Color.R, 255 }, p.Count).SelectMany(x => x)).ToArray();
+
+    private static double Saturation(Rgb c)
+    {
+        var max = Math.Max(c.R, Math.Max(c.G, c.B));
+        return max == 0 ? 0 : (max - Math.Min(c.R, Math.Min(c.G, c.B))) / (double)max;
+    }
+
+    [Fact]
+    public void Pick_FindsEveryMainHueOfCover()
+    {
+        var cover = Pixels((new Rgb(200, 30, 40), 400), (new Rgb(20, 60, 200), 300), (new Rgb(30, 160, 60), 200),
+            (new Rgb(230, 180, 20), 150), (new Rgb(10, 10, 10), 900));
+
+        var colors = CoverColors.Pick(cover);
+
+        Assert.Equal(4, colors.Count);
+        Assert.Contains(colors, c => c.R > 200 && c.G < 120 && c.B < 120);  // красный
+        Assert.Contains(colors, c => c.B > 200 && c.R < 120);               // синий
+        Assert.Contains(colors, c => c.G > 200 && c.R < 120 && c.B < 160);  // зелёный
+    }
+
+    [Fact]
+    public void Pick_AddsNeighbourHues_WhenCoverHasOneColor()
+    {
+        var cover = Pixels((new Rgb(80, 10, 20), 100), (new Rgb(5, 5, 5), 300));
+
+        var colors = CoverColors.Pick(cover);
+
+        Assert.Equal(3, colors.Count);
+        Assert.Equal(colors.Count, colors.Distinct().Count());
+    }
+
+    [Fact]
+    public void Pick_MakesColorsBrightAndSaturated()
+    {
+        // Тёмно-бордовый и бледно-голубой: на полосках должны стать сочными.
+        var cover = Pixels((new Rgb(80, 10, 20), 300), (new Rgb(150, 170, 200), 300));
+
+        foreach (var color in CoverColors.Pick(cover))
+        {
+            Assert.True(Math.Max(color.R, Math.Max(color.G, color.B)) >= 250, $"цвет {color} тусклый");
+            Assert.True(Saturation(color) >= 0.6, $"цвет {color} бледный");
+        }
+    }
+
+    [Fact]
+    public void Pick_ReturnsNothing_ForGreyCover()
+    {
+        var cover = Pixels((new Rgb(120, 120, 120), 500), (new Rgb(30, 30, 30), 500));
+
+        Assert.Empty(CoverColors.Pick(cover));
+    }
+
+    [Fact]
+    public void Pick_IgnoresRareSpecks()
+    {
+        // Красная обложка и три зелёных пикселя-случайности: зелёного в полосках быть не должно.
+        var cover = Pixels((new Rgb(220, 20, 20), 900), (new Rgb(20, 200, 20), 3));
+
+        Assert.DoesNotContain(CoverColors.Pick(cover), c => c.G > c.R && c.G > c.B);
+    }
+
+    [Fact]
+    public void ParseAndFormat_RoundTrip_SkippingBrokenParts()
+    {
+        var colors = CoverColors.Parse("FF5C93, #ffb35c,zzz,12");
+
+        Assert.Equal("FF5C93,FFB35C", CoverColors.Format(colors));
+    }
+}

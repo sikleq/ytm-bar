@@ -30,6 +30,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Assets\*.js" />
     <Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\app-paused.ico" />
   </ItemGroup>
 
   <ItemGroup>

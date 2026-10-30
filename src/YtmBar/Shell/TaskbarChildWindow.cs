@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using YtmBar.Core;
 
 namespace YtmBar.Shell;
@@ -28,6 +29,27 @@ public class TaskbarChildWindow : Window
         Focusable = false;
         Left = OffscreenDip;
         Top = OffscreenDip;
+        _leaveWatch = new DispatcherTimer { Interval = LeavePoll };
+        _leaveWatch.Tick += (_, _) => CheckLeave();
+        MouseEnter += (_, _) => _leaveWatch.Start();
+    }
+
+    // Окну внутри панели задач Windows присылает «мышь ушла» с задержкой до ~2 с, и подсветка наведения
+    // висела бы всё это время. Пока мышь над окном, курсор проверяется сам, и уход сообщается сразу.
+    private static readonly TimeSpan LeavePoll = TimeSpan.FromMilliseconds(50);
+    private readonly DispatcherTimer _leaveWatch;
+
+    private void CheckLeave()
+    {
+        if (!IsVisible || !Native.GetCursorPos(out var p) || !Native.GetWindowRect(Hwnd, out var r))
+        {
+            _leaveWatch.Stop();
+            return;
+        }
+        if (p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom)
+            return;
+        _leaveWatch.Stop();
+        Native.SendMessage(Hwnd, Native.WmMouseLeave, IntPtr.Zero, IntPtr.Zero);
     }
 
     public IntPtr Hwnd { get; private set; }
