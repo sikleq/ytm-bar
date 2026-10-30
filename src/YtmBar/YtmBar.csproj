@@ -12,6 +12,8 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>YtmBar</AssemblyName>
     <Product>YTM Bar</Product>
+    <!-- Версия релиза: её же берут установщик и имя portable-архива (tools\build-release.ps1) -->
+    <Version>1.0.0</Version>
     <!-- Нужен для LibraryImport (вызовы dwmapi/user32) -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>

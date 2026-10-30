@@ -41,7 +41,11 @@ public partial class App : Application
         DispatcherUnhandledException += OnUnhandledException;
         ListenForShowRequests(_showEvent);
 
-        _settings = new SettingsService(new SettingsStore(AppPaths.SettingsFile));
+        var store = new SettingsStore(AppPaths.SettingsFile);
+        // Portable-версия при первом запуске не прописывает себя в автозапуск: её папку могут унести на флешке.
+        if (AppPaths.IsPortable && !System.IO.File.Exists(AppPaths.SettingsFile))
+            store.Save(new AppSettings { StartWithWindows = false });
+        _settings = new SettingsService(store);
         _session = new SessionTracker(_settings.Current.LastSession);
         Autostart.Apply(_settings.Current.StartWithWindows);
         _settings.Changed += OnSettingsChanged;

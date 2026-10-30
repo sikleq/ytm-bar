@@ -13,7 +13,7 @@ $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'YTM Bar.lnk'
 Get-Process YtmBar -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Seconds 1
 
-dotnet publish (Join-Path $root 'src\YtmBar\YtmBar.csproj') -c Release -o $target --nologo -v quiet
+dotnet publish (Join-Path $root 'src\YtmBar\YtmBar.csproj') -c Release -r win-x64 --self-contained true -o $target --nologo -v quiet
 if ($LASTEXITCODE -ne 0) { throw "Сборка не удалась (код $LASTEXITCODE)" }
 
 $shell = New-Object -ComObject WScript.Shell

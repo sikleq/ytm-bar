@@ -7,3 +7,4 @@ docs/todo.md
 tools/dev/*.png
 tools/dev/*.log
 __pycache__/
+dist/

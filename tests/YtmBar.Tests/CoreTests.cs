@@ -173,6 +173,14 @@ public sealed class AutostartTests
     [InlineData(@"""C:\Apps\YtmBar.exe""", @"C:\Apps\YtmBar.exe")]
     public void ExePathOf_TakesExeFromRunCommand(string command, string expected) =>
         Assert.Equal(expected, YtmBar.Shell.Autostart.ExePathOf(command));
+
+    [Theory]
+    [InlineData(@"D:\YtmBar\YtmBar.exe", true, false)]   // portable не трогает автозапуск установленной версии
+    [InlineData(@"C:\Programs\YtmBar\YtmBar.exe", true, true)]   // своя запись удаляется
+    [InlineData(@"D:\YtmBar\YtmBar.exe", false, true)]  // запись на удалённую программу удаляется
+    public void ShouldRemove_OnlyOwnOrDeadEntry(string ownExe, bool targetExists, bool expected) =>
+        Assert.Equal(expected, YtmBar.Shell.Autostart.ShouldRemove(@"""C:\Programs\YtmBar\YtmBar.exe"" --tray", ownExe,
+            _ => targetExists));
 }
 
 public sealed class AppPathsTests

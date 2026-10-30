@@ -10,6 +10,8 @@
 с восстановлением песни, история действий с отменой (Ctrl+Z).
 Владелец работает с установленной версией: `%LOCALAPPDATA%\Programs\YtmBar\YtmBar.exe`, ярлык «YTM Bar» в «Пуске»,
 автозапуск оттуда. Поставить новую версию: `powershell -ExecutionPolicy Bypass -File tools\install.ps1`.
+Релиз (установщик и portable для GitHub Releases): `tools\build-release.ps1` → `dist\`; версия — `<Version>` в csproj.
+Выкладывать в Releases только по «да» владельца.
 Отладочная сборка из `bin\Debug` автозапуск установленной не перехватывает.
 
 ## Сборка и тесты

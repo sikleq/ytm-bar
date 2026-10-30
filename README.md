@@ -26,12 +26,16 @@
 
 ## Установка
 
-```
-powershell -ExecutionPolicy Bypass -File tools\install.ps1
-```
+- **Установщик** `YtmBar-<версия>-Setup.exe`: без прав администратора ставит в `%LOCALAPPDATA%\Programs\YtmBar`,
+  ярлык «YTM Bar» в «Пуск», удаляется через «Приложения» Windows. .NET внутри, ничего доустанавливать не нужно.
+- **Portable** `YtmBar-<версия>-portable.zip`: распаковать куда угодно и запустить `YtmBar.exe`. Вход, настройки
+  и журнал хранятся в папке `Data` рядом (пока рядом лежит `portable.txt`), автозапуск по умолчанию выключен.
 
-Собирает Release в `%LOCALAPPDATA%\Programs\YtmBar`, ставит ярлык «YTM Bar» в «Пуск» и запускает программу;
-автозапуск указывает туда. Повторный запуск скрипта обновляет программу; вход и настройки не трогаются.
+Вход Google, настройки и журнал установленной версии лежат в `%LOCALAPPDATA%\YtmBar` и не трогаются ни обновлением,
+ни удалением.
+
+Собрать оба файла в `dist`: `powershell -ExecutionPolicy Bypass -File tools\build-release.ps1` (нужен Inno Setup 6:
+`winget install JRSoftware.InnoSetup`). Быстро поставить свою сборку без установщика: `tools\install.ps1`.
 
 ## Сборка для разработки
 

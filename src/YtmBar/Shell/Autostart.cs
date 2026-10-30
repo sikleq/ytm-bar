@@ -15,12 +15,15 @@ public static class Autostart
         try
         {
             using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+            var exe = Environment.ProcessPath;
             if (!enabled)
             {
-                key.DeleteValue(ValueName, throwOnMissingValue: false);
+                // Убираем только свою запись: portable-версия с выключенным автозапуском не должна стирать
+                // автозапуск установленной (запись 30.10.2026 — стёрла).
+                if (key.GetValue(ValueName) is string current && ShouldRemove(current, exe))
+                    key.DeleteValue(ValueName, throwOnMissingValue: false);
                 return;
             }
-            var exe = Environment.ProcessPath;
             if (string.IsNullOrEmpty(exe))
             {
                 Log.Warn("Не удалось узнать путь к программе для автозапуска");
@@ -42,6 +45,14 @@ public static class Autostart
         {
             Log.Error("Не удалось настроить автозапуск", ex);
         }
+    }
+
+    /// <summary>Выключая автозапуск, удалить запись: она наша или указывает на exe, которого уже нет.</summary>
+    public static bool ShouldRemove(string command, string? ownExe, Func<string, bool>? exists = null)
+    {
+        var target = ExePathOf(command);
+        return string.Equals(target, ownExe, StringComparison.OrdinalIgnoreCase)
+            || !(exists ?? System.IO.File.Exists)(target);
     }
 
     /// <summary>Путь к exe из строки автозапуска: «"C:\...\YtmBar.exe" --tray» → «C:\...\YtmBar.exe».</summary>
