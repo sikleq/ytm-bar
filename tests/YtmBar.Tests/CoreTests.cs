@@ -1,0 +1,125 @@
+using YtmBar.Core;
+
+namespace YtmBar.Tests;
+
+public sealed class YtmUrlsTests
+{
+    [Theory]
+    [InlineData("4NRXx6U8ABQ", true)]
+    [InlineData("JGwWNGJdvx8", true)]
+    [InlineData("short", false)]
+    [InlineData("4NRXx6U8ABQ'); alert(1); //", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void IsValidVideoId_AcceptsOnlyElevenSafeChars(string? id, bool expected) =>
+        Assert.Equal(expected, YtmUrls.IsValidVideoId(id));
+
+    [Theory]
+    [InlineData("https://music.youtube.com/watch?v=x", true)]
+    [InlineData("http://music.youtube.com/", false)]
+    [InlineData("https://music.youtube.com.evil.com/", false)]
+    [InlineData("https://www.youtube.com/", false)]
+    public void IsFromYtMusic_TrustsOnlyHttpsYtMusic(string url, bool expected) =>
+        Assert.Equal(expected, YtmUrls.IsFromYtMusic(url));
+}
+
+public sealed class LinkPolicyTests
+{
+    [Theory]
+    [InlineData("https://music.youtube.com/library")]
+    [InlineData("https://accounts.google.com/ServiceLogin?service=youtube")]
+    [InlineData("https://accounts.google.ru/accounts/SetSID?ssdc=1")]
+    [InlineData("https://accounts.google.com.ua/accounts/SetSID")]
+    [InlineData("https://www.youtube.com/signin?action_handle_signin=true")]
+    public void SignInAndYtMusic_StayInApp(string url) =>
+        Assert.Equal(LinkTarget.InApp, LinkPolicy.Classify(url));
+
+    [Theory]
+    [InlineData("https://www.instagram.com/theweeknd")]
+    [InlineData("https://google.com.evil.example/")]
+    [InlineData("https://notgoogle.com/")]
+    public void OtherSites_OpenInBrowser(string url) =>
+        Assert.Equal(LinkTarget.External, LinkPolicy.Classify(url));
+
+    [Theory]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("file:///C:/Windows")]
+    [InlineData("not a url")]
+    [InlineData(null)]
+    public void NonWebLinks_AreBlocked(string? url) =>
+        Assert.Equal(LinkTarget.Blocked, LinkPolicy.Classify(url));
+}
+
+public sealed class PageErrorTests
+{
+    [Fact]
+    public void TryParse_ReadsMessage() =>
+        Assert.Equal("mix-button: boom", PageError.TryParse("""{"type":"error","message":"mix-button: boom"}"""));
+
+    [Fact]
+    public void TryParse_CutsLongMessages() =>
+        Assert.Equal(PageError.MaxLength, PageError.TryParse($$"""{"type":"error","message":"{{new string('x', 900)}}"}""")!.Length);
+
+    [Theory]
+    [InlineData("""{"type":"state","title":"x"}""")]
+    [InlineData("""{"type":"error","message":5}""")]
+    [InlineData("broken")]
+    public void TryParse_IgnoresOtherMessages(string json) =>
+        Assert.Null(PageError.TryParse(json));
+}
+
+public sealed class PlayerStateTests
+{
+    private const string Sample =
+        """{"type":"state","videoId":"4NRXx6U8ABQ","title":"Blinding Lights","artist":"The Weeknd","artwork":"https://lh3.googleusercontent.com/x","playing":true,"position":42,"duration":200,"playlistId":"RDAMVM4NRXx6U8ABQ","signedIn":true}""";
+
+    [Fact]
+    public void Parse_ReadsAllFields()
+    {
+        var s = PlayerState.Parse(Sample);
+
+        Assert.NotNull(s);
+        Assert.Equal("Blinding Lights", s.Title);
+        Assert.Equal("The Weeknd", s.Artist);
+        Assert.True(s.Playing);
+        Assert.Equal(42, s.Position);
+        Assert.Equal(200, s.Duration);
+        Assert.True(s.HasTrack);
+        Assert.True(s.IsRadio);
+        Assert.True(s.SignedIn);
+    }
+
+    [Theory]
+    [InlineData("""{"type":"other"}""")]
+    [InlineData("[1,2]")]
+    [InlineData("not json")]
+    public void Parse_ReturnsNull_ForNonStateMessages(string json) =>
+        Assert.Null(PlayerState.Parse(json));
+
+    [Fact]
+    public void Parse_TreatsWrongTypesAsEmpty()
+    {
+        var s = PlayerState.Parse("""{"type":"state","title":5,"playing":"yes","position":"x"}""");
+
+        Assert.NotNull(s);
+        Assert.Equal("", s.Title);
+        Assert.False(s.Playing);
+        Assert.Equal(0, s.Position);
+        Assert.False(s.HasTrack);
+    }
+
+    [Fact]
+    public void ToTrayText_FitsWindowsLimit()
+    {
+        var s = PlayerState.Parse(Sample)! with { Title = new string('a', 300) };
+
+        var text = s.ToTrayText();
+
+        Assert.Equal(PlayerState.TrayTextLimit, text.Length);
+        Assert.EndsWith("…", text);
+    }
+
+    [Fact]
+    public void ToTrayText_ShowsAppName_WhenNothingPlays() =>
+        Assert.Equal("YTM Bar", PlayerState.Empty.ToTrayText());
+}
