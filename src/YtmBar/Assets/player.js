@@ -371,7 +371,8 @@
   // ---------- оформление сайта в окне приложения ----------
   // Длинные меню (у трека 16 пунктов) сайт рисует узким столбцом с прокруткой в обе стороны — делаем две колонки.
   // Кнопка «Закрыть страницу проигрывателя» (▼) прячется: страница закрывается крестиком и щелчком по плееру,
-  // а мини-экран нажимает её скриптом, это работает и у скрытой.
+  // а мини-экран нажимает её скриптом, это работает и у скрытой. Полосы прокрутки тонкие и тёмные: у обычной
+  // полосы страницы внизу справа торчала стрелка «▼».
   const APP_STYLE_ID = 'ytm-bar-app-style';
   const APP_CSS = `
     ytmusic-menu-popup-renderer:has(#items > :nth-child(9)) { overflow-x: hidden !important; max-height: none !important; }
@@ -379,6 +380,11 @@
       display: grid !important; grid-template-columns: repeat(2, minmax(220px, 1fr)); width: 460px;
     }
     ytmusic-player-bar .toggle-player-page-button { display: none !important; }
+    html, * { scrollbar-width: auto !important; scrollbar-color: auto !important; }
+    ::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.22); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.35); }
+    ::-webkit-scrollbar-button, ::-webkit-scrollbar-corner { display: none; background: transparent; }
     .ytm-bar-nav-button {
       width: 40px; height: 40px; padding: 8px; margin: 0 4px; border: 0; border-radius: 50%;
       background: transparent; color: rgba(255,255,255,0.85); cursor: pointer;

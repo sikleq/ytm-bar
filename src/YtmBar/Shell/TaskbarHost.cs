@@ -34,6 +34,7 @@ public sealed class TaskbarHost
     private PlayerState _state = PlayerState.Empty;
     private TaskbarSnapshot? _snapshot;
     private bool _probing;
+    private bool _tickAgain;
     private bool? _lightTheme;
     private AppSettings? _lookFor;
     private AudioSpectrum? _audio;
@@ -170,7 +171,14 @@ public sealed class TaskbarHost
 
     private async Task TickAsync()
     {
-        if (_probing || _widget.Hwnd == IntPtr.Zero)
+        // Щелчок по полоскам во время обхода панели не теряется: после обхода раскладка делается ещё раз
+        // (запись 30.10.2026: при быстрых щелчках развёрнутые полоски оставались шириной свёрнутой кнопки).
+        if (_probing)
+        {
+            _tickAgain = true;
+            return;
+        }
+        if (_widget.Hwnd == IntPtr.Zero)
             return;
         _probing = true;
         try
@@ -193,7 +201,8 @@ public sealed class TaskbarHost
             if (snapshot.ShellFlyoutOpen)
                 return;
             _snapshot = snapshot;
-            Layout(snapshot);
+            // Те же настройки, по которым выбран вид: иначе вид и ширина могли взяться из разных щелчков.
+            Layout(snapshot, _lookFor ?? _settings.Current);
         }
         // UIA бросает ElementNotAvailableException и COMException, когда Проводник перезапускается
         // или панель перестраивается прямо во время обхода.
@@ -204,10 +213,15 @@ public sealed class TaskbarHost
         finally
         {
             _probing = false;
+            if (_tickAgain)
+            {
+                _tickAgain = false;
+                _ = TickSafelyAsync();
+            }
         }
     }
 
-    private void Layout(TaskbarSnapshot snapshot)
+    private void Layout(TaskbarSnapshot snapshot, AppSettings settings)
     {
         if (!_widget.EnsureParent(snapshot.Handle) || !_bars.EnsureParent(snapshot.Handle) || !_volume.EnsureParent(snapshot.Handle))
             return;
@@ -215,7 +229,7 @@ public sealed class TaskbarHost
         var scale = snapshot.Scale;
 
         // Виджет и блок громкости ищут место вместе: громкость встаёт справа от виджета (у «Пуска»).
-        var withVolume = _settings.Current.ShowVolumeBlock;
+        var withVolume = settings.ShowVolumeBlock;
         var extra = withVolume ? (int)((TaskbarVolume.WidthDip + GroupGapDip) * scale) : 0;
         var groupSlot = TaskbarLayout.FindSlot(frame, snapshot.Occupied, snapshot.TrayLeft,
             (int)(TaskbarWidget.PreferredWidthDip * scale) + extra, (int)(TaskbarWidget.MinWidthDip * scale) + extra,
@@ -247,10 +261,10 @@ public sealed class TaskbarHost
 
         // «Рядом с виджетом» для полосок — после всей группы. Полоски тоже «липкие»: остаются на месте, пока оно свободно
         // и не поменялись их настройки (ширина, место).
-        var barsWidth = (int)(TaskbarBars.WidthDip(_settings.Current.BarsWidth, _settings.Current.BarsCollapsed) * scale);
-        var barsKey = (_settings.Current.BarsPlacement, barsWidth);
+        var barsWidth = (int)(TaskbarBars.WidthDip(settings.BarsWidth, settings.BarsCollapsed) * scale);
+        var barsKey = (settings.BarsPlacement, barsWidth);
         var occupiedWithGroup = groupSlot is { } g ? snapshot.Occupied.Append(g).ToList() : snapshot.Occupied.ToList();
-        var fresh = TaskbarLayout.FindBarsSlot(frame, snapshot.Occupied, snapshot.TrayLeft, groupSlot, barsWidth, _settings.Current.BarsPlacement);
+        var fresh = TaskbarLayout.FindBarsSlot(frame, snapshot.Occupied, snapshot.TrayLeft, groupSlot, barsWidth, settings.BarsPlacement);
         var previous = _barsKey == barsKey ? _barsSpan : null;
         var barsSlot = TaskbarLayout.KeepOrMoveBars(previous,
             previous is { } prev && TaskbarLayout.StillFree(prev, frame, occupiedWithGroup), fresh, snapshot.TrayLeft);

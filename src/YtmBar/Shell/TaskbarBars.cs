@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using YtmBar.Core;
 
@@ -27,6 +28,8 @@ public sealed class TaskbarBars : TaskbarChildWindow
     private static readonly (double X, double Top, double Drip)[] GlyphBars = [(4, 30, 8), (25, 8, 14), (46, 40, 10)];
     private const double GlyphBarWidth = 14;
     private const double GlyphBarBottom = 62;
+    // Пока музыка играет, столбики свёрнутой кнопки «дышат»: каждый сжимается к низу в своём ритме.
+    private static readonly (double Low, double Seconds)[] GlyphBeat = [(0.55, 0.47), (0.7, 0.62), (0.5, 0.53)];
 
     private static Brush Frozen(Brush brush)
     {
@@ -115,6 +118,7 @@ public sealed class TaskbarBars : TaskbarChildWindow
         _block.Padding = _collapsed ? new Thickness(0) : new Thickness(BlockPaddingDip, 0, BlockPaddingDip, 0);
         _block.Child = _collapsed ? _collapsedGlyph : _visualizer;
         _block.ToolTip = _collapsed ? "Развернуть полоски" : "Свернуть полоски";
+        UpdatePauseLook();
         ApplyColors();
     }
 
@@ -147,13 +151,32 @@ public sealed class TaskbarBars : TaskbarChildWindow
         _visualizer.SetLook(solid, _settings.BarsMode, wpf);
     }
 
-    // На паузе столбики серые и тусклее, в углу жёлтый значок паузы — как значок в трее.
+    // На паузе столбики серые и тусклее, в углу жёлтый значок паузы — как значок в трее; пока играет — «дышат».
     private void UpdatePauseLook()
     {
         _glyph.Opacity = _playing ? 1 : PausedOpacity;
-        foreach (var bar in _glyphBars)
-            bar.Fill = _playing ? BarsGlyphBrush : PausedGlyphBrush;
         _pauseBadge.Visibility = _playing ? Visibility.Collapsed : Visibility.Visible;
+        var animate = _playing && _collapsed;
+        for (var i = 0; i < _glyphBars.Count; i++)
+        {
+            var bar = _glyphBars[i];
+            bar.Fill = _playing ? BarsGlyphBrush : PausedGlyphBrush;
+            var scale = (ScaleTransform)bar.RenderTransform;
+            if (!animate)
+            {
+                scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                continue;
+            }
+            if (scale.HasAnimatedProperties)
+                continue;
+            var (low, seconds) = GlyphBeat[i % GlyphBeat.Length];
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1, low, TimeSpan.FromSeconds(seconds))
+            {
+                AutoReverse = true,
+                RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
+            });
+        }
     }
 
     /// <summary>
@@ -173,7 +196,12 @@ public sealed class TaskbarBars : TaskbarChildWindow
                 "C{10},{11} {12},{11} {13},{4} L{0},{4} Z",
                 x, top + r, r, x + w, bottom, bottom + drip * 0.6, x + w - 1.5, bottom + drip, x + w * 0.62,
                 x + w * 0.38, x + w * 0.38, bottom + 3, x + w * 0.2, x);
-            bars.Add(new Path { Data = Geometry.Parse(data), Fill = BarsGlyphBrush });
+            bars.Add(new Path
+            {
+                Data = Geometry.Parse(data),
+                Fill = BarsGlyphBrush,
+                RenderTransform = new ScaleTransform(1, 1, x + w / 2, bottom),
+            });
         }
         var glyph = new Canvas { Width = GlyphWidth, Height = GlyphHeight };
         foreach (var bar in bars)
