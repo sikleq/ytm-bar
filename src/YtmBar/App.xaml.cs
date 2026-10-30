@@ -21,7 +21,7 @@ public partial class App : Application
     private TaskbarHost? _taskbar;
     private FlyoutWindow? _flyout;
     private VolumePopupWindow? _volumePopup;
-    private readonly LikeHistory _likes = new();
+    private readonly TrackHistory _history = new();
     private PlayerBridge? _player;
     private bool _restored;
 
@@ -47,12 +47,16 @@ public partial class App : Application
         _settings.Changed += OnSettingsChanged;
 
         _window = new MainWindow();
-        var menu = new SettingsMenu(_settings, _window.ShowFromTray, ExitApp, () => BarsColorsWindow.Edit(_settings));
-        _tray = new TrayIcon(_window.ShowFromTray, ExitApp, menu);
+        var menu = new SettingsMenu(_settings, _window.ShowFromTray, ExitApp, () => BarsColorsWindow.Edit(_settings),
+            () => HistoryWindow.Show(_history, UndoActionAsync));
+        _tray = new TrayIcon(_window.ShowFromTray, menu);
         _flyout = new FlyoutWindow(new FlyoutActions(_window.ShowFromTray, ToggleMiniAsync, UndoAsync), _settings);
         _volumePopup = new VolumePopupWindow();
-        var widget = new TaskbarWidget(new WidgetActions(ToggleFlyout, ToggleMiniAsync, menu.ShowAtCursor));
-        _taskbar = new TaskbarHost(widget, new TaskbarBars(menu.ShowAtCursor, () => _settings.Update(s => s with { BarsCollapsed = !s.BarsCollapsed })), new TaskbarVolume(new VolumeBlockActions(ShowVolumeOnHover, () => _volumePopup?.HoverLeft(), ToggleVolumePopup)), _settings);
+        _taskbar = new TaskbarHost(new TaskbarParts(
+            () => new TaskbarWidget(new WidgetActions(ToggleFlyout, ToggleMiniAsync, menu.ShowAtCursor)),
+            () => new TaskbarBars(menu.ShowAtCursor, () => _settings.Update(s => s with { BarsCollapsed = !s.BarsCollapsed })),
+            () => new TaskbarVolume(new VolumeBlockActions(ShowVolumeOnHover, () => _volumePopup?.HoverLeft(), ToggleVolumePopup))),
+            _settings);
 
         _window.PlayerReady += (_, player) =>
         {
@@ -64,7 +68,7 @@ public partial class App : Application
             player.StateChanged += (_, state) =>
             {
                 RememberSession(state);
-                _likes.Observe(state);
+                _history.Observe(state, DateTime.Now);
             };
             player.CommandReceived += async (_, command) =>
             {
@@ -80,6 +84,10 @@ public partial class App : Application
                     await UndoAsync();
                 else if (command == PageCommand.ToggleVolume)
                     ToggleVolumePopup();
+                else if (command == PageCommand.ShowHistory)
+                    menu.ShowHistory();
+                else if (command == PageCommand.ShowSettings)
+                    menu.ShowAtCursor();
             };
         };
         _window.PageLoaded += async (_, _) => await OnPageLoadedAsync();
@@ -159,12 +167,33 @@ public partial class App : Application
             _window?.MoveMini(rect);
     }
 
-    // Ctrl+Z: вернуть отметку «нравится/не нравится» текущей песни, какой она была до последнего изменения.
-    private async Task UndoAsync()
+    // Ctrl+Z: отменить последнее действие с песней (отметку или переключение), даже если песня уже не играет.
+    private Task UndoAsync() => _player is null ? Task.CompletedTask : RunUndoAsync(_history.UndoLatest(_player.State));
+
+    /// <summary>Отменить выбранное в окне истории действие.</summary>
+    private Task UndoActionAsync(int id) =>
+        _player is null ? Task.CompletedTask : RunUndoAsync(_history.Undo(id, _player.State));
+
+    private async Task RunUndoAsync(UndoStep? step)
     {
-        if (_player is null || _likes.Undo(_player.State) is not { } button)
+        if (_player is not { } player || step is null)
             return;
-        await (button == LikeButton.Like ? _player.LikeAsync() : _player.DislikeAsync());
+        switch (step)
+        {
+            case ReplayStep replay:
+                await player.PlayTrackAsync(replay.VideoId, replay.PlaylistId);
+                break;
+            // У играющей песни нажимаем кнопки сайта, чтобы они сразу показали новую отметку. Кроме дизлайка:
+            // кнопка «Не нравится» переключает песню, поэтому его, как и отметки других песен, ставим запросом.
+            case SetLikeStep { IsCurrent: true, Target: not LikeStatus.Dislike } like:
+                var button = TrackHistory.ButtonFor(like.Target, player.State.Like);
+                if (button is not null)
+                    await (button == LikeButton.Like ? player.LikeAsync() : player.DislikeAsync());
+                break;
+            case SetLikeStep like:
+                await player.SetLikeAsync(like.VideoId, like.Target);
+                break;
+        }
     }
 
     private void ShowVolumeOnHover()

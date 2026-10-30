@@ -28,6 +28,13 @@ public static class Autostart
             }
             // Путь переписывается при каждом запуске: если программу перенесли, автозапуск не сломается.
             var command = $"\"{exe}\" {TrayArgument}";
+#if DEBUG
+            // Отладочная сборка из bin\Debug не перехватывает автозапуск установленной (tools\install.ps1):
+            // иначе после разработки Windows запускала бы её, а она ломается при очистке bin.
+            if (key.GetValue(ValueName) is string existing && !existing.Equals(command, StringComparison.OrdinalIgnoreCase)
+                && System.IO.File.Exists(ExePathOf(existing)))
+                return;
+#endif
             if (key.GetValue(ValueName) as string != command)
                 key.SetValue(ValueName, command);
         }
@@ -35,5 +42,18 @@ public static class Autostart
         {
             Log.Error("Не удалось настроить автозапуск", ex);
         }
+    }
+
+    /// <summary>Путь к exe из строки автозапуска: «"C:\...\YtmBar.exe" --tray» → «C:\...\YtmBar.exe».</summary>
+    public static string ExePathOf(string command)
+    {
+        command = command.Trim();
+        if (command.StartsWith('"'))
+        {
+            var end = command.IndexOf('"', 1);
+            return end > 0 ? command[1..end] : command.Trim('"');
+        }
+        var space = command.IndexOf(' ');
+        return space > 0 ? command[..space] : command;
     }
 }

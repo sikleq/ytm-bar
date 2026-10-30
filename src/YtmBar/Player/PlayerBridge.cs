@@ -79,6 +79,30 @@ public sealed class PlayerBridge
         return CallAsync($"startRadio({JsonSerializer.Serialize(id)})");
     }
 
+    /// <summary>
+    /// Отметить любую песню, не нажимая кнопки сайта (запросом сайта): у песни, которая уже не играет,
+    /// или дизлайк без переключения песни. Ответ сайта приходит позже, ошибка — в журнал.
+    /// </summary>
+    public Task<bool> SetLikeAsync(string videoId, LikeStatus status)
+    {
+        var code = status switch
+        {
+            LikeStatus.Like => "LIKE",
+            LikeStatus.Dislike => "DISLIKE",
+            LikeStatus.Indifferent => "INDIFFERENT",
+            _ => null,
+        };
+        if (code is null || !YtmUrls.IsValidVideoId(videoId))
+            return Task.FromResult(false);
+        return CallAsync($"setLike({JsonSerializer.Serialize(videoId)}, '{code}')");
+    }
+
+    /// <summary>Снова включить песню в той же очереди.</summary>
+    public Task<bool> PlayTrackAsync(string videoId, string playlistId) =>
+        YtmUrls.IsValidVideoId(videoId)
+            ? CallAsync($"playTrack({JsonSerializer.Serialize(videoId)}, {JsonSerializer.Serialize(playlistId)})")
+            : Task.FromResult(false);
+
     public Task<bool> SetMiniAsync(bool on) => CallAsync($"setMini({Js(on)})");
 
     public Task<bool> SetAudioOnlyAsync(bool audioOnly) => CallAsync($"setPrefs({{ audioOnly: {Js(audioOnly)} }})");

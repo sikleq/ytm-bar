@@ -1,0 +1,118 @@
+using YtmBar.Core;
+
+namespace YtmBar.Tests;
+
+public sealed class TrackHistoryTests
+{
+    private const string Song = "4NRXx6U8ABQ";
+    private const string Other = "JGwWNGJdvx8";
+    private static readonly DateTime Now = new(2026, 10, 30, 22, 0, 0);
+
+    private static PlayerState S(string id, LikeStatus like, bool playing = true, int position = 30, int duration = 200) =>
+        PlayerState.Empty with { VideoId = id, Title = "t", Like = like, Playing = playing, Position = position, Duration = duration };
+
+    private static TrackHistory With(params PlayerState[] states)
+    {
+        var h = new TrackHistory();
+        foreach (var s in states)
+            h.Observe(s, Now);
+        return h;
+    }
+
+    [Fact]
+    public void Like_IsRecorded_AndUndoReturnsPreviousMark()
+    {
+        var h = With(S(Song, LikeStatus.Indifferent), S(Song, LikeStatus.Like));
+
+        var action = Assert.Single(h.Items);
+        Assert.Equal(TrackActionKind.Like, action.Kind);
+        Assert.Equal(new SetLikeStep(Song, LikeStatus.Indifferent, IsCurrent: true), h.UndoLatest(S(Song, LikeStatus.Like)));
+    }
+
+    [Fact]
+    public void Undo_WorksForSongThatNoLongerPlays()
+    {
+        // Случайный дизлайк: сайт сам переключил на следующую песню.
+        var h = With(S(Song, LikeStatus.Like), S(Song, LikeStatus.Dislike), S(Other, LikeStatus.Indifferent));
+        var dislike = h.Items.Single(a => a.Kind == TrackActionKind.Dislike);
+
+        var step = h.Undo(dislike.Id, S(Other, LikeStatus.Indifferent));
+
+        Assert.Equal(new SetLikeStep(Song, LikeStatus.Like, IsCurrent: false), step);
+    }
+
+    [Fact]
+    public void UnfinishedSong_IsRecordedAsSwitched_AndUndoReplaysIt()
+    {
+        var h = With(S(Song, LikeStatus.Indifferent, position: 40), S(Other, LikeStatus.Indifferent));
+
+        var action = Assert.Single(h.Items);
+        Assert.Equal(TrackActionKind.Switched, action.Kind);
+        Assert.Equal(new ReplayStep(Song, ""), h.UndoLatest(S(Other, LikeStatus.Indifferent)));
+    }
+
+    [Theory]
+    [InlineData(true, 198)]   // дослушана до конца
+    [InlineData(false, 40)]   // стояла на паузе, включили другую
+    public void FinishedOrPausedSong_IsNotSwitched(bool playing, int position)
+    {
+        var h = With(S(Song, LikeStatus.Indifferent, playing, position), S(Other, LikeStatus.Indifferent));
+
+        Assert.Empty(h.Items);
+    }
+
+    [Fact]
+    public void ChangeMadeByUndo_IsNotRecorded()
+    {
+        var h = With(S(Song, LikeStatus.Indifferent), S(Song, LikeStatus.Like));
+        h.UndoLatest(S(Song, LikeStatus.Like));
+
+        h.Observe(S(Song, LikeStatus.Indifferent), Now);
+
+        Assert.True(Assert.Single(h.Items).Undone);
+    }
+
+    [Fact]
+    public void UndoLatest_SkipsAlreadyUndone()
+    {
+        var h = With(S(Song, LikeStatus.Indifferent), S(Song, LikeStatus.Like), S(Song, LikeStatus.Dislike));
+        h.UndoLatest(S(Song, LikeStatus.Dislike));
+
+        var step = h.UndoLatest(S(Song, LikeStatus.Dislike));
+
+        Assert.Equal(new SetLikeStep(Song, LikeStatus.Indifferent, IsCurrent: true), step);
+        Assert.Null(h.UndoLatest(S(Song, LikeStatus.Dislike)));
+    }
+
+    [Fact]
+    public void FirstKnownMark_AndUnknownMark_AreNotChanges()
+    {
+        // Мгновенный показ следующей песни: отметка ещё неизвестна, потом приходит настоящая.
+        var h = With(S(Song, LikeStatus.Like, playing: false), PlayerState.Empty with { VideoId = Other, Title = "t" },
+            S(Other, LikeStatus.Dislike, playing: false));
+
+        Assert.Empty(h.Items);
+    }
+
+    [Fact]
+    public void History_KeepsLastHundred_NewestFirst()
+    {
+        var h = new TrackHistory();
+        h.Observe(S(Song, LikeStatus.Indifferent), Now);
+        for (var i = 0; i < 130; i++)
+            h.Observe(S(Song, i % 2 == 0 ? LikeStatus.Like : LikeStatus.Indifferent), Now.AddSeconds(i));
+
+        Assert.Equal(TrackHistory.Limit, h.Items.Count);
+        Assert.True(h.Items[0].At > h.Items[^1].At);
+    }
+
+    [Theory]
+    [InlineData(LikeStatus.Like, LikeStatus.Indifferent, LikeButton.Like)]
+    [InlineData(LikeStatus.Indifferent, LikeStatus.Like, LikeButton.Like)]
+    [InlineData(LikeStatus.Indifferent, LikeStatus.Dislike, LikeButton.Dislike)]
+    [InlineData(LikeStatus.Like, LikeStatus.Dislike, LikeButton.Like)]
+    public void ButtonFor_PressesTheRightToggle(LikeStatus target, LikeStatus current, LikeButton expected)
+    {
+        Assert.Equal(expected, TrackHistory.ButtonFor(target, current));
+    }
+}

@@ -115,6 +115,8 @@ public sealed class PageCommandTests
     [InlineData("toggleMini", PageCommand.ToggleMini)]
     [InlineData("resetMini", PageCommand.ResetMini)]
     [InlineData("toggleFlyout", PageCommand.ToggleFlyout)]
+    [InlineData("showHistory", PageCommand.ShowHistory)]
+    [InlineData("showSettings", PageCommand.ShowSettings)]
     public void TryParse_KnowsMiniCommands(string name, PageCommand expected) =>
         Assert.Equal(expected, PageCommands.TryParse($$"""{"type":"command","name":"{{name}}"}"""));
 

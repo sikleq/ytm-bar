@@ -164,3 +164,13 @@ public sealed class PlayerStateTests
     public void ToTrayText_ShowsAppName_WhenNothingPlays() =>
         Assert.Equal("YTM Bar", PlayerState.Empty.ToTrayText());
 }
+
+public sealed class AutostartTests
+{
+    [Theory]
+    [InlineData(@"""C:\Users\me\AppData\Local\Programs\YtmBar\YtmBar.exe"" --tray", @"C:\Users\me\AppData\Local\Programs\YtmBar\YtmBar.exe")]
+    [InlineData(@"C:\Apps\YtmBar.exe --tray", @"C:\Apps\YtmBar.exe")]
+    [InlineData(@"""C:\Apps\YtmBar.exe""", @"C:\Apps\YtmBar.exe")]
+    public void ExePathOf_TakesExeFromRunCommand(string command, string expected) =>
+        Assert.Equal(expected, YtmBar.Shell.Autostart.ExePathOf(command));
+}

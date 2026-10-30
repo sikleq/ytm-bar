@@ -2,24 +2,45 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using YtmBar.Core;
-using Forms = System.Windows.Forms;
 
 namespace YtmBar.Shell;
 
 /// <summary>
-/// Меню настроек. Одно описание пунктов, два вида: тёмное WPF-меню у виджета и полосок
-/// (закрывается при клике в любом месте, даже когда приложение не активно) и подменю «Настройки» в трее (WinForms).
+/// Меню настроек: тёмное WPF-меню у виджета, полосок, кнопки «Настройки» на сайте и у значка в трее
+/// (закрывается при клике в любом месте, даже когда приложение не активно).
 /// </summary>
-public sealed class SettingsMenu(SettingsService settings, Action showWindow, Action exitApp, Action editBarsColors)
+public sealed class SettingsMenu(SettingsService settings, Action showWindow, Action exitApp, Action editBarsColors,
+    Action showHistory)
 {
-    private sealed record Entry(string Text, bool? Checked = null, Action? Click = null, IReadOnlyList<Entry>? Children = null)
+    private sealed record Entry(string Text, bool? Checked = null, Action? Click = null, IReadOnlyList<Entry>? Children = null,
+        bool Enabled = true)
     {
         public static readonly Entry Separator = new("-");
         public bool IsSeparator => Text == "-";
     }
 
     /// <summary>Открыть меню у курсора (виджет, полоски). Меню собирается заново, чтобы галочки были свежими.</summary>
-    public void ShowAtCursor()
+    public void ShowAtCursor() => Open(SettingsEntries().Concat(Footer()));
+
+    /// <summary>
+    /// Меню значка в трее: сверху песня и управление плеером (<paramref name="head"/>, текст «-» — разделитель),
+    /// ниже настройки подменю и общие пункты. То же тёмное меню, что у виджета.
+    /// </summary>
+    public void ShowTrayMenu(IEnumerable<TrayItem> head) =>
+        Open(head.Select(h => h.Text == "-" ? Entry.Separator : new Entry(h.Text, Click: h.Click, Enabled: h.Enabled))
+            .Append(Entry.Separator)
+            .Append(new Entry("Настройки", Children: SettingsEntries().ToList()))
+            .Concat(Footer().Skip(1)));
+
+    private IEnumerable<Entry> Footer() =>
+    [
+        Entry.Separator,
+        new Entry("История действий…", Click: showHistory),
+        new Entry("Открыть YTM Bar", Click: showWindow),
+        new Entry("Выход", Click: exitApp),
+    ];
+
+    private static void Open(IEnumerable<Entry> entries)
     {
         var menu = new ContextMenu
         {
@@ -27,20 +48,13 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
             Placement = PlacementMode.MousePoint,
             StaysOpen = false,
         };
-        var entries = SettingsEntries().Append(Entry.Separator)
-            .Append(new Entry("Открыть YTM Bar", Click: showWindow))
-            .Append(new Entry("Выход", Click: exitApp));
         foreach (var entry in entries)
             menu.Items.Add(ToWpf(entry));
         menu.IsOpen = true;
     }
 
-    /// <summary>Пункты настроек в подменю трея.</summary>
-    public void Fill(Forms.ToolStripItemCollection items)
-    {
-        foreach (var entry in SettingsEntries())
-            items.Add(ToForms(entry));
-    }
+    /// <summary>Окно «История действий» (пункт меню трея).</summary>
+    public void ShowHistory() => showHistory();
 
     private IEnumerable<Entry> SettingsEntries()
     {
@@ -105,6 +119,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
             Header = entry.Text,
             Style = (Style)Application.Current.FindResource("DarkMenuItem"),
             IsChecked = entry.Checked == true,
+            IsEnabled = entry.Enabled,
         };
         if (entry.Click is { } click)
             item.Click += (_, _) => click();
@@ -112,16 +127,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
             item.Items.Add(ToWpf(child));
         return item;
     }
-
-    private static Forms.ToolStripItem ToForms(Entry entry)
-    {
-        if (entry.IsSeparator)
-            return new Forms.ToolStripSeparator();
-        var item = new Forms.ToolStripMenuItem(entry.Text) { Checked = entry.Checked == true };
-        if (entry.Click is { } click)
-            item.Click += (_, _) => click();
-        foreach (var child in entry.Children ?? [])
-            item.DropDownItems.Add(ToForms(child));
-        return item;
-    }
 }
+
+/// <summary>Пункт верхней части меню трея; текст «-» — разделитель.</summary>
+public sealed record TrayItem(string Text, Action? Click = null, bool Enabled = true);

@@ -25,9 +25,10 @@ public sealed class TaskbarHost
     // Зазор между виджетом и блоком громкости.
     private const double GroupGapDip = 4;
 
-    private readonly TaskbarWidget _widget;
-    private readonly TaskbarBars _bars;
-    private readonly TaskbarVolume _volume;
+    private readonly TaskbarParts _parts;
+    private TaskbarWidget _widget;
+    private TaskbarBars _bars;
+    private TaskbarVolume _volume;
     private readonly SettingsService _settings;
     private readonly DispatcherTimer _timer;
     private PlayerState _state = PlayerState.Empty;
@@ -42,13 +43,11 @@ public sealed class TaskbarHost
     private (BarsPlacement, int)? _barsKey;
     private string _lastProblem = "";
 
-    public TaskbarHost(TaskbarWidget widget, TaskbarBars bars, TaskbarVolume volume, SettingsService settings)
+    public TaskbarHost(TaskbarParts parts, SettingsService settings)
     {
-        _widget = widget;
-        _bars = bars;
-        _volume = volume;
+        _parts = parts;
         _settings = settings;
-        widget.CoverColorsChanged += colors => _bars.SetCoverColors(colors);
+        (_widget, _bars, _volume) = CreateWindows();
         _timer = new DispatcherTimer { Interval = Interval };
         _timer.Tick += async (_, _) => await TickSafelyAsync();
         settings.Changed += async (_, _) => await TickSafelyAsync();
@@ -56,11 +55,43 @@ public sealed class TaskbarHost
 
     public void Start()
     {
-        _widget.EnsureCreated();
-        _bars.EnsureCreated();
-        _volume.EnsureCreated();
         _timer.Start();
         _ = TickSafelyAsync();
+    }
+
+    private (TaskbarWidget, TaskbarBars, TaskbarVolume) CreateWindows()
+    {
+        var widget = _parts.Widget();
+        var bars = _parts.Bars();
+        var volume = _parts.Volume();
+        widget.CoverColorsChanged += colors => bars.SetCoverColors(colors);
+        widget.EnsureCreated();
+        bars.EnsureCreated();
+        volume.EnsureCreated();
+        return (widget, bars, volume);
+    }
+
+    // Окна встроены в панель задач и гибнут вместе с ней, когда Проводник перезапускается (запись 30.10.2026:
+    // после перезапуска каждую секунду «SetParent не сработал, код 1400»). Тогда они создаются заново.
+    private void RecreateIfDestroyed()
+    {
+        if (!_widget.IsDestroyed && !_bars.IsDestroyed && !_volume.IsDestroyed)
+            return;
+        Log.Info("Окна на панели задач уничтожены (перезапуск Проводника) — создаю заново");
+        foreach (var window in new TaskbarChildWindow[] { _widget, _bars, _volume })
+            window.CloseQuietly();
+        (_widget, _bars, _volume) = CreateWindows();
+        _groupSpan = null;
+        _barsSpan = null;
+        _barsKey = null;
+        _lookFor = null;
+        _bars.Audio = _audio;
+        if (_player is { } player)
+        {
+            _widget.Attach(player);
+            _volume.Attach(player);
+        }
+        OnState(_state);
     }
 
     public void Attach(PlayerBridge player)
@@ -144,6 +175,7 @@ public sealed class TaskbarHost
         _probing = true;
         try
         {
+            RecreateIfDestroyed();
             ApplyLook();
             if (!_state.HasTrack)
             {
@@ -281,3 +313,6 @@ public sealed class TaskbarHost
         Log.Warn(message);
     }
 }
+
+/// <summary>Как создать окна на панели задач: при старте и заново после перезапуска Проводника.</summary>
+public sealed record TaskbarParts(Func<TaskbarWidget> Widget, Func<TaskbarBars> Bars, Func<TaskbarVolume> Volume);

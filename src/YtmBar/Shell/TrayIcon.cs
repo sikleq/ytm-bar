@@ -4,57 +4,34 @@ using YtmBar.Player;
 
 namespace YtmBar.Shell;
 
-/// <summary>Значок в трее: показать окно, управление плеером, микс, настройки, выход.</summary>
+/// <summary>
+/// Значок в трее: левый клик показывает окно, правый — тёмное меню (песня, управление плеером, микс,
+/// история действий, настройки, выход). Меню то же, что у виджета (<see cref="SettingsMenu"/>).
+/// </summary>
 public sealed class TrayIcon : IDisposable
 {
     private readonly NotifyIcon _icon;
-    private readonly ToolStripMenuItem _track;
-    private readonly ToolStripMenuItem _playPause;
-    private readonly ToolStripMenuItem _radio;
-    private readonly ToolStripMenuItem _settings;
+    private readonly SettingsMenu _menu;
     private readonly System.Drawing.Icon _playingIcon = AppIcon.TrayIcon();
     private readonly System.Drawing.Icon _pausedIcon = AppIcon.TrayIcon(paused: true);
     private PlayerBridge? _player;
+    private PlayerState _state = PlayerState.Empty;
 
-    public TrayIcon(Action showWindow, Action exitApp, SettingsMenu settingsMenu)
+    public TrayIcon(Action showWindow, SettingsMenu settingsMenu)
     {
-        _track = new ToolStripMenuItem("Ничего не играет") { Enabled = false };
-        _playPause = new ToolStripMenuItem("Играть", null, async (_, _) => await Run(p => p.PlayPauseAsync()));
-        _radio = new ToolStripMenuItem("Включить или выключить микс", null, async (_, _) => await Run(p => p.ToggleMixAsync()));
-        _settings = new ToolStripMenuItem("Настройки");
-
-        var menu = new ContextMenuStrip();
-        menu.Items.AddRange(
-        [
-            _track,
-            new ToolStripSeparator(),
-            _playPause,
-            new ToolStripMenuItem("Следующий", null, async (_, _) => await Run(p => p.NextAsync())),
-            new ToolStripMenuItem("Предыдущий", null, async (_, _) => await Run(p => p.PreviousAsync())),
-            _radio,
-            new ToolStripSeparator(),
-            _settings,
-            new ToolStripMenuItem("Открыть", null, (_, _) => showWindow()),
-            new ToolStripMenuItem("Выход", null, (_, _) => exitApp()),
-        ]);
-        // Подменю настроек собирается при каждом открытии, чтобы галочки были свежими.
-        menu.Opening += (_, _) =>
-        {
-            _settings.DropDownItems.Clear();
-            settingsMenu.Fill(_settings.DropDownItems);
-        };
-
+        _menu = settingsMenu;
         _icon = new NotifyIcon
         {
-            Icon = _playingIcon,
+            Icon = _pausedIcon,
             Text = "YTM Bar",
-            ContextMenuStrip = menu,
             Visible = true,
         };
         _icon.MouseClick += (_, e) =>
         {
             if (e.Button == MouseButtons.Left)
                 showWindow();
+            else if (e.Button == MouseButtons.Right)
+                ShowMenu();
         };
         Update(PlayerState.Empty);
     }
@@ -65,18 +42,30 @@ public sealed class TrayIcon : IDisposable
         player.StateChanged += (_, state) => Update(state);
     }
 
+    // Меню собирается заново при каждом открытии: название песни, «Пауза/Играть» и галочки всегда свежие.
+    private void ShowMenu()
+    {
+        var hasTrack = _state.HasTrack;
+        _menu.ShowTrayMenu(
+        [
+            new TrayItem(hasTrack ? _state.ToTrayText() : "Ничего не играет", Enabled: false),
+            new TrayItem("-"),
+            new TrayItem(_state.Playing ? "Пауза" : "Играть", async () => await Run(p => p.PlayPauseAsync()), hasTrack),
+            new TrayItem("Следующий", async () => await Run(p => p.NextAsync()), hasTrack),
+            new TrayItem("Предыдущий", async () => await Run(p => p.PreviousAsync()), hasTrack),
+            new TrayItem(_state.MixActive ? "Выключить микс" : "Включить микс по этой песне",
+                async () => await Run(p => p.ToggleMixAsync()), hasTrack),
+        ]);
+    }
+
     private void Update(PlayerState state)
     {
+        _state = state;
         _icon.Text = state.ToTrayText();
         // На паузе (и когда песни нет) значок тусклее, с жёлтым значком паузы.
         var icon = state.Playing ? _playingIcon : _pausedIcon;
         if (_icon.Icon != icon)
             _icon.Icon = icon;
-        _track.Text = state.HasTrack ? state.ToTrayText() : "Ничего не играет";
-        _playPause.Text = state.Playing ? "Пауза" : "Играть";
-        _playPause.Enabled = state.HasTrack;
-        _radio.Text = state.MixActive ? "Выключить микс" : "Включить микс по этой песне";
-        _radio.Enabled = state.HasTrack;
     }
 
     private async Task Run(Func<PlayerBridge, Task<bool>> command)

@@ -43,10 +43,14 @@ public enum PageCommand
     ResetMini,
     /// <summary>Открыть или закрыть всплывающее окно плеера (то же, что клик по названию в виджете).</summary>
     ToggleFlyout,
-    /// <summary>Ctrl+Z: отменить последний лайк/дизлайк.</summary>
+    /// <summary>Ctrl+Z: отменить последнее действие с песней.</summary>
     Undo,
     /// <summary>Открыть или закрыть ползунок громкости над блоком на панели (то же, что клик по блоку).</summary>
     ToggleVolume,
+    /// <summary>Кнопка «История действий» в верхней панели сайта.</summary>
+    ShowHistory,
+    /// <summary>Кнопка «Настройки YTM Bar» в верхней панели сайта: меню настроек у курсора.</summary>
+    ShowSettings,
 }
 
 public static class PageCommands
@@ -61,6 +65,8 @@ public static class PageCommands
             "toggleFlyout" => PageCommand.ToggleFlyout,
             "undo" => PageCommand.Undo,
             "toggleVolume" => PageCommand.ToggleVolume,
+            "showHistory" => PageCommand.ShowHistory,
+            "showSettings" => PageCommand.ShowSettings,
             _ => null,
         };
 }

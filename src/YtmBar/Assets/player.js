@@ -368,6 +368,54 @@
     cornerButton('right', 'Close', 'Закрыть клип', 'exitMini');
   }
 
+  // ---------- оформление сайта в окне приложения ----------
+  // Длинные меню (у трека 16 пунктов) сайт рисует узким столбцом с прокруткой в обе стороны — делаем две колонки.
+  // Кнопка «Закрыть страницу проигрывателя» (▼) прячется: страница закрывается крестиком и щелчком по плееру,
+  // а мини-экран нажимает её скриптом, это работает и у скрытой.
+  const APP_STYLE_ID = 'ytm-bar-app-style';
+  const APP_CSS = `
+    ytmusic-menu-popup-renderer:has(#items > :nth-child(9)) { overflow-x: hidden !important; max-height: none !important; }
+    ytmusic-menu-popup-renderer #items:has(> :nth-child(9)) {
+      display: grid !important; grid-template-columns: repeat(2, minmax(220px, 1fr)); width: 460px;
+    }
+    ytmusic-player-bar .toggle-player-page-button { display: none !important; }
+    .ytm-bar-nav-button {
+      width: 40px; height: 40px; padding: 8px; margin: 0 4px; border: 0; border-radius: 50%;
+      background: transparent; color: rgba(255,255,255,0.85); cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .ytm-bar-nav-button:hover { background: rgba(255,255,255,0.1); }
+  `;
+
+  // Кнопки приложения в верхней панели сайта: история действий и настройки YTM Bar.
+  const NAV_BUTTONS = [
+    { id: 'ytm-bar-history', icon: 'History', label: 'История действий YTM Bar', command: 'showHistory' },
+    { id: 'ytm-bar-settings', icon: 'Tune', label: 'Настройки YTM Bar', command: 'showSettings' },
+  ];
+
+  function ensureAppChrome() {
+    if (!document.getElementById(APP_STYLE_ID)) {
+      const style = document.createElement('style');
+      style.id = APP_STYLE_ID;
+      style.textContent = APP_CSS;
+      document.head.appendChild(style);
+    }
+    const host = $('ytmusic-nav-bar .right-content') || $('ytmusic-nav-bar #right-content');
+    if (!host) return;
+    for (const b of [...NAV_BUTTONS].reverse()) {
+      if (document.getElementById(b.id)) continue;
+      const btn = document.createElement('button');
+      btn.id = b.id;
+      btn.type = 'button';
+      btn.className = 'ytm-bar-nav-button';
+      btn.title = b.label;
+      btn.setAttribute('aria-label', b.label);
+      btn.appendChild(iconSvg(b.icon, 24));
+      btn.addEventListener('click', (e) => { e.stopPropagation(); post({ type: 'command', name: b.command }); });
+      host.prepend(btn);
+    }
+  }
+
   // Ещё мини-экран закрывается кнопкой клипа в виджете и клавишей Esc.
   document.addEventListener('keydown', (e) => {
     if (miniOn && e.key === 'Escape') post({ type: 'command', name: 'exitMini' });
@@ -423,6 +471,69 @@
     }
     pushState();
     return true;
+  }
+
+  // ---------- отметки и повтор для истории действий ----------
+  // Отметка песни тем же запросом, что шлёт сам сайт при нажатии «Нравится», но без кнопки: так можно отметить
+  // песню, которая уже не играет, и вернуть дизлайк без того, чтобы сайт переключил песню.
+  // Авторизация как у сайта: заголовок SAPISIDHASH из cookie SAPISID этой же вкладки.
+  const LIKE_PATHS = { LIKE: 'like/like', DISLIKE: 'like/dislike', INDIFFERENT: 'like/removelike' };
+
+  function cookie(name) {
+    const part = document.cookie.split('; ').find((c) => c.startsWith(name + '='));
+    return part ? decodeURIComponent(part.slice(name.length + 1)) : '';
+  }
+
+  async function sha1Hex(text) {
+    const digest = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(text));
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  async function sendLike(videoId, status) {
+    const cfg = window.ytcfg;
+    const sapisid = cookie('SAPISID') || cookie('__Secure-3PAPISID');
+    if (!cfg || !cfg.get || !sapisid) throw new Error('нет данных входа сайта');
+    const ts = Math.floor(Date.now() / 1000);
+    const hash = await sha1Hex(`${ts} ${sapisid} ${location.origin}`);
+    const res = await fetch(`/youtubei/v1/${LIKE_PATHS[status]}?prettyPrint=false`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `SAPISIDHASH ${ts}_${hash}`,
+        'X-Origin': location.origin,
+        'X-Goog-AuthUser': String(cfg.get('SESSION_INDEX') || 0),
+      },
+      body: JSON.stringify({ context: cfg.get('INNERTUBE_CONTEXT'), target: { videoId } }),
+    });
+    if (!res.ok) throw new Error(`сайт ответил ${res.status}`);
+  }
+
+  // Ответ приходит позже: приложение узнаёт об ошибке из журнала, а не из результата вызова.
+  function setLike(videoId, status) {
+    if (!/^[A-Za-z0-9_-]{11}$/.test(videoId || '') || !LIKE_PATHS[status]) return false;
+    sendLike(videoId, status).catch((err) => report('setLike', err));
+    return true;
+  }
+
+  // Снова включить переключённую песню в той же очереди.
+  function playTrack(videoId, playlistId) {
+    if (!/^[A-Za-z0-9_-]{11}$/.test(videoId || '')) return false;
+    const endpoint = { videoId };
+    if (playlistId) endpoint.playlistId = playlistId;
+    return navigateWatch(endpoint);
+  }
+
+  // Смена отметки отправляется сразу: после дизлайка сайт за доли секунды переключает песню,
+  // и ежесекундный опрос не успевал увидеть дизлайк.
+  let watchedLike = null;
+  const likeObserver = new MutationObserver(() => pushState());
+  function watchLike() {
+    const like = likeRenderer();
+    if (!like || like === watchedLike) return;
+    likeObserver.disconnect();
+    likeObserver.observe(like, { attributes: true, attributeFilter: ['like-status'] });
+    watchedLike = like;
   }
 
   // ---------- восстановление последнего трека (на паузе, с той же секунды) ----------
@@ -534,7 +645,7 @@
   }
 
   setInterval(() => {
-    for (const [where, fn] of [['mix-button', ensureMixButton], ['audio-only', enforceAudio]]) {
+    for (const [where, fn] of [['mix-button', ensureMixButton], ['audio-only', enforceAudio], ['like-watch', watchLike], ['app-chrome', ensureAppChrome]]) {
       try {
         fn();
       } catch (err) {
@@ -562,6 +673,8 @@
     setVideoMode,
     setMini,
     restore,
+    setLike,
+    playTrack,
     setPrefs: (p) => { if (typeof p.audioOnly === 'boolean') { prefs.audioOnly = p.audioOnly; audioEnforcedFor = ''; } return true; },
   };
 })();

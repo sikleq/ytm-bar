@@ -32,6 +32,11 @@ public class TaskbarChildWindow : Window
         _leaveWatch = new DispatcherTimer { Interval = LeavePoll };
         _leaveWatch.Tick += (_, _) => CheckLeave();
         MouseEnter += (_, _) => _leaveWatch.Start();
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _leaveWatch.Stop();
+        };
     }
 
     // Окну внутри панели задач Windows присылает «мышь ушла» с задержкой до ~2 с, и подсветка наведения
@@ -53,6 +58,26 @@ public class TaskbarChildWindow : Window
     }
 
     public IntPtr Hwnd { get; private set; }
+
+    /// <summary>Окно уничтожила Windows вместе с панелью задач (перезапуск Проводника): его нужно создать заново.</summary>
+    public bool IsDestroyed => _closed || Hwnd != IntPtr.Zero && !Native.IsWindow(Hwnd);
+
+    private bool _closed;
+
+    /// <summary>Закрыть, не падая, если окно уже уничтожено.</summary>
+    public void CloseQuietly()
+    {
+        if (_closed)
+            return;
+        try
+        {
+            Close();
+        }
+        catch (InvalidOperationException)
+        {
+            // окно уже закрыто изнутри WPF
+        }
+    }
 
     /// <summary>Где окно стоит сейчас, в экранных пикселях; null, если скрыто.</summary>
     public Span? ScreenSpan { get; private set; }
