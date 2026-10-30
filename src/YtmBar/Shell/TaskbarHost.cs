@@ -67,6 +67,16 @@ public sealed class TaskbarHost
         _bars.Close();
     }
 
+    /// <summary>Где сейчас виджет (пиксели экрана) и рабочая область его монитора.</summary>
+    internal (PixelRect Widget, PixelRect WorkArea)? WidgetPlacement()
+    {
+        if (_snapshot is not { } snap || _widget.ScreenSpan is not { } span)
+            return null;
+        var widget = new PixelRect(span.Left, snap.Bounds.Top, span.Width, snap.Height);
+        var area = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(span.Left, snap.Bounds.Top)).WorkingArea;
+        return (widget, new PixelRect(area.Left, area.Top, area.Width, area.Height));
+    }
+
     /// <summary>Где поставить мини-экран клипа: над виджетом, в экранных пикселях.</summary>
     internal PixelRect? MiniScreenRect()
     {

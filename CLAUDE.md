@@ -19,8 +19,11 @@ dotnet test
 3. Запросы сайта при действии: `python tools/dev/cdp_mix_probe.py "<js-действие>"`.
 4. Мини-экран целиком: `python tools/dev/mini_flow.py [--keep]`.
 5. Панель задач: `tools/dev/probe_taskbar.ps1` (геометрия, кнопки), `tools/dev/shot_taskbar.ps1` (снимок полосы).
-6. Кнопка виджета по AutomationId: `tools/dev/invoke_widget.ps1 -Id ClipButton` (скрытые при наведении кнопки не видны UIA).
-7. Журнал: `%LOCALAPPDATA%\YtmBar\log.txt` (UTF-8; в PowerShell 5 читать с `-Encoding UTF8`).
+6. Кнопка виджета по AutomationId: `tools/dev/invoke_widget.ps1 -Id ClipButton` (скрытые при наведении кнопки не видны UIA;
+   синтетический клик PostMessage виджет не принимает).
+7. Команды приложению со страницы: `window.chrome.webview.postMessage({type:'command', name:'toggleFlyout'|'toggleMini'|'exitMini'|'resetMini'})`;
+   снимок всплывающего окна `tools/dev/shot_flyout.py`, мини-экран `tools/dev/mini_hittest.py`.
+8. Журнал: `%LOCALAPPDATA%\YtmBar\log.txt` (UTF-8; в PowerShell 5 читать с `-Encoding UTF8`).
 
 ## Нельзя
 

@@ -10,6 +10,16 @@ public enum LikeStatus
     Dislike,
 }
 
+public enum RepeatMode
+{
+    None,
+    All,
+    One,
+}
+
+/// <summary>Фильтр очереди микса на сайте: «Все», «Популярное», «Редкие треки», настроения, годы.</summary>
+public sealed record MixChip(string Text, bool Selected);
+
 /// <summary>Что сейчас играет. Приходит из player.js по событиям видео и раз в секунду, если что-то изменилось.</summary>
 public sealed record PlayerState(
     string VideoId,
@@ -26,9 +36,17 @@ public sealed record PlayerState(
     bool VideoMode = false,
     bool MixActive = false,
     bool Autoplay = false,
-    bool Mini = false)
+    bool Mini = false,
+    int Volume = 0,
+    bool Muted = false,
+    RepeatMode Repeat = RepeatMode.None,
+    IReadOnlyList<MixChip>? Chips = null)
 {
     public const int TrayTextLimit = 127;
+    private const int MaxChips = 30;
+    private const int MaxChipText = 40;
+
+    public IReadOnlyList<MixChip> MixChips => Chips ?? [];
 
     public static PlayerState Empty { get; } = new("", "", "", "", false, 0, 0, "", false);
 
@@ -58,7 +76,11 @@ public sealed record PlayerState(
                 Bool(root, "videoMode"),
                 Bool(root, "mixActive"),
                 Bool(root, "autoplay"),
-                Bool(root, "mini"));
+                Bool(root, "mini"),
+                Math.Clamp(Int(root, "volume"), 0, 100),
+                Bool(root, "muted"),
+                Str(root, "repeat") switch { "ALL" => RepeatMode.All, "ONE" => RepeatMode.One, _ => RepeatMode.None },
+                ParseChips(root));
         }
         catch (JsonException)
         {
@@ -70,6 +92,24 @@ public sealed record PlayerState(
     {
         var text = HasTrack ? $"{Artist} — {Title}".Trim(' ', '—') : "YTM Bar";
         return text.Length <= TrayTextLimit ? text : text[..(TrayTextLimit - 1)] + "…";
+    }
+
+    // Текст со страницы: обрезаем длину и количество, чтобы чужая разметка не раздула окно.
+    private static IReadOnlyList<MixChip> ParseChips(JsonElement root)
+    {
+        if (!root.TryGetProperty("chips", out var chips) || chips.ValueKind != JsonValueKind.Array)
+            return [];
+        var list = new List<MixChip>();
+        foreach (var chip in chips.EnumerateArray())
+        {
+            if (chip.ValueKind != JsonValueKind.Object || list.Count >= MaxChips)
+                continue;
+            var text = Str(chip, "text").Trim();
+            if (text.Length == 0)
+                continue;
+            list.Add(new MixChip(text.Length <= MaxChipText ? text : text[..MaxChipText], Bool(chip, "selected")));
+        }
+        return list;
     }
 
     private static LikeStatus ParseLike(string value) => value switch

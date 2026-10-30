@@ -19,6 +19,7 @@ public partial class App : Application
     private MainWindow? _window;
     private TrayIcon? _tray;
     private TaskbarHost? _taskbar;
+    private FlyoutWindow? _flyout;
     private PlayerBridge? _player;
     private bool _restored;
 
@@ -46,7 +47,8 @@ public partial class App : Application
         _window = new MainWindow();
         var menu = new SettingsMenu(_settings, _window.ShowFromTray, ExitApp);
         _tray = new TrayIcon(_window.ShowFromTray, ExitApp, menu);
-        var widget = new TaskbarWidget(new WidgetActions(_window.Toggle, ToggleMiniAsync, menu.ShowAtCursor));
+        _flyout = new FlyoutWindow(new FlyoutActions(_window.ShowFromTray, ToggleMiniAsync));
+        var widget = new TaskbarWidget(new WidgetActions(ToggleFlyout, ToggleMiniAsync, menu.ShowAtCursor));
         _taskbar = new TaskbarHost(widget, new TaskbarBars(menu.ShowAtCursor), _settings);
 
         _window.PlayerReady += (_, player) =>
@@ -54,6 +56,7 @@ public partial class App : Application
             _player = player;
             _tray.Attach(player);
             _taskbar.Attach(player);
+            _flyout.Attach(player);
             player.StateChanged += (_, state) => RememberSession(state);
             player.CommandReceived += async (_, command) =>
             {
@@ -61,11 +64,21 @@ public partial class App : Application
                     await ExitMiniAsync();
                 else if (command == PageCommand.ToggleMini)
                     await ToggleMiniAsync();
+                else if (command == PageCommand.ResetMini)
+                    ResetMini();
+                else if (command == PageCommand.ToggleFlyout)
+                    ToggleFlyout();
             };
         };
         _window.PageLoaded += async (_, _) => await OnPageLoadedAsync();
         _window.MiniCloseRequested += async (_, _) => await ExitMiniAsync();
-        _window.MiniMoved += (_, rect) => _settings.SaveQuietly(s => s with { MiniLeft = rect.Left, MiniTop = rect.Top });
+        _window.MiniMoved += (_, rect) => _settings.SaveQuietly(s => s with
+        {
+            MiniLeft = rect.Left,
+            MiniTop = rect.Top,
+            MiniWidth = rect.Width,
+            MiniHeight = rect.Height,
+        });
 
         // --tray: запуск вместе с Windows, окно не показываем.
         if (e.Args.Contains(Autostart.TrayArgument))
@@ -121,10 +134,25 @@ public partial class App : Application
         // Туда, куда его перетащили в прошлый раз, если это место ещё на экране.
         var screens = System.Windows.Forms.Screen.AllScreens
             .Select(s => new PixelRect(s.WorkingArea.Left, s.WorkingArea.Top, s.WorkingArea.Width, s.WorkingArea.Height));
-        var settings = _settings!.Current;
-        var rect = MiniPlacement.Choose(settings.MiniLeft, settings.MiniTop, aboveWidget, screens);
+        var rect = MiniPlacement.Choose(_settings!.Current, aboveWidget, screens);
         await _player.SetMiniAsync(true);
         _window.EnterMini(rect);
+    }
+
+    // Кнопка в левом верхнем углу мини-экрана: забыть место и размер, вернуть над виджет.
+    private void ResetMini()
+    {
+        _settings?.SaveQuietly(s => s with { MiniLeft = null, MiniTop = null, MiniWidth = null, MiniHeight = null });
+        if (_taskbar?.MiniScreenRect() is { } rect)
+            _window?.MoveMini(rect);
+    }
+
+    private void ToggleFlyout()
+    {
+        if (_flyout is null || _taskbar?.WidgetPlacement() is not { } placement)
+            return;
+        _flyout.ApplyInk(SystemTheme.IsTaskbarLight());
+        _flyout.Toggle(placement.Widget, placement.WorkArea);
     }
 
     private async Task ExitMiniAsync()
@@ -158,6 +186,7 @@ public partial class App : Application
         _tray?.Dispose();
         _tray = null;
         _taskbar?.Close();
+        _flyout?.Close();
         _window?.CloseForExit();
         Shutdown();
     }

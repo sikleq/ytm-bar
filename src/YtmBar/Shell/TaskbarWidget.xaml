@@ -6,6 +6,7 @@
         Width="400" Height="48"
         FontFamily="Segoe UI Variable Text, Segoe UI"
         TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="Grayscale">
+    <!-- Стили кнопок и блоков — в Resources/Controls.xaml; здесь только цвета под тему панели (ApplyInk) -->
     <Window.Resources>
         <SolidColorBrush x:Key="Fg" Color="#FFFFFFFF" />
         <SolidColorBrush x:Key="FgSubtle" Color="#B3FFFFFF" />
@@ -15,100 +16,20 @@
         <SolidColorBrush x:Key="Pressed" Color="#12FFFFFF" />
         <SolidColorBrush x:Key="CoverBack" Color="#33FFFFFF" />
         <SolidColorBrush x:Key="Active" Color="#FFFF4E8C" />
-        <!-- Почти прозрачный фон: прозрачные пиксели прозрачного окна не ловят мышь -->
-        <SolidColorBrush x:Key="HitTest" Color="#01000000" />
-
-        <!-- Полупрозрачный блок с закруглёнными углами, как подсветка кнопки при наведении -->
-        <Style x:Key="BlockArea" TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource Block}" />
-            <Setter Property="CornerRadius" Value="6" />
-        </Style>
-        <Style x:Key="HoverBlock" TargetType="Border" BasedOn="{StaticResource BlockArea}">
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource BlockHover}" />
-                </Trigger>
-            </Style.Triggers>
-        </Style>
-
-        <!-- Иконки Material рисуются в своей рамке 960×960: у всех одинаковые верх и низ -->
-        <Style x:Key="IconButton" TargetType="Button">
-            <Setter Property="Width" Value="30" />
-            <Setter Property="Height" Value="32" />
-            <Setter Property="Focusable" Value="False" />
-            <Setter Property="Foreground" Value="{DynamicResource Fg}" />
-            <Setter Property="ToolTipService.InitialShowDelay" Value="400" />
-            <Setter Property="ToolTipService.Placement" Value="Top" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bg" Background="{StaticResource HitTest}" CornerRadius="5">
-                            <Viewbox x:Name="Glyph" Width="20" Height="20" RenderTransformOrigin="0.5,0.5">
-                                <Viewbox.RenderTransform>
-                                    <ScaleTransform x:Name="GlyphScale" ScaleX="1" ScaleY="1" />
-                                </Viewbox.RenderTransform>
-                                <Canvas Width="960" Height="960">
-                                    <Path Data="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
-                                          Fill="{TemplateBinding Foreground}" />
-                                </Canvas>
-                            </Viewbox>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <!-- Наведение: иконка плавно подрастает, нажатие: слегка сжимается -->
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Hover}" />
-                                <Trigger.EnterActions>
-                                    <BeginStoryboard>
-                                        <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="GlyphScale" Storyboard.TargetProperty="ScaleX" To="1.12" Duration="0:0:0.12">
-                                                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
-                                            </DoubleAnimation>
-                                            <DoubleAnimation Storyboard.TargetName="GlyphScale" Storyboard.TargetProperty="ScaleY" To="1.12" Duration="0:0:0.12">
-                                                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
-                                            </DoubleAnimation>
-                                        </Storyboard>
-                                    </BeginStoryboard>
-                                </Trigger.EnterActions>
-                                <Trigger.ExitActions>
-                                    <BeginStoryboard>
-                                        <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="GlyphScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.09">
-                                                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseIn" /></DoubleAnimation.EasingFunction>
-                                            </DoubleAnimation>
-                                            <DoubleAnimation Storyboard.TargetName="GlyphScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.09">
-                                                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseIn" /></DoubleAnimation.EasingFunction>
-                                            </DoubleAnimation>
-                                        </Storyboard>
-                                    </BeginStoryboard>
-                                </Trigger.ExitActions>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Pressed}" />
-                                <Setter TargetName="Glyph" Property="Opacity" Value="0.8" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Bg" Property="Opacity" Value="0.35" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <Style x:Key="SmallIconButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
-            <Setter Property="Width" Value="28" />
-        </Style>
     </Window.Resources>
 
     <Grid x:Name="Root" Margin="0,4" Background="{StaticResource HitTest}"
-          MouseEnter="OnRootMouseEnter" MouseLeave="OnRootMouseLeave" MouseRightButtonUp="OnRightClick">
+          MouseRightButtonUp="OnRightClick" MouseWheel="OnWheel">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="4" />
             <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
 
-        <!-- Блок 1: обложка и название. Клик открывает или прячет главное окно -->
-        <Border x:Name="Info" Style="{StaticResource HoverBlock}" Padding="4,0,4,0" MouseLeftButtonUp="OnInfoClick">
+        <!-- Блок 1: обложка и название. Клик открывает всплывающее окно плеера -->
+        <!-- Вторые кнопки появляются при наведении только на этот блок, не на блок с паузой -->
+        <Border x:Name="Info" Style="{StaticResource HoverBlock}" Padding="4,0,4,0" MouseLeftButtonUp="OnInfoClick"
+                MouseEnter="OnInfoMouseEnter" MouseLeave="OnInfoMouseLeave">
             <Grid x:Name="InfoGrid">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -137,7 +58,7 @@
             </Grid>
         </Border>
 
-        <!-- Блок 2: кнопки. Узкий виджет переносит вторые кнопки в блок 1 (видны при наведении, у правого края) -->
+        <!-- Блок 2: кнопки. Узкий виджет переносит вторые кнопки в блок 1 (видны при наведении, по центру) -->
         <Border Grid.Column="2" Style="{StaticResource BlockArea}" Padding="2,0">
             <StackPanel x:Name="ControlsPanel" Orientation="Horizontal" VerticalAlignment="Center">
                 <StackPanel x:Name="Secondary" Orientation="Horizontal" VerticalAlignment="Center">

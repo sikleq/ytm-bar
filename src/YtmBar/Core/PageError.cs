@@ -39,6 +39,10 @@ public enum PageCommand
     ExitMini,
     /// <summary>Показать или скрыть мини-экран (то же, что кнопка клипа в виджете).</summary>
     ToggleMini,
+    /// <summary>Вернуть мини-экран на место по умолчанию (над виджетом, обычный размер).</summary>
+    ResetMini,
+    /// <summary>Открыть или закрыть всплывающее окно плеера (то же, что клик по названию в виджете).</summary>
+    ToggleFlyout,
 }
 
 public static class PageCommands
@@ -49,6 +53,8 @@ public static class PageCommands
         {
             "exitMini" => PageCommand.ExitMini,
             "toggleMini" => PageCommand.ToggleMini,
+            "resetMini" => PageCommand.ResetMini,
+            "toggleFlyout" => PageCommand.ToggleFlyout,
             _ => null,
         };
 }

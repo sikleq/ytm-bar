@@ -99,6 +99,29 @@ public sealed class PlayerStateTests
         Assert.True(s.HasVideo && s.VideoMode && s.MixActive && s.Autoplay && s.Mini);
     }
 
+    [Fact]
+    public void Parse_ReadsVolumeRepeatAndChips()
+    {
+        var s = PlayerState.Parse(
+            """{"type":"state","volume":160,"muted":true,"repeat":"ONE","chips":[{"text":"Все","selected":true},{"text":"Редкие треки","selected":false},{"text":"  "},5]}""");
+
+        Assert.NotNull(s);
+        Assert.Equal(100, s.Volume);
+        Assert.True(s.Muted);
+        Assert.Equal(RepeatMode.One, s.Repeat);
+        Assert.Equal([new MixChip("Все", true), new MixChip("Редкие треки", false)], s.MixChips);
+    }
+
+    [Fact]
+    public void Parse_LimitsChipCountAndLength()
+    {
+        var chips = string.Join(",", Enumerable.Range(0, 50).Select(i => $$"""{"text":"{{new string('x', 100)}}"}"""));
+        var s = PlayerState.Parse($$"""{"type":"state","chips":[{{chips}}]}""");
+
+        Assert.Equal(30, s!.MixChips.Count);
+        Assert.All(s.MixChips, c => Assert.Equal(40, c.Text.Length));
+    }
+
     [Theory]
     [InlineData("LIKE", LikeStatus.Like)]
     [InlineData("INDIFFERENT", LikeStatus.Indifferent)]

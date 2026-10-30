@@ -14,6 +14,7 @@
   const MIX_BUTTON_ID = 'ytm-bar-mix';
   const MINI_CLASS = 'ytm-bar-mini';
   const MINI_STYLE_ID = 'ytm-bar-mini-style';
+  const MINI_CORNER_CLASS = 'ytm-bar-mini-corner';
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const $ = (sel) => document.querySelector(sel);
@@ -70,6 +71,35 @@
     return !!mix || (pl.startsWith(RADIO_PREFIX) && autoplayOn());
   }
 
+  // ---------- громкость, повтор, фильтры микса ----------
+  const playerBar = () => $('ytmusic-player-bar');
+  const volumeSlider = () => $('#volume-slider');
+
+  // Громкость ставится через ползунок сайта: у него своя шкала (60 на ползунке = 29% у плеера),
+  // а API плеера setVolume ползунок не двигает, и сайт потом возвращает своё значение.
+  function setVolume(value) {
+    const slider = volumeSlider();
+    if (!slider) return false;
+    slider.value = Math.max(0, Math.min(100, Math.round(value)));
+    slider.dispatchEvent(new Event('change', { bubbles: true }));
+    const p = player();
+    if (p && p.isMuted && p.isMuted() && slider.value > 0) click(playerBar().querySelector('.volume'));
+    pushState();
+    return true;
+  }
+
+  // Фильтры очереди микса («Все», «Популярное», «Редкие треки», настроения, годы). «Сохранить» — не фильтр.
+  function mixChips() {
+    return [...document.querySelectorAll('ytmusic-player-page ytmusic-chip-cloud-chip-renderer')]
+      .filter((c) => c.getAttribute('chip-style') !== 'STYLE_TRANSPARENT' && c.textContent.trim());
+  }
+
+  function selectChip(index) {
+    const chip = mixChips()[index];
+    if (!chip) return false;
+    return click(chip.querySelector('a, button, [role=button]') || chip);
+  }
+
   // ---------- состояние ----------
   function state() {
     const p = player();
@@ -99,6 +129,10 @@
       mixActive: mixActive(),
       autoplay: autoplayOn(),
       mini: miniOn,
+      volume: (() => { const s = volumeSlider(); return s ? Math.round(Number(s.value) || 0) : 0; })(),
+      muted: !!(p && p.isMuted && p.isMuted()),
+      repeat: (playerBar() && playerBar().getAttribute('repeat-mode')) || 'NONE',
+      chips: mixChips().map((c) => ({ text: c.textContent.trim(), selected: c.hasAttribute('is-selected') })),
     };
   }
 
@@ -211,6 +245,23 @@
     html.${MINI_CLASS} .ytp-gradient-bottom { visibility: hidden !important; }
     /* Окно мини-экрана перетаскивается за любое место видео (WebView2 non-client region). */
     html.${MINI_CLASS} body, html.${MINI_CLASS} ytmusic-player#player { app-region: drag; -webkit-app-region: drag; cursor: move; }
+    /* Верхние углы не перетаскивают: в зоне перетаскивания страница не видит мышь, а здесь кнопки
+       появляются при наведении. Слева «вернуть на место», справа «закрыть». */
+    .${MINI_CORNER_CLASS} { display: none; }
+    html.${MINI_CLASS} .${MINI_CORNER_CLASS} {
+      display: flex; position: fixed; top: 0; width: 64px; height: 48px; z-index: 2147483647;
+      align-items: flex-start; padding: 8px; box-sizing: border-box; app-region: no-drag; -webkit-app-region: no-drag;
+    }
+    html.${MINI_CLASS} .${MINI_CORNER_CLASS}.left { left: 0; justify-content: flex-start; }
+    html.${MINI_CLASS} .${MINI_CORNER_CLASS}.right { right: 0; justify-content: flex-end; }
+    .${MINI_CORNER_CLASS} button {
+      width: 28px; height: 28px; border: 0; border-radius: 50%; cursor: pointer; display: flex;
+      align-items: center; justify-content: center; background: rgba(0,0,0,0.6); color: #fff;
+      opacity: 0; transform: scale(0.9); transition: opacity 140ms ease-out, transform 140ms ease-out;
+    }
+    .${MINI_CORNER_CLASS}:hover button { opacity: 1; transform: scale(1); }
+    .${MINI_CORNER_CLASS} button:hover { background: rgba(0,0,0,0.8); transform: scale(1.08); }
+    @media (prefers-reduced-motion: reduce) { .${MINI_CORNER_CLASS} button { transition: none; } }
   `;
 
   function iconSvg(name, size) {
@@ -226,15 +277,31 @@
     return svg;
   }
 
+  function cornerButton(side, icon, label, command) {
+    // innerHTML запрещён политикой Trusted Types на YouTube, поэтому всё собирается из элементов.
+    const zone = document.createElement('div');
+    zone.className = `${MINI_CORNER_CLASS} ${side}`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+    btn.appendChild(iconSvg(icon, 18));
+    btn.addEventListener('click', (e) => { e.stopPropagation(); post({ type: 'command', name: command }); });
+    zone.appendChild(btn);
+    document.body.appendChild(zone);
+  }
+
   function ensureMiniChrome() {
     if (document.getElementById(MINI_STYLE_ID)) return;
     const style = document.createElement('style');
     style.id = MINI_STYLE_ID;
     style.textContent = MINI_CSS;
     document.head.appendChild(style);
+    cornerButton('left', 'MoveDown', 'Вернуть на место над виджетом', 'resetMini');
+    cornerButton('right', 'Close', 'Закрыть клип', 'exitMini');
   }
 
-  // Кнопок на мини-экране нет: закрывается кнопкой клипа в виджете или клавишей Esc.
+  // Ещё мини-экран закрывается кнопкой клипа в виджете и клавишей Esc.
   document.addEventListener('keydown', (e) => {
     if (miniOn && e.key === 'Escape') post({ type: 'command', name: 'exitMini' });
   }, true);
@@ -417,6 +484,12 @@
     previous: () => click($('ytmusic-player-bar .previous-button')),
     like: () => { const r = likeRenderer(); return click(r && r.querySelectorAll('button')[0]); },
     dislike: () => { const r = likeRenderer(); return click(r && r.querySelectorAll('button')[1]); },
+    seek: (seconds) => { const p = player(); if (!p || !p.seekTo) return false; p.seekTo(Math.max(0, seconds), true); pushState(); return true; },
+    setVolume,
+    toggleMute: () => click(playerBar() && playerBar().querySelector('.volume')),
+    shuffle: () => click(playerBar() && playerBar().querySelector('.shuffle')),
+    cycleRepeat: () => click(playerBar() && playerBar().querySelector('.repeat')),
+    selectChip,
     startRadio,
     toggleMix,
     setVideoMode,

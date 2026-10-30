@@ -14,6 +14,9 @@
 | `Shell/TaskbarWidget.xaml(.cs)` | Виджет плеера |
 | `Shell/TaskbarBars.cs`, `BarsVisualizer.cs`, `AudioSpectrum.cs` | Полоски и их звук |
 | `Shell/SettingsMenu.cs`, `TrayIcon.cs` | Меню настроек и трей (WinForms) |
+| `Shell/FlyoutWindow.xaml(.cs)` | Всплывающее окно плеера над виджетом |
+| `MainWindow.Mini.cs` | Мини-экран: окно-инструмент поверх всех, растягивание 16:9, перетаскивание |
+| `Resources/Controls.xaml` | Общие стили: кнопки-иконки, блоки, ползунок, «таблетки» фильтров |
 
 ## Страница и приложение
 
@@ -36,6 +39,9 @@
 | Лайки | `ytmusic-player-bar ytmusic-like-button-renderer`: атрибут `like-status`, кнопки [0] нравится, [1] не нравится |
 | Trusted Types | `innerHTML` запрещён: SVG и кнопки собираются через `createElement(NS)` |
 | Мини-экран | Страница плеера задаёт систему координат через transform: она растягивается на окно, закрытая открывается на время мини-режима; прячутся `#side-panel` (вкладки «Далее/Текст») и элементы управления; `app-region: drag` + `IsNonClientRegionSupportEnabled` делают видео «заголовком» окна |
+| Громкость | Только через ползунок `#volume-slider` (`value` + событие `change`): у него своя шкала (60 = 29% у плеера), `setVolume` API ползунок не двигает |
+| Повтор, перемешать | Атрибут `repeat-mode` (NONE/ALL/ONE) у `ytmusic-player-bar`, кнопки `.repeat` (по кругу) и `.shuffle` |
+| Фильтры микса | `ytmusic-player-page ytmusic-chip-cloud-chip-renderer`, выбранный с атрибутом `is-selected`; `chip-style=STYLE_TRANSPARENT` — это «Сохранить», не фильтр |
 | Вход | `accounts.google.com` → `www.youtube.com/signin` → `accounts.google.<страна>/SetSID`: всё это остаётся внутри (LinkPolicy). Ключ доступа (passkey) Windows может не найти — выбрать «Другой способ входа» |
 
 ## Панель задач
@@ -47,6 +53,17 @@
 - Перед первым показом окно ставится на место скрытым, иначе WPF на миг показал бы его поверх значков.
 - Прозрачные пиксели прозрачного окна пропускают мышь: фон блоков почти прозрачный (`#01000000`) или полупрозрачный.
 - `ElementNotAvailableException`: кнопка исчезла во время обхода — пропускается, ошибки пишутся в журнал один раз.
+
+## Мини-экран
+
+- Окно приложения без рамки, `Topmost`, `WS_EX_TOOLWINDOW` (нет в Alt+Tab), скругление и цвет рамки через DWM.
+- Перетаскивание: CSS `app-region: drag` на видео + `CoreWebView2Settings.IsNonClientRegionSupportEnabled`
+  (WebView2 отвечает HTCAPTION). Двойной клик по такому «заголовку» глушится (`WM_NCLBUTTONDBLCLK`), иначе окно
+  развернулось бы.
+- В зоне перетаскивания страница не видит мышь, поэтому верхние углы 64×48 — `app-region: no-drag`, в них кнопки.
+- Растягивание: `System.Windows.Shell.WindowChrome` (ResizeBorderThickness 6) + WebView2 с отступом 6, чтобы кольцо
+  по краям принадлежало окну; `WM_SIZING` держит видео 16:9 (`MiniPlacement.KeepAspect`).
+- Проверка без мыши: `tools/dev/mini_hittest.py` (ответы WM_NCHITTEST в центре, на кольце и в углах).
 
 ## Звук для полосок
 

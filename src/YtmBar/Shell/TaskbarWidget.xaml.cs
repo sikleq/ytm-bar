@@ -10,7 +10,7 @@ using YtmBar.Player;
 namespace YtmBar.Shell;
 
 /// <summary>Что виджет просит сделать у приложения.</summary>
-public sealed record WidgetActions(Action ToggleMainWindow, Func<Task> ToggleMini, Action ShowMenu);
+public sealed record WidgetActions(Action ToggleFlyout, Func<Task> ToggleMini, Action ShowMenu);
 
 /// <summary>Плеер на панели задач: обложка, название, кнопки. Размещает его <see cref="TaskbarHost"/>.</summary>
 public partial class TaskbarWidget : TaskbarChildWindow
@@ -112,7 +112,7 @@ public partial class TaskbarWidget : TaskbarChildWindow
         Cover.Opacity = 1;
     }
 
-    private void OnRootMouseEnter(object sender, MouseEventArgs e)
+    private void OnInfoMouseEnter(object sender, MouseEventArgs e)
     {
         if (_compact != true)
             return;
@@ -122,13 +122,13 @@ public partial class TaskbarWidget : TaskbarChildWindow
         Animate(Cover, 0);
     }
 
-    private void OnRootMouseLeave(object sender, MouseEventArgs e)
+    private void OnInfoMouseLeave(object sender, MouseEventArgs e)
     {
         if (_compact != true)
             return;
         Animate(Secondary, 0, () =>
         {
-            if (_compact == true && !Root.IsMouseOver)
+            if (_compact == true && !Info.IsMouseOver)
                 Secondary.Visibility = Visibility.Hidden;
         });
         Animate(TextPanel, 1);
@@ -169,7 +169,16 @@ public partial class TaskbarWidget : TaskbarChildWindow
         CoverBrush.ImageSource = image;
     }
 
-    private void OnInfoClick(object sender, MouseButtonEventArgs e) => _actions.ToggleMainWindow();
+    private void OnInfoClick(object sender, MouseButtonEventArgs e) => _actions.ToggleFlyout();
+
+    // Колесо мыши над виджетом: громкость по 5 делений ползунка сайта.
+    private async void OnWheel(object sender, MouseWheelEventArgs e)
+    {
+        const int step = 5;
+        var volume = Math.Clamp(_state.Volume + (e.Delta > 0 ? step : -step), 0, 100);
+        _state = _state with { Volume = volume };
+        await Run(p => p.SetVolumeAsync(volume));
+    }
 
     private void OnRightClick(object sender, MouseButtonEventArgs e)
     {

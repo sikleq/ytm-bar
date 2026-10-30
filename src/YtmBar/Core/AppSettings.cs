@@ -80,6 +80,11 @@ public sealed record AppSettings
     public int? MiniLeft { get; init; }
 
     public int? MiniTop { get; init; }
+
+    /// <summary>Размер мини-экрана после растягивания (пиксели); null: обычный 320×180.</summary>
+    public int? MiniWidth { get; init; }
+
+    public int? MiniHeight { get; init; }
 }
 
 /// <summary>Прямоугольник в пикселях экрана.</summary>
@@ -105,13 +110,33 @@ public static class MiniPlacement
     /// Сохранённое место, если мини-экран там хотя бы на 60% виден на одном из мониторов
     /// (монитор могли отключить), иначе место над виджетом.
     /// </summary>
-    public static PixelRect Choose(int? savedLeft, int? savedTop, PixelRect aboveWidget, IEnumerable<PixelRect> workAreas)
+    public const int MinWidth = 240;
+    public const int MaxWidth = 1280;
+
+    public static PixelRect Choose(AppSettings settings, PixelRect aboveWidget, IEnumerable<PixelRect> workAreas)
     {
-        if (savedLeft is not { } left || savedTop is not { } top)
-            return aboveWidget;
-        var saved = aboveWidget with { Left = left, Top = top };
+        var size = settings is { MiniWidth: { } w, MiniHeight: { } h } && w >= MinWidth && w <= MaxWidth && h > 0
+            ? (w, h)
+            : (aboveWidget.Width, aboveWidget.Height);
+        if (settings.MiniLeft is not { } left || settings.MiniTop is not { } top)
+            return aboveWidget with { Width = size.Item1, Height = size.Item2 };
+        var saved = new PixelRect(left, top, size.Item1, size.Item2);
         var area = (double)saved.Width * saved.Height;
-        return workAreas.Any(w => saved.OverlapArea(w) >= area * MinVisibleShare) ? saved : aboveWidget;
+        return workAreas.Any(a => saved.OverlapArea(a) >= area * MinVisibleShare) ? saved : aboveWidget;
+    }
+
+    /// <summary>
+    /// Растягивание за угол: видео внутри рамки border остаётся 16:9. Ширину задаёт пользователь,
+    /// высота подстраивается; противоположный угол остаётся на месте (draggingLeft/draggingTop — какой угол тянут).
+    /// </summary>
+    public static PixelRect KeepAspect(PixelRect proposed, bool draggingLeft, bool draggingTop, int border)
+    {
+        var width = Math.Clamp(proposed.Width, MinWidth, MaxWidth);
+        var video = width - 2 * border;
+        var height = (int)Math.Round(video * 9.0 / 16.0) + 2 * border;
+        var left = draggingLeft ? proposed.Right - width : proposed.Left;
+        var top = draggingTop ? proposed.Bottom - height : proposed.Top;
+        return new PixelRect(left, top, width, height);
     }
 }
 

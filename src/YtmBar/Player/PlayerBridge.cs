@@ -49,6 +49,20 @@ public sealed class PlayerBridge
 
     public Task<bool> PreviousAsync() => CallAsync("previous()");
 
+    public Task<bool> SeekAsync(int seconds) => CallAsync($"seek({Math.Max(0, seconds)})");
+
+    /// <summary>Громкость по шкале ползунка сайта 0..100.</summary>
+    public Task<bool> SetVolumeAsync(int volume) => CallAsync($"setVolume({Math.Clamp(volume, 0, 100)})");
+
+    public Task<bool> ToggleMuteAsync() => CallAsync("toggleMute()");
+
+    public Task<bool> ShuffleAsync() => CallAsync("shuffle()");
+
+    public Task<bool> CycleRepeatAsync() => CallAsync("cycleRepeat()");
+
+    public Task<bool> SelectChipAsync(int index) =>
+        index < 0 ? Task.FromResult(false) : CallAsync($"selectChip({index})");
+
     public Task<bool> LikeAsync() => CallAsync("like()");
 
     public Task<bool> DislikeAsync() => CallAsync("dislike()");

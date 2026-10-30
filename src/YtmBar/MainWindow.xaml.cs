@@ -12,19 +12,9 @@ namespace YtmBar;
 /// <summary>Главное окно: сайт YouTube Music внутри приложения. Крестик прячет окно в трей.</summary>
 public partial class MainWindow : Window
 {
-    private static readonly IntPtr HwndTopmost = new(-1);
     private const double OffscreenDip = -32000;
-    private const double NormalMinWidth = 720;
-    private const double NormalMinHeight = 480;
 
     private bool _exiting;
-    private MiniRestore? _mini;
-
-    // Как было до мини-экрана, чтобы вернуть окно на место.
-    private sealed record MiniRestore(WindowState State, Rect Bounds, bool WasVisible);
-
-    private const int WmNcLButtonDblClk = 0x00A3;
-    private const int WmExitSizeMove = 0x0232;
 
     public MainWindow()
     {
@@ -33,34 +23,14 @@ public partial class MainWindow : Window
         SourceInitialized += (_, _) =>
         {
             WindowChrome.ApplyDark(this);
-            HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(WndProc);
+            HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(MiniWndProc);
         };
-    }
-
-    /// <summary>Мини-экран перетащили в новое место (пиксели экрана).</summary>
-    public event EventHandler<PixelRect>? MiniMoved;
-
-    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
-    {
-        if (_mini is null)
-            return IntPtr.Zero;
-        // Мини-экран перетаскивается как за заголовок; двойной клик по заголовку развернул бы его на весь экран.
-        if (msg == WmNcLButtonDblClk)
-            handled = true;
-        else if (msg == WmExitSizeMove && Native.GetWindowRect(hwnd, out var r))
-            MiniMoved?.Invoke(this, new PixelRect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top));
-        return IntPtr.Zero;
     }
 
     public event EventHandler<PlayerBridge>? PlayerReady;
 
     /// <summary>Страница YouTube Music загрузилась (в том числе после перезагрузки).</summary>
     public event EventHandler? PageLoaded;
-
-    /// <summary>Пользователь закрыл мини-экран крестиком окна или Alt+F4.</summary>
-    public event EventHandler? MiniCloseRequested;
-
-    public bool IsMini => _mini is not null;
 
     /// <summary>
     /// Запуск в трей: встроенному браузеру нужно показанное окно, поэтому оно на миг
@@ -122,47 +92,6 @@ public partial class MainWindow : Window
             Log.Error("Нет WebView2 Runtime", ex);
             Status.Text = "Не найден компонент Microsoft Edge WebView2. Установите его с сайта Microsoft и перезапустите приложение.";
         }
-    }
-
-    /// <summary>Мини-экран клипа: окно без рамки поверх всех окон, в заданном прямоугольнике (пиксели экрана).</summary>
-    internal void EnterMini(PixelRect screen)
-    {
-        _mini ??= new MiniRestore(WindowState, RestoreBounds.IsEmpty ? new Rect(Left, Top, Width, Height) : RestoreBounds, IsVisible);
-        // Минимальный размер обычного окна (720×480) иначе растянул бы мини-экран и вытолкнул его за край экрана.
-        MinWidth = 0;
-        MinHeight = 0;
-        WindowState = WindowState.Normal;
-        WindowStyle = WindowStyle.None;
-        ResizeMode = ResizeMode.NoResize;
-        ShowInTaskbar = false;
-        Topmost = true;
-        if (!IsVisible)
-            Show();
-        var hwnd = new WindowInteropHelper(this).Handle;
-        WindowChrome.ApplyMiniFrame(this, on: true);
-        // Положение в пикселях экрана напрямую, чтобы не пересчитывать масштаб монитора.
-        Native.SetWindowPos(hwnd, HwndTopmost, screen.Left, screen.Top, screen.Width, screen.Height, Native.SwpShowWindow);
-    }
-
-    public void ExitMini()
-    {
-        if (_mini is not { } restore)
-            return;
-        _mini = null;
-        WindowChrome.ApplyMiniFrame(this, on: false);
-        Topmost = false;
-        WindowStyle = WindowStyle.SingleBorderWindow;
-        ResizeMode = ResizeMode.CanResize;
-        ShowInTaskbar = true;
-        MinWidth = NormalMinWidth;
-        MinHeight = NormalMinHeight;
-        Left = restore.Bounds.Left;
-        Top = restore.Bounds.Top;
-        Width = restore.Bounds.Width;
-        Height = restore.Bounds.Height;
-        WindowState = restore.State;
-        if (!restore.WasVisible)
-            Hide();
     }
 
     // Ссылки «в новом окне»: вход Google и сам YouTube Music открываем здесь же, чужие сайты в браузере.
