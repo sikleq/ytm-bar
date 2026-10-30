@@ -2,10 +2,14 @@ using System.IO;
 
 namespace YtmBar.Core;
 
-/// <summary>Простой журнал в %LOCALAPPDATA%\YtmBar\log.txt, обрезается при росте больше 1 МБ.</summary>
+/// <summary>
+/// Простой журнал в папке данных (log.txt). Больше 1 МБ — переименовывается в log.1.txt (прежний log.1.txt
+/// стирается), так что на диске не больше 2 МБ журнала и последние записи перед ротацией не теряются.
+/// </summary>
 public static class Log
 {
     private const long MaxBytes = 1024 * 1024;
+    private const string PreviousSuffix = ".1";
     private static readonly object Gate = new();
     private static string _file = AppPaths.LogFile;
 
@@ -23,6 +27,10 @@ public static class Log
             _file = file;
     }
 
+    /// <summary>log.txt → log.1.txt.</summary>
+    public static string PreviousFile(string file) =>
+        Path.Combine(Path.GetDirectoryName(file)!, Path.GetFileNameWithoutExtension(file) + PreviousSuffix + Path.GetExtension(file));
+
     private static void Write(string level, string message)
     {
         try
@@ -32,7 +40,7 @@ public static class Log
                 Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
                 var file = new FileInfo(_file);
                 if (file.Exists && file.Length > MaxBytes)
-                    file.Delete();
+                    file.MoveTo(PreviousFile(_file), overwrite: true);
                 File.AppendAllText(_file, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {level} {message}{Environment.NewLine}");
             }
         }

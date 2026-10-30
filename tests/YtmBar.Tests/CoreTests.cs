@@ -174,3 +174,20 @@ public sealed class AutostartTests
     public void ExePathOf_TakesExeFromRunCommand(string command, string expected) =>
         Assert.Equal(expected, YtmBar.Shell.Autostart.ExePathOf(command));
 }
+
+public sealed class AppPathsTests
+{
+    [Fact]
+    public void DataRoot_IsNextToExe_ForPortableVersion() =>
+        Assert.Equal(@"D:\YtmBar\Data",
+            AppPaths.ChooseDataRoot(@"D:\YtmBar", @"C:\Users\me\AppData\Local", f => f == @"D:\YtmBar\portable.txt"));
+
+    [Fact]
+    public void DataRoot_IsLocalAppData_ForInstalledVersion() =>
+        Assert.Equal(@"C:\Users\me\AppData\Local\YtmBar",
+            AppPaths.ChooseDataRoot(@"C:\Programs\YtmBar", @"C:\Users\me\AppData\Local", _ => false));
+
+    [Fact]
+    public void Log_KeepsPreviousFileNextToCurrent() =>
+        Assert.Equal(@"C:\data\log.1.txt", Log.PreviousFile(@"C:\data\log.txt"));
+}

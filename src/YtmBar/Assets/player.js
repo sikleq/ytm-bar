@@ -372,7 +372,8 @@
   // Длинные меню (у трека 16 пунктов) сайт рисует узким столбцом с прокруткой в обе стороны — делаем две колонки.
   // Кнопка «Закрыть страницу проигрывателя» (▼) прячется: страница закрывается крестиком и щелчком по плееру,
   // а мини-экран нажимает её скриптом, это работает и у скрытой. Полосы прокрутки тонкие и тёмные: у обычной
-  // полосы страницы внизу справа торчала стрелка «▼».
+  // полосы страницы внизу справа торчала стрелка «▼». Запас сайта под его широкую полосу (12 px справа у плеера)
+  // обнулён: иначе справа от кнопок плеера оставалась пустая полоса.
   const APP_STYLE_ID = 'ytm-bar-app-style';
   const APP_CSS = `
     ytmusic-menu-popup-renderer:has(#items > :nth-child(9)) { overflow-x: hidden !important; max-height: none !important; }
@@ -380,6 +381,7 @@
       display: grid !important; grid-template-columns: repeat(2, minmax(220px, 1fr)); width: 460px;
     }
     ytmusic-player-bar .toggle-player-page-button { display: none !important; }
+    ytmusic-app-layout { --ytmusic-scrollbar-width: 0px !important; }
     html, * { scrollbar-width: auto !important; scrollbar-color: auto !important; }
     ::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
     ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.22); border-radius: 4px; }
