@@ -22,10 +22,10 @@
         <SolidColorBrush x:Key="Edge" Color="#26FFFFFF" />
     </Window.Resources>
 
-    <!-- Отступ под тень -->
+    <!-- Отступ под тень. Пустые места карточки — ручка перетаскивания окна. -->
     <Grid Margin="12">
         <Border x:Name="Card" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1"
-                CornerRadius="10" Padding="14,14,14,10" RenderTransformOrigin="0.5,1">
+                CornerRadius="10" Padding="14,12,14,10" MouseLeftButtonDown="OnCardMouseDown">
             <Border.Effect>
                 <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.45" Color="Black" />
             </Border.Effect>
@@ -33,14 +33,14 @@
                 <TranslateTransform x:Name="Slide" />
             </Border.RenderTransform>
             <StackPanel>
-                <!-- Обложка, название, лайки -->
+                <!-- Ряд 1: обложка, название, лайки, булавка -->
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Border Width="64" Height="64" CornerRadius="8" Background="{DynamicResource Block}">
+                    <Border Width="56" Height="56" CornerRadius="8" Background="{DynamicResource Block}">
                         <Border CornerRadius="8">
                             <Border.Background>
                                 <ImageBrush x:Name="CoverBrush" Stretch="UniformToFill" />
@@ -48,7 +48,7 @@
                         </Border>
                     </Border>
                     <StackPanel Grid.Column="1" Margin="12,0,6,0" VerticalAlignment="Center">
-                        <TextBlock x:Name="TitleText" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Fg}"
+                        <TextBlock x:Name="TitleText" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource Fg}"
                                    TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxHeight="40" />
                         <TextBlock x:Name="ArtistText" FontSize="12.5" Margin="0,2,0,0" Foreground="{DynamicResource FgSubtle}"
                                    TextTrimming="CharacterEllipsis" />
@@ -58,15 +58,17 @@
                                 Content="{StaticResource Icon.ThumbUp}" Click="OnLike" />
                         <Button x:Name="DislikeButton" Style="{StaticResource SmallIconButton}" AutomationProperties.Name="Не нравится"
                                 Content="{StaticResource Icon.ThumbDown}" Click="OnDislike" />
+                        <Button x:Name="PinButton" Style="{StaticResource SmallIconButton}" AutomationProperties.Name="Закрепить"
+                                Content="{StaticResource Icon.Keep}" Click="OnPin" />
                     </StackPanel>
                 </Grid>
 
                 <!-- Перемотка -->
-                <Grid Margin="0,12,0,0">
+                <Grid Margin="0,10,0,0">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="40" />
+                        <ColumnDefinition Width="38" />
                         <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="40" />
+                        <ColumnDefinition Width="38" />
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="PositionText" FontSize="11" Foreground="{DynamicResource FgSubtle}" VerticalAlignment="Center" />
                     <Slider x:Name="SeekSlider" Grid.Column="1" Style="{StaticResource ThinSlider}" Minimum="0" Maximum="1"
@@ -77,34 +79,32 @@
                                HorizontalAlignment="Right" VerticalAlignment="Center" />
                 </Grid>
 
-                <!-- Управление -->
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
-                    <Button x:Name="ShuffleButton" Style="{StaticResource IconButton}" Width="36" Height="36" AutomationProperties.Name="Перемешать"
-                            ToolTip="Перемешать очередь" Content="{StaticResource Icon.Shuffle}" Click="OnShuffle" />
-                    <Button Style="{StaticResource IconButton}" Width="40" Height="40" Tag="24" AutomationProperties.Name="Предыдущий"
-                            ToolTip="Предыдущий" Content="{StaticResource Icon.SkipPrevious}" Click="OnPrevious" Margin="8,0" />
-                    <Button x:Name="PlayPauseButton" Style="{StaticResource PlayButton}" AutomationProperties.Name="Пауза или играть"
-                            Content="{StaticResource Icon.PlayArrow}" Click="OnPlayPause" />
-                    <Button Style="{StaticResource IconButton}" Width="40" Height="40" Tag="24" AutomationProperties.Name="Следующий"
-                            ToolTip="Следующий" Content="{StaticResource Icon.SkipNext}" Click="OnNext" Margin="8,0" />
-                    <Button x:Name="RepeatButton" Style="{StaticResource IconButton}" Width="36" Height="36" AutomationProperties.Name="Повтор"
-                            Content="{StaticResource Icon.Repeat}" Click="OnRepeat" />
-                </StackPanel>
-
-                <!-- Громкость и действия -->
-                <Grid Margin="0,8,0,0">
+                <!-- Ряд 2: громкость и микс | перемешать, назад, играть, вперёд, повтор | клип и «открыть» -->
+                <Grid Margin="0,6,0,0">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <Button x:Name="MuteButton" Style="{StaticResource SmallIconButton}" AutomationProperties.Name="Звук"
-                            Content="{StaticResource Icon.VolumeUp}" Click="OnMute" />
-                    <Slider x:Name="VolumeSlider" Grid.Column="1" Style="{StaticResource ThinSlider}" Minimum="0" Maximum="100"
-                            Margin="4,0,10,0" AutomationProperties.Name="Громкость" ValueChanged="OnVolumeChanged" />
-                    <StackPanel Grid.Column="2" Orientation="Horizontal">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <Button x:Name="VolumeButton" Style="{StaticResource SmallIconButton}" AutomationProperties.Name="Громкость"
+                                Content="{StaticResource Icon.VolumeUp}" Click="OnVolumeButton" MouseWheel="OnVolumeWheel" />
                         <Button x:Name="MixButton" Style="{StaticResource SmallIconButton}" AutomationProperties.Name="Микс"
                                 Content="{StaticResource Icon.Sensors}" Click="OnMix" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="ShuffleButton" Style="{StaticResource SmallIconButton}" AutomationProperties.Name="Перемешать"
+                                ToolTip="Перемешать очередь" Content="{StaticResource Icon.Shuffle}" Click="OnShuffle" />
+                        <Button Style="{StaticResource IconButton}" Width="36" Height="36" Tag="22" AutomationProperties.Name="Предыдущий"
+                                ToolTip="Предыдущий" Content="{StaticResource Icon.SkipPrevious}" Click="OnPrevious" Margin="4,0" />
+                        <Button x:Name="PlayPauseButton" Style="{StaticResource PlayButton}" AutomationProperties.Name="Пауза или играть"
+                                Content="{StaticResource Icon.PlayArrow}" Click="OnPlayPause" />
+                        <Button Style="{StaticResource IconButton}" Width="36" Height="36" Tag="22" AutomationProperties.Name="Следующий"
+                                ToolTip="Следующий" Content="{StaticResource Icon.SkipNext}" Click="OnNext" Margin="4,0" />
+                        <Button x:Name="RepeatButton" Style="{StaticResource SmallIconButton}" AutomationProperties.Name="Повтор"
+                                Content="{StaticResource Icon.Repeat}" Click="OnRepeat" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <Button x:Name="ClipButton" Style="{StaticResource SmallIconButton}" AutomationProperties.Name="Клип"
                                 Content="{StaticResource Icon.SmartDisplay}" Click="OnClip" />
                         <Button Style="{StaticResource SmallIconButton}" AutomationProperties.Name="Открыть YouTube Music"
@@ -122,5 +122,26 @@
                 </ItemsControl>
             </StackPanel>
         </Border>
+
+        <!-- Громкость: ползунок над кнопкой, закрывается кликом мимо -->
+        <Popup x:Name="VolumePopup" PlacementTarget="{Binding ElementName=VolumeButton}" Placement="Top"
+               VerticalOffset="-6" HorizontalOffset="-8" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+            <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1"
+                    CornerRadius="8" Padding="12,6" Width="196">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="34" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="MuteButton" Style="{StaticResource SmallIconButton}" AutomationProperties.Name="Звук"
+                            Content="{StaticResource Icon.VolumeUp}" Click="OnMute" Margin="-6,0,4,0" />
+                    <Slider x:Name="VolumeSlider" Grid.Column="1" Style="{StaticResource ThinSlider}" Minimum="0" Maximum="100"
+                            AutomationProperties.Name="Громкость" ValueChanged="OnVolumeChanged" MouseWheel="OnVolumeWheel" />
+                    <TextBlock x:Name="VolumeText" Grid.Column="2" FontSize="11" Foreground="{DynamicResource FgSubtle}"
+                               HorizontalAlignment="Right" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+        </Popup>
     </Grid>
 </Window>

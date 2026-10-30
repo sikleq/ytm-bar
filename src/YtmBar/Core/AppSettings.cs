@@ -85,6 +85,14 @@ public sealed record AppSettings
     public int? MiniWidth { get; init; }
 
     public int? MiniHeight { get; init; }
+
+    /// <summary>Куда перетащили всплывающее окно плеера (пиксели экрана); null: над виджетом.</summary>
+    public int? FlyoutLeft { get; init; }
+
+    public int? FlyoutTop { get; init; }
+
+    /// <summary>Булавка: окно плеера не закрывается при клике мимо.</summary>
+    public bool FlyoutPinned { get; init; }
 }
 
 /// <summary>Прямоугольник в пикселях экрана.</summary>
@@ -120,9 +128,14 @@ public static class MiniPlacement
             : (aboveWidget.Width, aboveWidget.Height);
         if (settings.MiniLeft is not { } left || settings.MiniTop is not { } top)
             return aboveWidget with { Width = size.Item1, Height = size.Item2 };
-        var saved = new PixelRect(left, top, size.Item1, size.Item2);
+        return VisibleOr(new PixelRect(left, top, size.Item1, size.Item2), aboveWidget, workAreas);
+    }
+
+    /// <summary>Сохранённое место окна, если оно хотя бы на 60% видно на каком-то мониторе, иначе запасное.</summary>
+    public static PixelRect VisibleOr(PixelRect saved, PixelRect fallback, IEnumerable<PixelRect> workAreas)
+    {
         var area = (double)saved.Width * saved.Height;
-        return workAreas.Any(a => saved.OverlapArea(a) >= area * MinVisibleShare) ? saved : aboveWidget;
+        return workAreas.Any(a => saved.OverlapArea(a) >= area * MinVisibleShare) ? saved : fallback;
     }
 
     /// <summary>

@@ -47,7 +47,7 @@ public partial class App : Application
         _window = new MainWindow();
         var menu = new SettingsMenu(_settings, _window.ShowFromTray, ExitApp);
         _tray = new TrayIcon(_window.ShowFromTray, ExitApp, menu);
-        _flyout = new FlyoutWindow(new FlyoutActions(_window.ShowFromTray, ToggleMiniAsync));
+        _flyout = new FlyoutWindow(new FlyoutActions(_window.ShowFromTray, ToggleMiniAsync), _settings);
         var widget = new TaskbarWidget(new WidgetActions(ToggleFlyout, ToggleMiniAsync, menu.ShowAtCursor));
         _taskbar = new TaskbarHost(widget, new TaskbarBars(menu.ShowAtCursor), _settings);
 

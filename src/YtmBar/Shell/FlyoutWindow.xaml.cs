@@ -15,16 +15,23 @@ namespace YtmBar.Shell;
 /// <summary>Что всплывающее окно просит сделать у приложения.</summary>
 public sealed record FlyoutActions(Action OpenMainWindow, Func<Task> ToggleMini);
 
-/// <summary>Всплывающее окно плеера над виджетом: перемотка, громкость, повтор, фильтры микса. Закрывается кликом мимо.</summary>
+/// <summary>
+/// Всплывающее окно плеера над виджетом: перемотка, громкость, повтор, фильтры микса.
+/// Закрывается кликом мимо, если не закреплено булавкой; перетаскивается за пустые места, место запоминается.
+/// </summary>
 public partial class FlyoutWindow : Window
 {
     private const double GapDip = 4;
     private const int CoverDecodePixels = 128;
+    private const int WheelVolumeStep = 5;
+    private const int GwlExStyle = -20;
+    private const long WsExToolWindow = 0x00000080;
     private static readonly TimeSpan VolumeThrottle = TimeSpan.FromMilliseconds(60);
     // Клик по виджету сразу после закрытия кликом мимо не должен открыть окно снова.
     private static readonly TimeSpan ReopenGuard = TimeSpan.FromMilliseconds(300);
 
     private readonly FlyoutActions _actions;
+    private readonly SettingsService _settings;
     private readonly DispatcherTimer _volumeTimer;
     private PlayerBridge? _player;
     private PlayerState _state = PlayerState.Empty;
@@ -36,19 +43,31 @@ public partial class FlyoutWindow : Window
     private DateTime _hiddenAt = DateTime.MinValue;
     private bool _closing;
 
-    public FlyoutWindow(FlyoutActions actions)
+    public FlyoutWindow(FlyoutActions actions, SettingsService settings)
     {
         InitializeComponent();
         _actions = actions;
+        _settings = settings;
         _volumeTimer = new DispatcherTimer { Interval = VolumeThrottle };
         _volumeTimer.Tick += async (_, _) => await FlushVolumeAsync();
-        Deactivated += (_, _) => AnimateHide();
+        Deactivated += (_, _) =>
+        {
+            if (!_settings.Current.FlyoutPinned && !VolumePopup.IsOpen)
+                AnimateHide();
+        };
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape)
                 AnimateHide();
         };
+        // Окно-инструмент: не попадает в Alt+Tab.
+        SourceInitialized += (_, _) =>
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            Native.SetWindowLongPtr(hwnd, GwlExStyle, (IntPtr)((long)Native.GetWindowLongPtr(hwnd, GwlExStyle) | WsExToolWindow));
+        };
         ToolTipService.SetShowOnDisabled(ClipButton, true);
+        ShowPin();
     }
 
     public void Attach(PlayerBridge player)
@@ -83,9 +102,47 @@ public partial class FlyoutWindow : Window
         var h = (int)(ActualHeight * scale);
         var left = Math.Clamp((widget.Left + widget.Right) / 2 - w / 2, workArea.Left, workArea.Right - w);
         var top = widget.Top - h - (int)(GapDip * scale);
-        Native.SetWindowPos(hwnd, new IntPtr(-1), left, top, w, h, Native.SwpShowWindow);
+        var place = new PixelRect(left, top, w, h);
+        // Туда, куда окно перетащили в прошлый раз, если это место ещё на экране.
+        if (_settings.Current is { FlyoutLeft: { } savedLeft, FlyoutTop: { } savedTop })
+        {
+            var screens = System.Windows.Forms.Screen.AllScreens
+                .Select(s => new PixelRect(s.WorkingArea.Left, s.WorkingArea.Top, s.WorkingArea.Width, s.WorkingArea.Height));
+            place = MiniPlacement.VisibleOr(place with { Left = savedLeft, Top = savedTop }, place, screens);
+        }
+        Native.SetWindowPos(hwnd, new IntPtr(-1), place.Left, place.Top, w, h, Native.SwpShowWindow);
         Activate();
         AnimateShow();
+    }
+
+    // Перетаскивание за пустые места карточки; кнопки и ползунки работают как обычно.
+    private void OnCardMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        for (var d = e.OriginalSource as DependencyObject; d is not null && d != Card; d = VisualTreeHelper.GetParent(d))
+        {
+            if (d is ButtonBase or Slider)
+                return;
+        }
+        var hwnd = new WindowInteropHelper(this).Handle;
+        Native.GetWindowRect(hwnd, out var before);
+        DragMove();
+        // Простой клик без сдвига место не запоминает.
+        if (Native.GetWindowRect(hwnd, out var r) && (r.Left != before.Left || r.Top != before.Top))
+            _settings.SaveQuietly(s => s with { FlyoutLeft = r.Left, FlyoutTop = r.Top });
+    }
+
+    private void OnPin(object sender, RoutedEventArgs e)
+    {
+        _settings.SaveQuietly(s => s with { FlyoutPinned = !s.FlyoutPinned });
+        ShowPin();
+    }
+
+    private void ShowPin()
+    {
+        var pinned = _settings.Current.FlyoutPinned;
+        PinButton.Content = FindResource(pinned ? "Icon.KeepFilled" : "Icon.Keep");
+        PinButton.Foreground = (Brush)FindResource(pinned ? "Active" : "Fg");
+        PinButton.ToolTip = pinned ? "Открепить: закрывать при клике мимо" : "Закрепить: не закрывать при клике мимо";
     }
 
     private void AnimateShow()
@@ -163,9 +220,13 @@ public partial class FlyoutWindow : Window
                 RepeatMode.One => "Повтор трека (дальше: без повтора)",
                 _ => "Без повтора (дальше: повтор очереди)",
             };
-            MuteButton.Content = FindResource(state.Muted || state.Volume == 0 ? "Icon.VolumeOff"
+            var volumeIcon = FindResource(state.Muted || state.Volume == 0 ? "Icon.VolumeOff"
                 : state.Volume < 50 ? "Icon.VolumeDown" : "Icon.VolumeUp");
+            MuteButton.Content = volumeIcon;
             MuteButton.ToolTip = state.Muted ? "Включить звук" : "Выключить звук";
+            VolumeButton.Content = volumeIcon;
+            VolumeButton.ToolTip = state.Muted ? "Звук выключен" : $"Громкость {state.Volume}%";
+            VolumeText.Text = state.Muted ? "выкл" : $"{state.Volume}%";
             MixButton.Foreground = (Brush)FindResource(state.MixActive ? "Active" : "Fg");
             MixButton.ToolTip = state.MixActive ? "Выключить микс" : "Включить микс по этой песне";
             ClipButton.Content = FindResource(state.Mini ? "Icon.SmartDisplayFilled" : "Icon.SmartDisplay");
@@ -240,11 +301,31 @@ public partial class FlyoutWindow : Window
         await Run(p => p.SeekAsync((int)e.NewValue));
     }
 
+    private void OnVolumeButton(object sender, RoutedEventArgs e) => VolumePopup.IsOpen = !VolumePopup.IsOpen;
+
+    // Колесо над кнопкой громкости или над ползунком: по 5 делений.
+    private void OnVolumeWheel(object sender, MouseWheelEventArgs e)
+    {
+        e.Handled = true;
+        var volume = Math.Clamp((_pendingVolume ?? _state.Volume) + (e.Delta > 0 ? WheelVolumeStep : -WheelVolumeStep), 0, 100);
+        _updating = true;
+        VolumeSlider.Value = volume;
+        _updating = false;
+        VolumeText.Text = $"{volume}%";
+        QueueVolume(volume);
+    }
+
     private void OnVolumeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_updating)
             return;
-        _pendingVolume = (int)Math.Round(e.NewValue);
+        VolumeText.Text = $"{(int)Math.Round(e.NewValue)}%";
+        QueueVolume((int)Math.Round(e.NewValue));
+    }
+
+    private void QueueVolume(int volume)
+    {
+        _pendingVolume = volume;
         if (!_volumeTimer.IsEnabled)
             _volumeTimer.Start();
     }
