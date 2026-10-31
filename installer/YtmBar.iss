@@ -80,7 +80,12 @@ Filename: "{app}\YtmBar.exe"; Description: "Запустить YTM Bar"; Flags: 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM YtmBar.exe /F"; Flags: runhidden; RunOnceId: "StopYtmBar"
 
+[UninstallDelete]
+; Автозапуск — ярлык в «Автозагрузке», его программа ставит сама; при удалении он убирается.
+Type: files; Name: "{userstartup}\YTM Bar.lnk"
+
 [Registry]
-; Автозапуск программа ставит сама; при удалении запись убирается, чтобы Windows не искала удалённый exe.
+; Отметки автозапуска и запись Run от версий до 31.10.2026: при удалении убираются, чтобы Windows не искала удалённый exe.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder"; ValueName: "YTM Bar.lnk"; Flags: uninsdeletevalue dontcreatekey
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "YtmBar"; Flags: uninsdeletevalue dontcreatekey
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueName: "YtmBar"; Flags: uninsdeletevalue dontcreatekey

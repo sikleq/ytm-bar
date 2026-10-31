@@ -179,7 +179,7 @@ public sealed class AutostartTests
     [InlineData(@"C:\Programs\YtmBar\YtmBar.exe", true, true)]   // своя запись удаляется
     [InlineData(@"D:\YtmBar\YtmBar.exe", false, true)]  // запись на удалённую программу удаляется
     public void ShouldRemove_OnlyOwnOrDeadEntry(string ownExe, bool targetExists, bool expected) =>
-        Assert.Equal(expected, YtmBar.Shell.Autostart.ShouldRemove(@"""C:\Programs\YtmBar\YtmBar.exe"" --tray", ownExe,
+        Assert.Equal(expected, YtmBar.Shell.Autostart.ShouldRemove(@"C:\Programs\YtmBar\YtmBar.exe", ownExe,
             _ => targetExists));
 
     [Theory]
