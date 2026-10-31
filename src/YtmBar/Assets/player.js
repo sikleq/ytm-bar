@@ -4,7 +4,8 @@
 // Как устроены места сайта, которые здесь используются, описано в docs/ARCHITECTURE.md.
 (() => {
   'use strict';
-  if (window.top !== window || window.__ytmBar) return;
+  // Только сам YouTube Music: на страницах входа Google мосту делать нечего.
+  if (window.top !== window || window.__ytmBar || location.hostname !== 'music.youtube.com') return;
 
   const RADIO_PREFIX = 'RDAMVM';
   const MIX_PARAMS = 'wAEB';
@@ -136,7 +137,8 @@
     const restartOnly = offset < 0 && p && p.getCurrentTime && p.getCurrentTime() > PREVIOUS_RESTARTS_AFTER_S;
     const target = restartOnly ? null : queueNeighbour(offset);
     const ok = click($(offset > 0 ? 'ytmusic-player-bar .next-button' : 'ytmusic-player-bar .previous-button'));
-    if (ok && target && target.title) {
+    // Без id нельзя: новое название со старым id попало бы в историю как переключённая песня.
+    if (ok && target && target.title && target.videoId) {
       pendingTrack = { ...target, fromVideoId: currentVideoId(), until: Date.now() + PENDING_TRACK_MS };
       pushState();
     }
@@ -149,7 +151,7 @@
       pendingTrack = null;
       return s;
     }
-    return { ...s, videoId: pendingTrack.videoId || s.videoId, title: pendingTrack.title, artist: pendingTrack.artist,
+    return { ...s, videoId: pendingTrack.videoId, title: pendingTrack.title, artist: pendingTrack.artist,
       artwork: pendingTrack.artwork || s.artwork, position: 0, playing: true, likeStatus: '' };
   }
 
@@ -186,7 +188,10 @@
       artist: (md && md.artist) || (data && data.author) || '',
       artwork,
       playing,
-      position: Math.floor(p && p.getCurrentTime ? p.getCurrentTime() : 0),
+      // Пока восстановленная песня не перемотана, сообщаем секунду, куда она встанет: иначе 0:00 затирал
+      // сохранённую позицию (аудит 31.10.2026).
+      position: restoring && !restoring.seeked ? restoring.position
+        : Math.floor(p && p.getCurrentTime ? p.getCurrentTime() : 0),
       duration: Math.floor(p && p.getDuration ? p.getDuration() : 0),
       playlistId: currentPlaylistId(),
       signedIn: !$('a[href*="ServiceLogin"]'),
@@ -521,7 +526,14 @@
   // Ответ приходит позже: приложение узнаёт об ошибке из журнала, а не из результата вызова.
   function setLike(videoId, status) {
     if (!/^[A-Za-z0-9_-]{11}$/.test(videoId || '') || !LIKE_PATHS[status]) return false;
-    sendLike(videoId, status).catch((err) => report('setLike', err));
+    sendLike(videoId, status)
+      .then(() => {
+        // Сайт не обновляет кнопки после такого запроса: у играющей песни ставим отметку на кнопку сами,
+        // иначе виджет и окно показывали старую отметку (аудит 31.10.2026).
+        const like = likeRenderer();
+        if (like && currentVideoId() === videoId) like.setAttribute('like-status', status);
+      })
+      .catch((err) => report('setLike', err));
     return true;
   }
 
@@ -679,7 +691,6 @@
     selectChip,
     startRadio,
     toggleMix,
-    setVideoMode,
     setMini,
     restore,
     setLike,

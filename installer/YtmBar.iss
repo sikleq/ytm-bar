@@ -49,6 +49,27 @@ Name: "desktopicon"; Description: "Значок на рабочем столе";
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[InstallDelete]
+; С 31.10.2026 программа — один exe: файлы прежних сборок (.NET по отдельности, папки языков) убираются.
+Type: files; Name: "{app}\*.dll"
+Type: files; Name: "{app}\*.json"
+Type: files; Name: "{app}\*.pdb"
+Type: files; Name: "{app}\*.xml"
+Type: filesandordirs; Name: "{app}\cs"
+Type: filesandordirs; Name: "{app}\de"
+Type: filesandordirs; Name: "{app}\es"
+Type: filesandordirs; Name: "{app}\fr"
+Type: filesandordirs; Name: "{app}\it"
+Type: filesandordirs; Name: "{app}\ja"
+Type: filesandordirs; Name: "{app}\ko"
+Type: filesandordirs; Name: "{app}\pl"
+Type: filesandordirs; Name: "{app}\pt-BR"
+Type: filesandordirs; Name: "{app}\ru"
+Type: filesandordirs; Name: "{app}\runtimes"
+Type: filesandordirs; Name: "{app}\tr"
+Type: filesandordirs; Name: "{app}\zh-Hans"
+Type: filesandordirs; Name: "{app}\zh-Hant"
+
 [Icons]
 Name: "{userprograms}\YTM Bar"; Filename: "{app}\YtmBar.exe"; Comment: "Плеер YouTube Music на панели задач"
 Name: "{userdesktop}\YTM Bar"; Filename: "{app}\YtmBar.exe"; Tasks: desktopicon
@@ -62,3 +83,4 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/IM YtmBar.exe /F"; Flags: runhidde
 [Registry]
 ; Автозапуск программа ставит сама; при удалении запись убирается, чтобы Windows не искала удалённый exe.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "YtmBar"; Flags: uninsdeletevalue dontcreatekey
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueName: "YtmBar"; Flags: uninsdeletevalue dontcreatekey

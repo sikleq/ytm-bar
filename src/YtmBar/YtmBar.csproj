@@ -21,6 +21,8 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <!-- WFO0003 про DPI в манифесте относится к WinForms-приложениям; здесь WPF, а WinForms только для трея -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <!-- Справка библиотек (xml) рядом с exe не нужна -->
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
   </PropertyGroup>
 
   <ItemGroup>

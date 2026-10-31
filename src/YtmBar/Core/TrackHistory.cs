@@ -54,7 +54,10 @@ public sealed class TrackHistory
     private readonly LinkedList<TrackAction> _items = new();
     private PlayerState? _last;
     private LikeStatus _like = LikeStatus.Unknown;
-    private (string VideoId, LikeStatus Target)? _undoing;
+    private (string VideoId, LikeStatus Target, DateTime At)? _undoing;
+    // Ждём, пока отмена дойдёт до кнопки сайта. Дольше — отметка так и не пришла, и следующий ручной клик по той же
+    // кнопке не должен пропасть из истории (аудит 31.10.2026).
+    private static readonly TimeSpan UndoSettle = TimeSpan.FromSeconds(5);
     private int _nextId = 1;
 
     /// <summary>История изменилась: добавилось действие или какое-то отменено.</summary>
@@ -75,6 +78,8 @@ public sealed class TrackHistory
             _undoing = null;
         }
         _last = state;
+        if (_undoing is { } stale && now - stale.At > UndoSettle)
+            _undoing = null;
         if (state.Like == LikeStatus.Unknown || state.Like == _like)
             return;
         var before = _like;
@@ -97,7 +102,9 @@ public sealed class TrackHistory
     }
 
     /// <summary>Отменить действие; null — его нет или оно уже отменено.</summary>
-    public UndoStep? Undo(int id, PlayerState current)
+    public UndoStep? Undo(int id, PlayerState current) => Undo(id, current, DateTime.Now);
+
+    public UndoStep? Undo(int id, PlayerState current, DateTime now)
     {
         var node = _items.Last;
         while (node is not null && node.Value.Id != id)
@@ -111,7 +118,7 @@ public sealed class TrackHistory
             return new ReplayStep(action.VideoId, action.PlaylistId);
         var isCurrent = current.VideoId == action.VideoId;
         if (isCurrent)
-            _undoing = (action.VideoId, action.Before);
+            _undoing = (action.VideoId, action.Before, now);
         return new SetLikeStep(action.VideoId, action.Before, isCurrent);
     }
 

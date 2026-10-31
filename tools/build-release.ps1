@@ -2,6 +2,7 @@
 #   YtmBar-<версия>-Setup.exe     установщик (Inno Setup): ставит в %LOCALAPPDATA%\Programs\YtmBar, ярлык в «Пуск»
 #   YtmBar-<версия>-portable.zip  папка YtmBar с portable.txt: всё (вход, настройки, журнал) хранится рядом, в Data
 # Сборка автономная (.NET внутри): работает на Windows 10 2004+ / 11 без установленного .NET.
+# Всё собрано в один YtmBar.exe (вместо ~485 файлов .NET и WPF); языки .NET — только русский.
 #
 # Нужен Inno Setup 6 (winget install JRSoftware.InnoSetup).
 # Запуск: powershell -ExecutionPolicy Bypass -File tools\build-release.ps1
@@ -19,7 +20,9 @@ $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFile
 if (-not $iscc) { throw 'Не найден Inno Setup 6 (ISCC.exe): winget install JRSoftware.InnoSetup' }
 
 if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
-dotnet publish $project -c Release -r win-x64 --self-contained true -o $app --nologo -v quiet
+dotnet publish $project -c Release -r win-x64 --self-contained true -o $app --nologo -v quiet `
+    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+    -p:SatelliteResourceLanguages=ru
 if ($LASTEXITCODE -ne 0) { throw "Сборка не удалась (код $LASTEXITCODE)" }
 # Отладочные символы в релизе не нужны.
 Get-ChildItem $app -Filter *.pdb | Remove-Item

@@ -106,6 +106,9 @@ public sealed class TaskbarBars : TaskbarChildWindow
         set => _visualizer.Audio = value;
     }
 
+    // Иначе таймер кадров погибшего окна крутился бы вечно и вместе с новым читал общий звук (аудит 31.10.2026).
+    protected override void Release() => _visualizer.Stop();
+
     public void ApplyLook(AppSettings settings, Color ink, Brush blockBackground, Brush hoverBackground)
     {
         _settings = settings;

@@ -71,6 +71,14 @@ public sealed class BarsVisualizer : FrameworkElement
         }
     }
 
+    /// <summary>Остановить отрисовку насовсем: окно полосок закрыто.</summary>
+    public void Stop()
+    {
+        _playing = false;
+        _audio = null;
+        _timer.Stop();
+    }
+
     /// <summary>null: без реакции на звук (случайная анимация).</summary>
     public AudioSpectrum? Audio
     {

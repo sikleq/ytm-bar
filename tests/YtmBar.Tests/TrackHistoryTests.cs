@@ -73,6 +73,18 @@ public sealed class TrackHistoryTests
     }
 
     [Fact]
+    public void ManualChange_IsRecorded_WhenUndoNeverReachedThePage()
+    {
+        var h = With(S(Song, LikeStatus.Indifferent), S(Song, LikeStatus.Like));
+        h.Undo(h.Items[0].Id, S(Song, LikeStatus.Like), Now);
+
+        // Кнопка сайта так и не обновилась, через 10 с владелец сам снял отметку.
+        h.Observe(S(Song, LikeStatus.Indifferent), Now.AddSeconds(10));
+
+        Assert.Equal(TrackActionKind.RemoveLike, h.Items[0].Kind);
+    }
+
+    [Fact]
     public void UndoLatest_SkipsAlreadyUndone()
     {
         var h = With(S(Song, LikeStatus.Indifferent), S(Song, LikeStatus.Like), S(Song, LikeStatus.Dislike));

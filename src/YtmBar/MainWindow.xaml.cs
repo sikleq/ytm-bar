@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using Microsoft.Web.WebView2.Core;
@@ -61,37 +63,64 @@ public partial class MainWindow : Window
         }
     }
 
+    private const int BrowserStartAttempts = 3;
+    private static readonly TimeSpan BrowserRetryDelay = TimeSpan.FromSeconds(3);
+
     public async Task InitializeAsync()
     {
-        try
+        // Браузер может не запуститься с первого раза: после аварийного закрытия папку профиля ещё держат
+        // старые процессы msedgewebview2 (аудит 31.10.2026). Тогда пробуем ещё раз через 3 с.
+        for (var attempt = 1; attempt <= BrowserStartAttempts; attempt++)
         {
-            var env = await CoreWebView2Environment.CreateAsync(null, AppPaths.WebViewData);
-            await Web.EnsureCoreWebView2Async(env);
-            var core = Web.CoreWebView2;
-            core.Settings.IsStatusBarEnabled = false;
-            // CSS app-region: drag на мини-экране превращает видео в «заголовок» окна, за который его тянут.
-            core.Settings.IsNonClientRegionSupportEnabled = true;
-            core.Settings.AreDevToolsEnabled = Debugger.IsAttached;
-            core.NewWindowRequested += OnNewWindowRequested;
-            core.NavigationStarting += OnNavigationStarting;
-            core.NavigationCompleted += (_, e) =>
+            try
             {
-                Status.Visibility = Visibility.Collapsed;
-                if (!e.IsSuccess)
-                    Log.Warn($"Страница не загрузилась: {e.WebErrorStatus}");
-                else if (YtmUrls.IsFromYtMusic(core.Source))
-                    PageLoaded?.Invoke(this, EventArgs.Empty);
-            };
+                await StartBrowserAsync();
+                return;
+            }
+            catch (WebView2RuntimeNotFoundException ex)
+            {
+                Log.Error("Нет WebView2 Runtime", ex);
+                Status.Text = "Не найден компонент Microsoft Edge WebView2. Установите его с сайта Microsoft и перезапустите приложение.";
+                return;
+            }
+            catch (Exception ex) when (Web.CoreWebView2 is null
+                && ex is COMException or InvalidOperationException or UnauthorizedAccessException or IOException)
+            {
+                Log.Error($"Встроенный браузер не запустился (попытка {attempt})", ex);
+                if (attempt == BrowserStartAttempts)
+                {
+                    Status.Text = "Не удалось запустить встроенный браузер. Закройте YTM Bar в трее и запустите снова.";
+                    return;
+                }
+                Status.Text = "Встроенный браузер не запустился, пробую ещё раз…";
+                await Task.Delay(BrowserRetryDelay);
+            }
+        }
+    }
 
-            var player = await PlayerBridge.AttachAsync(core);
-            PlayerReady?.Invoke(this, player);
-            core.Navigate(YtmUrls.Home);
-        }
-        catch (WebView2RuntimeNotFoundException ex)
+    private async Task StartBrowserAsync()
+    {
+        var env = await CoreWebView2Environment.CreateAsync(null, AppPaths.WebViewData);
+        await Web.EnsureCoreWebView2Async(env);
+        var core = Web.CoreWebView2;
+        core.Settings.IsStatusBarEnabled = false;
+        // CSS app-region: drag на мини-экране превращает видео в «заголовок» окна, за который его тянут.
+        core.Settings.IsNonClientRegionSupportEnabled = true;
+        core.Settings.AreDevToolsEnabled = Debugger.IsAttached;
+        core.NewWindowRequested += OnNewWindowRequested;
+        core.NavigationStarting += OnNavigationStarting;
+        core.NavigationCompleted += (_, e) =>
         {
-            Log.Error("Нет WebView2 Runtime", ex);
-            Status.Text = "Не найден компонент Microsoft Edge WebView2. Установите его с сайта Microsoft и перезапустите приложение.";
-        }
+            Status.Visibility = Visibility.Collapsed;
+            if (!e.IsSuccess)
+                Log.Warn($"Страница не загрузилась: {e.WebErrorStatus}");
+            else if (YtmUrls.IsFromYtMusic(core.Source))
+                PageLoaded?.Invoke(this, EventArgs.Empty);
+        };
+
+        var player = await PlayerBridge.AttachAsync(core);
+        PlayerReady?.Invoke(this, player);
+        core.Navigate(YtmUrls.Home);
     }
 
     // Ссылки «в новом окне»: вход Google и сам YouTube Music открываем здесь же, чужие сайты в браузере.
@@ -140,17 +169,6 @@ public partial class MainWindow : Window
         if (WindowState == WindowState.Minimized)
             WindowState = WindowState.Normal;
         Activate();
-    }
-
-    /// <summary>Клик по виджету: открыть окно или спрятать, если оно уже на переднем плане.</summary>
-    public void Toggle()
-    {
-        if (IsMini)
-            return;
-        if (IsVisible && IsActive && WindowState != WindowState.Minimized)
-            Hide();
-        else
-            ShowFromTray();
     }
 
     public void CloseForExit()

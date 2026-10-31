@@ -13,8 +13,18 @@ $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'YTM Bar.lnk'
 Get-Process YtmBar -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Seconds 1
 
-dotnet publish (Join-Path $root 'src\YtmBar\YtmBar.csproj') -c Release -r win-x64 --self-contained true -o $target --nologo -v quiet
+# Программа собрана в один exe: файлы прежних сборок (.NET по отдельности, папки языков) убираем.
+# Установщик (unins000.*) не трогаем.
+if (Test-Path $target) {
+    Get-ChildItem $target -File -Include *.dll, *.json, *.pdb, *.xml -Recurse | Remove-Item -Force
+    Get-ChildItem $target -Directory | Remove-Item -Recurse -Force
+}
+
+dotnet publish (Join-Path $root 'src\YtmBar\YtmBar.csproj') -c Release -r win-x64 --self-contained true -o $target --nologo -v quiet `
+    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+    -p:SatelliteResourceLanguages=ru
 if ($LASTEXITCODE -ne 0) { throw "Сборка не удалась (код $LASTEXITCODE)" }
+Get-ChildItem $target -Filter *.pdb | Remove-Item
 
 $shell = New-Object -ComObject WScript.Shell
 $link = $shell.CreateShortcut($shortcut)

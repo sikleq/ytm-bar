@@ -36,7 +36,16 @@ public class TaskbarChildWindow : Window
         {
             _closed = true;
             _leaveWatch.Stop();
+            Release();
         };
+    }
+
+    /// <summary>
+    /// Остановить свои таймеры и отписаться от плеера. Окно, погибшее с Проводником, иначе продолжало бы работать
+    /// впустую рядом с новым (аудит 31.10.2026). Может вызываться дважды.
+    /// </summary>
+    protected virtual void Release()
+    {
     }
 
     // Окну внутри панели задач Windows присылает «мышь ушла» с задержкой до ~2 с, и подсветка наведения
@@ -76,6 +85,11 @@ public class TaskbarChildWindow : Window
         catch (InvalidOperationException)
         {
             // окно уже закрыто изнутри WPF
+        }
+        finally
+        {
+            _leaveWatch.Stop();
+            Release();
         }
     }
 

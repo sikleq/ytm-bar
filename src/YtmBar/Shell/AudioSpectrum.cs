@@ -31,6 +31,7 @@ public sealed class AudioSpectrum(Func<uint?> targetProcessId) : IDisposable
         .Select(i => 0.5 * (1 - Math.Cos(2 * Math.PI * i / (FftSize - 1)))).ToArray();
     private WasapiRecorder? _recorder;
     private bool _starting;
+    private string? _lastFailure;
     private int _ringPos;
     private int _sampleRate = 44100;
     private int _channels = 2;
@@ -112,9 +113,13 @@ public sealed class AudioSpectrum(Func<uint?> targetProcessId) : IDisposable
             if (_disposed)
                 recorder.StopRecording();
         }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException or PlatformNotSupportedException)
+        catch (Exception ex)
         {
-            Log.Warn($"Захват звука недоступен, полоски без реакции на звук: {ex.Message}");
+            // Любая ошибка NAudio, не только известные: попытка повторится через 5 с, в журнал — один раз на причину.
+            var reason = $"{ex.GetType().Name}: {ex.Message}";
+            if (reason != _lastFailure)
+                Log.Warn($"Захват звука недоступен, полоски без реакции на звук: {reason}");
+            _lastFailure = reason;
         }
         finally
         {

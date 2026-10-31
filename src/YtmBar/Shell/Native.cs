@@ -11,8 +11,6 @@ internal static partial class Native
     public static readonly IntPtr HwndTop = IntPtr.Zero;
     public const uint SwpNoActivate = 0x0010;
     public const uint SwpShowWindow = 0x0040;
-    public const uint SwpHideWindow = 0x0080;
-    public const uint SwpAsyncWindowPos = 0x4000;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Rect

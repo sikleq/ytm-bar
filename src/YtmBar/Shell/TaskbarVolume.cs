@@ -70,9 +70,18 @@ public sealed class TaskbarVolume : TaskbarChildWindow
 
     public void Attach(PlayerBridge player)
     {
+        Release();
         _player = player;
-        player.StateChanged += (_, s) => Apply(s);
+        player.StateChanged += OnPlayerState;
         Apply(player.State);
+    }
+
+    private void OnPlayerState(object? sender, PlayerState state) => Apply(state);
+
+    protected override void Release()
+    {
+        if (_player is not null)
+            _player.StateChanged -= OnPlayerState;
     }
 
     public void ApplyLook(Color ink, Brush block, Brush hover)

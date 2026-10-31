@@ -36,6 +36,17 @@ public sealed class SettingsStoreTests : IDisposable
             BarsMode = BarsMode.Wave,
             BarsPlacement = BarsPlacement.NextToWidget,
             BarsCollapsed = true,
+            BarsWidth = BarsWidth.Wide,
+            BarsCustomColors = "00FF00,0000FF,FF0000",
+            BarsReactToSound = false,
+            ShowVolumeBlock = false,
+            MiniLeft = 10,
+            MiniTop = 20,
+            MiniWidth = 480,
+            MiniHeight = 270,
+            FlyoutLeft = 30,
+            FlyoutTop = 40,
+            FlyoutPinned = true,
             LastSession = new LastSession("4NRXx6U8ABQ", "RDAMVM4NRXx6U8ABQ", 42),
         };
 
@@ -85,7 +96,7 @@ public sealed class SessionTrackerTests
     [Fact]
     public void Next_SavesAtOnce_WhenTrackChanges()
     {
-        var tracker = new SessionTracker(null);
+        var tracker = new SessionTracker(null, DateTime.MinValue);
         var now = new DateTime(2026, 10, 30, 12, 0, 0);
 
         Assert.NotNull(tracker.Next(Playing("4NRXx6U8ABQ", 3), now));
@@ -95,7 +106,7 @@ public sealed class SessionTrackerTests
     [Fact]
     public void Next_SavesPosition_OnlyEvery15Seconds()
     {
-        var tracker = new SessionTracker(null);
+        var tracker = new SessionTracker(null, DateTime.MinValue);
         var now = new DateTime(2026, 10, 30, 12, 0, 0);
         tracker.Next(Playing("4NRXx6U8ABQ", 0), now);
 
@@ -104,8 +115,17 @@ public sealed class SessionTrackerTests
     }
 
     [Fact]
+    public void Next_KeepsRestoredPosition_WhilePageStartsTrackFromZero()
+    {
+        var started = new DateTime(2026, 10, 31, 9, 0, 0);
+        var tracker = new SessionTracker(new LastSession("4NRXx6U8ABQ", "", 120), started);
+
+        Assert.Null(tracker.Next(Playing("4NRXx6U8ABQ", 0), started.AddSeconds(2)));
+    }
+
+    [Fact]
     public void Next_IgnoresStateWithoutTrack() =>
-        Assert.Null(new SessionTracker(null).Next(PlayerState.Empty, DateTime.Now));
+        Assert.Null(new SessionTracker(null, DateTime.MinValue).Next(PlayerState.Empty, DateTime.Now));
 }
 
 public sealed class PageCommandTests
@@ -117,7 +137,9 @@ public sealed class PageCommandTests
     [InlineData("toggleFlyout", PageCommand.ToggleFlyout)]
     [InlineData("showHistory", PageCommand.ShowHistory)]
     [InlineData("showSettings", PageCommand.ShowSettings)]
-    public void TryParse_KnowsMiniCommands(string name, PageCommand expected) =>
+    [InlineData("undo", PageCommand.Undo)]
+    [InlineData("toggleVolume", PageCommand.ToggleVolume)]
+    public void TryParse_KnowsAppCommands(string name, PageCommand expected) =>
         Assert.Equal(expected, PageCommands.TryParse($$"""{"type":"command","name":"{{name}}"}"""));
 
     [Theory]

@@ -44,9 +44,9 @@ public static class Log
                 File.AppendAllText(_file, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {level} {message}{Environment.NewLine}");
             }
         }
-        catch (IOException)
+        catch (Exception)
         {
-            // Журнал недоступен (диск, права): приложение продолжает работать.
+            // Журнал недоступен (диск, нет прав на папку portable-версии): приложение продолжает работать.
         }
     }
 }

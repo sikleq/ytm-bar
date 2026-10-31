@@ -12,10 +12,14 @@ public static class AppPaths
     public const string PortableMarker = "portable.txt";
     public const string PortableDataFolder = "Data";
 
-    public static string DataRoot { get; } = ChooseDataRoot(AppContext.BaseDirectory,
+    // Папка самого exe: релиз собран в один файл, и папка сборки может отличаться от той, где лежит exe.
+    private static readonly string ExeDir =
+        Path.GetDirectoryName(Environment.ProcessPath) is { Length: > 0 } dir ? dir : AppContext.BaseDirectory;
+
+    public static string DataRoot { get; } = ChooseDataRoot(ExeDir,
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), File.Exists);
 
-    public static bool IsPortable { get; } = File.Exists(Path.Combine(AppContext.BaseDirectory, PortableMarker));
+    public static bool IsPortable { get; } = File.Exists(Path.Combine(ExeDir, PortableMarker));
 
     /// <summary>Профиль встроенного браузера: здесь живёт вход в аккаунт Google.</summary>
     public static string WebViewData { get; } = Path.Combine(DataRoot, "WebView2");

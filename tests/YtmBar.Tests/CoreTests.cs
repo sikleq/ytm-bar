@@ -182,6 +182,14 @@ public sealed class AutostartTests
         Assert.Equal(expected, YtmBar.Shell.Autostart.ShouldRemove(@"""C:\Programs\YtmBar\YtmBar.exe"" --tray", ownExe,
             _ => targetExists));
 
+    [Theory]
+    [InlineData(@"C:\Users\me\ytm-bar\dist\app\YtmBar.exe", true)]
+    [InlineData(@"C:\Users\me\ytm-bar\src\YtmBar\bin\Release\net10.0-windows\YtmBar.exe", true)]
+    [InlineData(@"C:\Users\me\AppData\Local\Programs\YtmBar\YtmBar.exe", false)]
+    [InlineData(@"D:\Music\YtmBar\YtmBar.exe", false)]
+    public void IsBuildFolder_OnlyForBuildOutput(string exe, bool expected) =>
+        Assert.Equal(expected, YtmBar.Shell.Autostart.IsBuildFolder(exe));
+
     [Fact]
     public void NeedsApproval_WhenWindowsHasNoMark() => Assert.True(YtmBar.Shell.Autostart.NeedsApproval(null));
 

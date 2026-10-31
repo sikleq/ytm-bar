@@ -36,13 +36,12 @@ public static class Autostart
             }
             // Путь переписывается при каждом запуске: если программу перенесли, автозапуск не сломается.
             var command = $"\"{exe}\" {TrayArgument}";
-#if DEBUG
-            // Отладочная сборка из bin\Debug не перехватывает автозапуск установленной (tools\install.ps1):
-            // иначе после разработки Windows запускала бы её, а она ломается при очистке bin.
+            // Сборка разработчика (bin\Debug, bin\Release, dist\app) не перехватывает рабочий автозапуск установленной
+            // или portable-версии: эти папки пересобираются и стираются, и Windows запускала бы пустое место
+            // (аудит 31.10.2026: раньше защита была только в отладочной сборке).
             if (key.GetValue(ValueName) is string existing && !existing.Equals(command, StringComparison.OrdinalIgnoreCase)
-                && System.IO.File.Exists(ExePathOf(existing)))
+                && System.IO.File.Exists(ExePathOf(existing)) && IsBuildFolder(exe))
                 return;
-#endif
             if (key.GetValue(ValueName) as string != command)
                 key.SetValue(ValueName, command);
             Approve();
@@ -70,6 +69,13 @@ public static class Autostart
 
     private const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     private static readonly byte[] ApprovedValue = [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+    /// <summary>exe лежит в папке сборки (bin или dist), а не там, куда программу поставили.</summary>
+    public static bool IsBuildFolder(string exe)
+    {
+        var parts = exe.Split(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
+        return parts.Any(p => p.Equals("bin", StringComparison.OrdinalIgnoreCase) || p.Equals("dist", StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>Выключая автозапуск, удалить запись: она наша или указывает на exe, которого уже нет.</summary>
     public static bool ShouldRemove(string command, string? ownExe, Func<string, bool>? exists = null)

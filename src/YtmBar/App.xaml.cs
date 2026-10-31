@@ -46,15 +46,16 @@ public partial class App : Application
         if (AppPaths.IsPortable && !System.IO.File.Exists(AppPaths.SettingsFile))
             store.Save(new AppSettings { StartWithWindows = false });
         _settings = new SettingsService(store);
-        _session = new SessionTracker(_settings.Current.LastSession);
+        _session = new SessionTracker(_settings.Current.LastSession, DateTime.Now);
+        SessionEnding += (_, _) => SaveExactSession();
         Autostart.Apply(_settings.Current.StartWithWindows);
         _settings.Changed += OnSettingsChanged;
 
         _window = new MainWindow();
-        var menu = new SettingsMenu(_settings, _window.ShowFromTray, ExitApp, () => BarsColorsWindow.Edit(_settings),
+        var menu = new SettingsMenu(_settings, ShowMainWindow, ExitApp, () => BarsColorsWindow.Edit(_settings),
             () => HistoryWindow.Show(_history, UndoActionAsync));
-        _tray = new TrayIcon(_window.ShowFromTray, menu);
-        _flyout = new FlyoutWindow(new FlyoutActions(_window.ShowFromTray, ToggleMiniAsync, UndoAsync), _settings);
+        _tray = new TrayIcon(ShowMainWindow, menu);
+        _flyout = new FlyoutWindow(new FlyoutActions(ShowMainWindow, ToggleMiniAsync, UndoAsync), _settings);
         _volumePopup = new VolumePopupWindow();
         _taskbar = new TaskbarHost(new TaskbarParts(
             () => new TaskbarWidget(new WidgetActions(ToggleFlyout, ToggleMiniAsync, menu.ShowAtCursor)),
@@ -159,8 +160,9 @@ public partial class App : Application
         var screens = System.Windows.Forms.Screen.AllScreens
             .Select(s => new PixelRect(s.WorkingArea.Left, s.WorkingArea.Top, s.WorkingArea.Width, s.WorkingArea.Height));
         var rect = MiniPlacement.Choose(_settings!.Current, aboveWidget, screens);
-        await _player.SetMiniAsync(true);
-        _window.EnterMini(rect);
+        // Страница не готова: без этого окно сжималось до 320×180 с целым сайтом внутри.
+        if (await _player.SetMiniAsync(true))
+            _window.EnterMini(rect);
     }
 
     // Кнопка в левом верхнем углу мини-экрана: забыть место и размер, вернуть над виджет.
@@ -229,26 +231,38 @@ public partial class App : Application
         await _player.SetMiniAsync(false);
     }
 
+    // «Открыть YTM Bar» из трея, меню, всплывающего окна или второго запуска exe: из мини-экрана сначала выходим,
+    // иначе окно молча не открывалось (аудит 31.10.2026).
+    private async void ShowMainWindow()
+    {
+        await ExitMiniAsync();
+        _window?.ShowFromTray();
+    }
+
     private void ListenForShowRequests(EventWaitHandle showEvent)
     {
         var thread = new Thread(() =>
         {
             while (showEvent.WaitOne())
-                Dispatcher.BeginInvoke(() => _window?.ShowFromTray());
+                Dispatcher.BeginInvoke(ShowMainWindow);
         })
         { IsBackground = true, Name = "ShowWindowListener" };
         thread.Start();
     }
 
+    // Точная секунда на выходе и при выключении Windows, а не та, что была сохранена до 15 секунд назад.
+    private void SaveExactSession()
+    {
+        if (_player?.State is not { HasTrack: true } state)
+            return;
+        var last = new LastSession(state.VideoId, state.PlaylistId, state.Position);
+        if (last.IsValid)
+            _settings?.SaveSession(last);
+    }
+
     private void ExitApp()
     {
-        // Точная секунда на выходе, а не та, что была сохранена до 15 секунд назад.
-        if (_player?.State is { HasTrack: true } state)
-        {
-            var last = new LastSession(state.VideoId, state.PlaylistId, state.Position);
-            if (last.IsValid)
-                _settings?.SaveSession(last);
-        }
+        SaveExactSession();
         _tray?.Dispose();
         _tray = null;
         _taskbar?.Close();

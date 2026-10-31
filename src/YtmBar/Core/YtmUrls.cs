@@ -5,7 +5,6 @@ namespace YtmBar.Core;
 public static partial class YtmUrls
 {
     public const string Home = "https://music.youtube.com/";
-    public const string RadioPrefix = "RDAMVM";
 
     [GeneratedRegex("^[A-Za-z0-9_-]{11}$")]
     private static partial Regex VideoIdPattern();

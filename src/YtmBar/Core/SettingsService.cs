@@ -37,9 +37,17 @@ public sealed class SessionTracker
     public static readonly TimeSpan SaveInterval = TimeSpan.FromSeconds(15);
 
     private LastSession? _saved;
-    private DateTime _savedAt = DateTime.MinValue;
+    private DateTime _savedAt;
 
-    public SessionTracker(LastSession? initial) => _saved = initial;
+    /// <param name="startedAt">
+    /// Сохранённая сессия считается записанной в момент запуска: первые 15 с та же песня не перезаписывается,
+    /// пока страница её восстанавливает.
+    /// </param>
+    public SessionTracker(LastSession? initial, DateTime startedAt)
+    {
+        _saved = initial;
+        _savedAt = initial is null ? DateTime.MinValue : startedAt;
+    }
 
     /// <returns>Что сохранить, или null, если сохранять пока нечего.</returns>
     public LastSession? Next(PlayerState state, DateTime now)

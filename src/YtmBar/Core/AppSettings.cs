@@ -192,7 +192,7 @@ public sealed class SettingsStore(string path)
             var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Options) ?? new AppSettings();
             return settings.LastSession is { IsValid: false } ? settings with { LastSession = null } : settings;
         }
-        catch (Exception ex) when (ex is JsonException or IOException or NotSupportedException)
+        catch (Exception ex) when (ex is JsonException or IOException or NotSupportedException or UnauthorizedAccessException)
         {
             Log.Warn($"Настройки не прочитались ({ex.Message}), беру значения по умолчанию");
             return new AppSettings();
@@ -209,8 +209,9 @@ public sealed class SettingsStore(string path)
             File.WriteAllText(tmp, JsonSerializer.Serialize(settings, Options));
             File.Move(tmp, path, overwrite: true);
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            // Нет прав: portable-версия распакована в защищённую папку. Работаем без сохранения.
             Log.Error("Настройки не сохранились", ex);
         }
     }
