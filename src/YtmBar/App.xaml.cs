@@ -112,8 +112,52 @@ public partial class App : Application
         else
             _window.Show();
         _taskbar.Start();
+        var watchdog = WatchBrowserStart(e.Args);
         await _window.InitializeAsync();
+        watchdog.Stop();
         Log.Info("Запуск");
+    }
+
+    private const string RestartedArgument = "--restarted";
+    private static readonly TimeSpan BrowserStartLimit = TimeSpan.FromSeconds(45);
+
+    // При входе в Windows 31.10.2026 встроенный браузер запустился, но так и не открыл страницу: окно было чёрным,
+    // виджета на панели не было, а запуск вручную с --tray сразу работал. Если браузер не готов за 45 с,
+    // программа один раз перезапускается сама.
+    private DispatcherTimer WatchBrowserStart(string[] args)
+    {
+        var timer = new DispatcherTimer { Interval = BrowserStartLimit };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (args.Contains(RestartedArgument))
+            {
+                Log.Error($"Встроенный браузер не готов за {BrowserStartLimit.TotalSeconds:0} с и после перезапуска");
+                return;
+            }
+            Log.Warn($"Встроенный браузер не готов за {BrowserStartLimit.TotalSeconds:0} с — перезапускаю программу");
+            Restart(args.Contains(Autostart.TrayArgument));
+        };
+        timer.Start();
+        return timer;
+    }
+
+    private void Restart(bool toTray)
+    {
+        if (Environment.ProcessPath is not { } exe)
+            return;
+        // Новая копия не должна увидеть старую и выйти: «одна копия» отпускается до её запуска.
+        _instanceMutex?.ReleaseMutex();
+        _instanceMutex?.Dispose();
+        _instanceMutex = null;
+        var args = toTray ? $"{Autostart.TrayArgument} {RestartedArgument}" : RestartedArgument;
+        SaveExactSession();
+        _tray?.Dispose();
+        _tray = null;
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, args) { UseShellExecute = false });
+        // Без обычного закрытия окон: зависший запуск браузера при закрытии окна бросает E_ABORT, и старая копия
+        // оставалась висеть с окном ошибки (проверка 31.10.2026).
+        Environment.Exit(0);
     }
 
     private async Task OnPageLoadedAsync()

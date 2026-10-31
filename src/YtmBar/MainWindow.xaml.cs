@@ -100,8 +100,13 @@ public partial class MainWindow : Window
 
     private async Task StartBrowserAsync()
     {
+        // Шаги пишутся в журнал: при входе в Windows 31.10.2026 браузер запустился, но страница так и не открылась,
+        // и по журналу было не понять, на каком шаге он встал.
+        Log.Info("Браузер: запуск");
         var env = await CoreWebView2Environment.CreateAsync(null, AppPaths.WebViewData);
+        Log.Info($"Браузер: окружение готово (WebView2 {env.BrowserVersionString})");
         await Web.EnsureCoreWebView2Async(env);
+        Log.Info("Браузер: окно браузера готово");
         var core = Web.CoreWebView2;
         core.Settings.IsStatusBarEnabled = false;
         // CSS app-region: drag на мини-экране превращает видео в «заголовок» окна, за который его тянут.
@@ -119,6 +124,7 @@ public partial class MainWindow : Window
         };
 
         var player = await PlayerBridge.AttachAsync(core);
+        Log.Info("Браузер: скрипт страницы подключён");
         PlayerReady?.Invoke(this, player);
         core.Navigate(YtmUrls.Home);
     }
