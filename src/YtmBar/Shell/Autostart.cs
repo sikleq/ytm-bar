@@ -21,7 +21,12 @@ public static class Autostart
                 // Убираем только свою запись: portable-версия с выключенным автозапуском не должна стирать
                 // автозапуск установленной (запись 30.10.2026 — стёрла).
                 if (key.GetValue(ValueName) is string current && ShouldRemove(current, exe))
+                {
                     key.DeleteValue(ValueName, throwOnMissingValue: false);
+                    // Вместе с отметкой: иначе выключение из диспетчера задач (03) не дало бы включить снова из меню.
+                    using var approved = Registry.CurrentUser.CreateSubKey(ApprovedKey);
+                    approved.DeleteValue(ValueName, throwOnMissingValue: false);
+                }
                 return;
             }
             if (string.IsNullOrEmpty(exe))
@@ -40,12 +45,31 @@ public static class Autostart
 #endif
             if (key.GetValue(ValueName) as string != command)
                 key.SetValue(ValueName, command);
+            Approve();
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException)
         {
             Log.Error("Не удалось настроить автозапуск", ex);
         }
     }
+
+    /// <summary>
+    /// Отметка «включено» в StartupApproved\Run, как её ставит диспетчер задач. Без неё Windows 11 (сборка 26300)
+    /// при входе пропускает запись Run: 31.10.2026 журнал Shell-Core запустил только записи с отметкой.
+    /// Выключение в диспетчере задач (03 …) не трогаем.
+    /// </summary>
+    private static void Approve()
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(ApprovedKey);
+        if (NeedsApproval(key.GetValue(ValueName) as byte[]))
+            key.SetValue(ValueName, ApprovedValue, RegistryValueKind.Binary);
+    }
+
+    /// <summary>Ставить отметку, только если её нет: чётный первый байт — включено, нечётный — выключил пользователь.</summary>
+    public static bool NeedsApproval(byte[]? current) => current is not { Length: > 0 };
+
+    private const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+    private static readonly byte[] ApprovedValue = [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
     /// <summary>Выключая автозапуск, удалить запись: она наша или указывает на exe, которого уже нет.</summary>
     public static bool ShouldRemove(string command, string? ownExe, Func<string, bool>? exists = null)

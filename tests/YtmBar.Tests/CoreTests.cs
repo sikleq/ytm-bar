@@ -181,6 +181,13 @@ public sealed class AutostartTests
     public void ShouldRemove_OnlyOwnOrDeadEntry(string ownExe, bool targetExists, bool expected) =>
         Assert.Equal(expected, YtmBar.Shell.Autostart.ShouldRemove(@"""C:\Programs\YtmBar\YtmBar.exe"" --tray", ownExe,
             _ => targetExists));
+
+    [Fact]
+    public void NeedsApproval_WhenWindowsHasNoMark() => Assert.True(YtmBar.Shell.Autostart.NeedsApproval(null));
+
+    [Fact]
+    public void NeedsApproval_KeepsUserChoiceFromTaskManager() =>
+        Assert.False(YtmBar.Shell.Autostart.NeedsApproval([3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
 }
 
 public sealed class AppPathsTests
