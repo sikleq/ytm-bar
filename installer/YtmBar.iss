@@ -93,3 +93,25 @@ Type: files; Name: "{userstartup}\YTM Bar.lnk"
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder"; ValueName: "YTM Bar.lnk"; Flags: uninsdeletevalue dontcreatekey
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "YtmBar"; Flags: uninsdeletevalue dontcreatekey
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueName: "YtmBar"; Flags: uninsdeletevalue dontcreatekey
+
+[Code]
+// После удаления спросить, стереть ли и данные: вход Google, настройки, журнал. По умолчанию «Нет» — чтобы после
+// переустановки не входить в аккаунт заново. Тихое удаление (/SILENT) данные не трогает.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  DataDir: String;
+begin
+  if (CurUninstallStep <> usPostUninstall) or UninstallSilent then
+    Exit;
+  DataDir := ExpandConstant('{localappdata}\YtmBar');
+  if not DirExists(DataDir) then
+    Exit;
+  if MsgBox('Удалить также вход в аккаунт Google, настройки и журнал YTM Bar?' + #13#10#13#10 +
+      'Если оставить, после новой установки входить заново не придётся.',
+      mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES then
+    Exit;
+  // Процессы встроенного браузера закрываются вслед за программой и ещё держат файлы профиля.
+  Sleep(2000);
+  if not DelTree(DataDir, True, True, True) then
+    MsgBox('Часть данных удалить не удалось: ' + DataDir + #13#10 + 'Её можно удалить вручную.', mbInformation, MB_OK);
+end;
