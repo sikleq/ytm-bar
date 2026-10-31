@@ -45,11 +45,15 @@ public static class TaskbarLayout
             if (room >= minWidth)
                 return new Span(cur.Left, cur.Left + Math.Min(preferredWidth, room));
         }
-        var trayGap = gaps.Where(g => g.Right == trayLeft).Cast<Span?>().FirstOrDefault();
+        // Главное место — первый слева промежуток (у погоды), где помещается желаемая ширина. Виджет, когда-то ушедший
+        // к трею, возвращается туда, как только там просторно: 31.10.2026 при запуске значков было меньше, виджет встал
+        // у трея, а полоски у погоды, и так простояли 4,5 часа.
+        var leftmost = gaps.OrderBy(g => g.Left).Where(g => Usable(g) >= preferredWidth).Cast<Span?>().FirstOrDefault();
+        if (home is { } atTray && atTray.Right == trayLeft && leftmost is { } l && l != atTray)
+            home = null;
         Span? chosen = home
-            ?? (trayGap is { } t && Usable(t) >= preferredWidth
-                ? t
-                : gaps.Where(g => Usable(g) >= minWidth).OrderByDescending(g => g.Width).Cast<Span?>().FirstOrDefault());
+            ?? leftmost
+            ?? gaps.Where(g => Usable(g) >= minWidth).OrderByDescending(g => g.Width).Cast<Span?>().FirstOrDefault();
         if (chosen is not { } gap)
             return null;
 

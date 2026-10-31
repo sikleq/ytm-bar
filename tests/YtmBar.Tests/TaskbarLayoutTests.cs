@@ -56,13 +56,35 @@ public sealed class TaskbarLayoutTests
     }
 
     [Fact]
-    public void FindSlot_PrefersTrayGap_AndHugsTray_WhenWidgetFits()
+    public void FindSlot_HugsTray_WhenOnlyTrayGapFits()
     {
-        Span[] fewIcons = [new(430, 475), new(475, 800), new(1668, 1920)];
+        Span[] crowdedLeft = [new(6, 158), new(300, 1200), new(1668, 1920)];
 
-        var slot = TaskbarLayout.FindSlot(Frame, fewIcons, trayLeft: 1668, preferredWidth: 320, minWidth: 180);
+        var slot = TaskbarLayout.FindSlot(Frame, crowdedLeft, trayLeft: 1668, preferredWidth: 320, minWidth: 180);
 
         Assert.Equal(new Span(1668 - TaskbarLayout.TrayMargin - 320, 1668 - TaskbarLayout.TrayMargin), slot);
+    }
+
+    [Fact]
+    public void FindSlot_PrefersWeatherSide_EvenWhenTrayGapFits()
+    {
+        Span[] fewIcons = [new(6, 158), new(629, 1000), new(1640, 1920)];
+
+        var slot = TaskbarLayout.FindSlot(Frame, fewIcons, trayLeft: 1640, preferredWidth: 364, minWidth: 254);
+
+        Assert.Equal(158 + TaskbarLayout.Margin, slot!.Value.Left);
+    }
+
+    [Fact]
+    public void FindSlot_ReturnsFromTray_WhenWeatherSideFreesUp()
+    {
+        // Запись 31.10.2026: виджет стоял у трея 1302–1666, место у погоды 158–629 было свободно.
+        Span[] owner = [new(6, 158), new(629, 1291), new(1668, 1920)];
+
+        var slot = TaskbarLayout.FindSlot(Frame, owner, trayLeft: 1668, preferredWidth: 364, minWidth: 254,
+            current: new Span(1302, 1666));
+
+        Assert.Equal(158 + TaskbarLayout.Margin, slot!.Value.Left);
     }
 
     [Fact]
