@@ -39,6 +39,14 @@ public partial class App : Application
         }
 
         DispatcherUnhandledException += OnUnhandledException;
+        // Падения вне окна (фоновые потоки, забытые задачи) тоже в журнал: иначе программа исчезала бы без следа.
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+            Log.Error($"Программа упала (фоновый поток){(args.IsTerminating ? ", закрывается" : "")}", args.ExceptionObject as Exception);
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            Log.Error("Ошибка в фоновой задаче", args.Exception);
+            args.SetObserved();
+        };
         ListenForShowRequests(_showEvent);
 
         var store = new SettingsStore(AppPaths.SettingsFile);
@@ -115,7 +123,7 @@ public partial class App : Application
         var watchdog = WatchBrowserStart(e.Args);
         await _window.InitializeAsync();
         watchdog.Stop();
-        Log.Info("Запуск");
+        Log.Info($"Запуск: {StartupInfo.Describe(e.Args)}");
     }
 
     private const string RestartedArgument = "--restarted";

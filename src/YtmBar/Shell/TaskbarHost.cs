@@ -269,8 +269,9 @@ public sealed class TaskbarHost
         var barsSlot = TaskbarLayout.KeepOrMoveBars(previous,
             previous is { } prev && TaskbarLayout.StillFree(prev, frame, occupiedWithGroup), fresh, snapshot.TrayLeft);
         if (_barsSpan is { } barsWas && barsSlot is { } barsNow && barsKey == _barsKey && barsNow != barsWas)
-            Log.Info($"Полоски переехали {barsWas.Left}–{barsWas.Right} → {barsNow.Left}–{barsNow.Right}; трей {snapshot.TrayLeft}, " +
-                     $"занято: {string.Join(" ", snapshot.Occupied.OrderBy(o => o.Left).Select(o => $"{o.Left}-{o.Right}"))}");
+            // Без снимка панели: полоски ездят за треем, когда раскрывают «^», и полный снимок заполнял журнал
+            // (31.10.2026: 217 строк из 763). Снимок остаётся у переездов виджета.
+            Log.Info($"Полоски переехали {barsWas.Left}–{barsWas.Right} → {barsNow.Left}–{barsNow.Right}; трей {snapshot.TrayLeft}");
         _barsSpan = barsSlot;
         _barsKey = barsKey;
         if (barsSlot is { } bs)

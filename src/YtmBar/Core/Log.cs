@@ -3,13 +3,14 @@ using System.IO;
 namespace YtmBar.Core;
 
 /// <summary>
-/// Простой журнал в папке данных (log.txt). Больше 1 МБ — переименовывается в log.1.txt (прежний log.1.txt
-/// стирается), так что на диске не больше 2 МБ журнала и последние записи перед ротацией не теряются.
+/// Простой журнал в папке данных (log.txt). Больше 1 МБ — сдвигается в архив: log.txt → log.1.txt → … → log.4.txt,
+/// самый старый стирается. На диске не больше 5 МБ журнала (около двух месяцев при обычном объёме).
 /// </summary>
 public static class Log
 {
     private const long MaxBytes = 1024 * 1024;
-    private const string PreviousSuffix = ".1";
+    /// <summary>Сколько файлов хранить вместе с текущим.</summary>
+    public const int KeptFiles = 5;
     private static readonly object Gate = new();
     private static string _file = AppPaths.LogFile;
 
@@ -27,9 +28,22 @@ public static class Log
             _file = file;
     }
 
-    /// <summary>log.txt → log.1.txt.</summary>
-    public static string PreviousFile(string file) =>
-        Path.Combine(Path.GetDirectoryName(file)!, Path.GetFileNameWithoutExtension(file) + PreviousSuffix + Path.GetExtension(file));
+    /// <summary>log.txt, 2 → log.2.txt.</summary>
+    public static string ArchiveFile(string file, int number) =>
+        Path.Combine(Path.GetDirectoryName(file)!, $"{Path.GetFileNameWithoutExtension(file)}.{number}{Path.GetExtension(file)}");
+
+    /// <summary>Сдвинуть архив на одно место и начать текущий файл заново; самый старый стирается.</summary>
+    public static void Rotate(string file, int keptFiles = KeptFiles)
+    {
+        File.Delete(ArchiveFile(file, keptFiles - 1));
+        for (var n = keptFiles - 2; n >= 1; n--)
+        {
+            var from = ArchiveFile(file, n);
+            if (File.Exists(from))
+                File.Move(from, ArchiveFile(file, n + 1));
+        }
+        File.Move(file, ArchiveFile(file, 1));
+    }
 
     private static void Write(string level, string message)
     {
@@ -40,7 +54,7 @@ public static class Log
                 Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
                 var file = new FileInfo(_file);
                 if (file.Exists && file.Length > MaxBytes)
-                    file.MoveTo(PreviousFile(_file), overwrite: true);
+                    Rotate(_file);
                 File.AppendAllText(_file, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {level} {message}{Environment.NewLine}");
             }
         }

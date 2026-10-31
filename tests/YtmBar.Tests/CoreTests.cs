@@ -218,6 +218,36 @@ public sealed class AppPathsTests
             AppPaths.ChooseDataRoot(@"C:\Programs\YtmBar", @"C:\Users\me\AppData\Local", _ => false));
 
     [Fact]
-    public void Log_KeepsPreviousFileNextToCurrent() =>
-        Assert.Equal(@"C:\data\log.1.txt", Log.PreviousFile(@"C:\data\log.txt"));
+    public void StartupInfo_ShowsBuildWindowsAndLaunch() =>
+        Assert.Equal("YTM Bar 1.0.0 (99d4e0e), Windows 10.0.26300, установленная, --tray",
+            StartupInfo.Format("1.0.0+99d4e0e5abc", new Version(10, 0, 26300), portable: false, ["--tray"]));
+
+    [Fact]
+    public void Log_ArchiveFilesLieNextToCurrent() =>
+        Assert.Equal(@"C:\data\log.2.txt", Log.ArchiveFile(@"C:\data\log.txt", 2));
+
+    [Fact]
+    public void Log_Rotate_KeepsFiveFilesAndDropsOldest()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "ytmbar-rotate-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var log = Path.Combine(dir, "log.txt");
+            for (var i = 1; i <= 7; i++)
+            {
+                File.WriteAllText(log, $"запуск {i}");
+                Log.Rotate(log);
+            }
+
+            var names = Directory.GetFiles(dir).Select(Path.GetFileName).Order().ToArray();
+            Assert.Equal(["log.1.txt", "log.2.txt", "log.3.txt", "log.4.txt"], names);
+            Assert.Equal("запуск 7", File.ReadAllText(Log.ArchiveFile(log, 1)));
+            Assert.Equal("запуск 4", File.ReadAllText(Log.ArchiveFile(log, 4)));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }
