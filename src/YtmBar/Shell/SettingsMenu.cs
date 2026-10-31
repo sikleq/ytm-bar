@@ -85,7 +85,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         ]);
         yield return Toggle("Блок громкости на панели", current.ShowVolumeBlock, s => s with { ShowVolumeBlock = !s.ShowVolumeBlock });
         yield return Toggle("Включать клип, а не трек", current.ShowVideo, s => s with { ShowVideo = !s.ShowVideo });
-        yield return Toggle("Запускать вместе с Windows", current.StartWithWindows, s => s with { StartWithWindows = !s.StartWithWindows });
+        yield return AutostartEntry(current);
     }
 
     // «Свои цвета…» не просто выбирает палитру, а открывает окно выбора цветов.
@@ -99,6 +99,20 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
             (BarsPalette.Cover, "Из обложки"));
         var custom = new Entry("Свои цвета…", current == BarsPalette.Custom, editBarsColors);
         return group with { Children = [.. group.Children!, custom] };
+    }
+
+    // Галочка показывает, запустит ли Windows программу на самом деле: выключение в диспетчере задач или
+    // в «Параметрах» главнее нашей настройки. Включение отсюда снимает и запрет Windows — это выбор самого человека.
+    private Entry AutostartEntry(AppSettings current)
+    {
+        var blocked = Autostart.IsBlockedByWindows();
+        return new("Запускать вместе с Windows", current.StartWithWindows && !blocked, () =>
+        {
+            if (current.StartWithWindows && blocked)
+                Autostart.Unblock();
+            else
+                settings.Update(s => s with { StartWithWindows = !s.StartWithWindows });
+        });
     }
 
     private Entry Toggle(string text, bool isChecked, Func<AppSettings, AppSettings> change) =>

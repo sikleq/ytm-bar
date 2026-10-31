@@ -190,6 +190,13 @@ public sealed class AutostartTests
     public void IsBuildFolder_OnlyForBuildOutput(string exe, bool expected) =>
         Assert.Equal(expected, YtmBar.Shell.Autostart.IsBuildFolder(exe));
 
+    [Theory]
+    [InlineData(new byte[] { 2, 0, 0, 0 }, false)]
+    [InlineData(new byte[] { 3, 0x60, 0xA2, 0xB2 }, true)]   // выключено в диспетчере задач
+    [InlineData(null, false)]
+    public void IsDisabledMark_ReadsWindowsChoice(byte[]? mark, bool expected) =>
+        Assert.Equal(expected, YtmBar.Shell.Autostart.IsDisabledMark(mark));
+
     [Fact]
     public void NeedsApproval_WhenWindowsHasNoMark() => Assert.True(YtmBar.Shell.Autostart.NeedsApproval(null));
 

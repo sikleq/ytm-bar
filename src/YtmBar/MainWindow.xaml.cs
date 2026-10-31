@@ -34,32 +34,55 @@ public partial class MainWindow : Window
     /// <summary>Страница YouTube Music загрузилась (в том числе после перезагрузки).</summary>
     public event EventHandler? PageLoaded;
 
+    private (double Left, double Top)? _parkedFrom;
+
     /// <summary>
-    /// Запуск в трей: встроенному браузеру нужно показанное окно, поэтому оно на миг
-    /// показывается за пределами экрана и сразу прячется.
+    /// Запуск в трей. Встроенный браузер запускается только в показанном окне: в спрятанном его запуск может висеть
+    /// бесконечно (WebView2Feedback #911, #1888). При входе в Windows 31.10.2026 так и было — окно спряталось сразу,
+    /// страница не открылась, окно было чёрным. Теперь окно стоит показанным за краем экрана (без значка на панели
+    /// и в Alt+Tab), пока страница не загрузится, и только потом прячется.
     /// </summary>
     public void ShowHiddenForStartup()
     {
-        var (left, top) = (Left, Top);
+        _parkedFrom = (Left, Top);
         WindowStartupLocation = WindowStartupLocation.Manual;
         Left = OffscreenDip;
         Top = OffscreenDip;
         ShowInTaskbar = false;
         ShowActivated = false;
+        SetToolWindow(new WindowInteropHelper(this).EnsureHandle(), on: true);
         Show();
+        PageLoaded += OnStartupPageLoaded;
+    }
+
+    private void OnStartupPageLoaded(object? sender, EventArgs e)
+    {
+        PageLoaded -= OnStartupPageLoaded;
+        if (_parkedFrom is null)
+            return;
         Hide();
+        Unpark();
+        Log.Info("Страница открыта, окно спрятано в трей");
+    }
+
+    // Вернуть окну обычный вид: значок на панели, Alt+Tab, своё место на экране.
+    private void Unpark()
+    {
+        if (_parkedFrom is not { } from)
+            return;
+        _parkedFrom = null;
+        SetToolWindow(new WindowInteropHelper(this).Handle, on: false);
         ShowInTaskbar = true;
         ShowActivated = true;
-        if (double.IsNaN(left) || double.IsNaN(top))
+        if (double.IsNaN(from.Left) || double.IsNaN(from.Top))
         {
-            WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Left = (SystemParameters.WorkArea.Width - Width) / 2;
             Top = (SystemParameters.WorkArea.Height - Height) / 2;
         }
         else
         {
-            Left = left;
-            Top = top;
+            Left = from.Left;
+            Top = from.Top;
         }
     }
 
@@ -118,15 +141,48 @@ public partial class MainWindow : Window
         {
             Status.Visibility = Visibility.Collapsed;
             if (!e.IsSuccess)
-                Log.Warn($"Страница не загрузилась: {e.WebErrorStatus}");
-            else if (YtmUrls.IsFromYtMusic(core.Source))
-                PageLoaded?.Invoke(this, EventArgs.Empty);
+                RetryWhenOnline(core, e.WebErrorStatus);
+            else
+            {
+                _loadFailures = 0;
+                if (YtmUrls.IsFromYtMusic(core.Source))
+                    PageLoaded?.Invoke(this, EventArgs.Empty);
+            }
         };
 
         var player = await PlayerBridge.AttachAsync(core);
         Log.Info("Браузер: скрипт страницы подключён");
         PlayerReady?.Invoke(this, player);
         core.Navigate(YtmUrls.Home);
+    }
+
+    private int _loadFailures;
+
+    /// <summary>
+    /// Сразу после входа в Windows сети бывает ещё нет: страница не загрузилась — пробуем снова через 5, 10, 20…
+    /// (не реже раза в минуту), пока не откроется. Отмена перехода (пользователь ушёл со страницы) — не ошибка сети.
+    /// </summary>
+    private async void RetryWhenOnline(CoreWebView2 core, CoreWebView2WebErrorStatus status)
+    {
+        if (!PageRetry.ShouldRetry(status))
+        {
+            Log.Warn($"Страница не загрузилась: {status}");
+            return;
+        }
+        var delay = PageRetry.Delay(_loadFailures++);
+        if (_loadFailures == 1)
+            Log.Warn($"Страница не загрузилась ({status}), повторяю, пока не появится сеть");
+        await Task.Delay(delay);
+        if (_exiting)
+            return;
+        try
+        {
+            core.Navigate(YtmUrls.Home);
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or ObjectDisposedException)
+        {
+            Log.Warn($"Повтор загрузки страницы не удался: {ex.Message}");
+        }
     }
 
     // Ссылки «в новом окне»: вход Google и сам YouTube Music открываем здесь же, чужие сайты в браузере.
@@ -171,6 +227,8 @@ public partial class MainWindow : Window
     {
         if (IsMini)
             return;
+        // Открыли из трея, пока страница ещё грузится: окно выезжает на своё место.
+        Unpark();
         Show();
         if (WindowState == WindowState.Minimized)
             WindowState = WindowState.Normal;

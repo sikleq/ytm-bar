@@ -130,6 +130,37 @@ public static class Autostart
     /// <summary>Ставить отметку, только если её нет: чётный первый байт — включено, нечётный — выключил пользователь.</summary>
     public static bool NeedsApproval(byte[]? current) => current is not { Length: > 0 };
 
+    /// <summary>Отметка Windows «выключено» (нечётный первый байт: 03 из диспетчера задач или «Параметров»).</summary>
+    public static bool IsDisabledMark(byte[]? mark) => mark is { Length: > 0 } && (mark[0] & 1) == 1;
+
+    /// <summary>Автозапуск выключен в диспетчере задач или в «Параметрах → Приложения → Автозагрузка».</summary>
+    public static bool IsBlockedByWindows()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(ApprovedFolderKey);
+            return IsDisabledMark(key?.GetValue(ShortcutName) as byte[]);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Снять запрет Windows: человек сам включил автозапуск в меню программы.</summary>
+    public static void Unblock()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(ApprovedFolderKey);
+            key.SetValue(ShortcutName, ApprovedValue, RegistryValueKind.Binary);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            Log.Error("Не удалось включить автозапуск", ex);
+        }
+    }
+
     /// <summary>exe лежит в папке сборки (bin или dist), а не там, куда программу поставили.</summary>
     public static bool IsBuildFolder(string exe)
     {
