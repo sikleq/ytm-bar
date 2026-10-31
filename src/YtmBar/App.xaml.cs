@@ -42,9 +42,10 @@ public partial class App : Application
         ListenForShowRequests(_showEvent);
 
         var store = new SettingsStore(AppPaths.SettingsFile);
-        // Portable-версия при первом запуске не прописывает себя в автозапуск: её папку могут унести на флешке.
-        if (AppPaths.IsPortable && !System.IO.File.Exists(AppPaths.SettingsFile))
-            store.Save(new AppSettings { StartWithWindows = false });
+        // Первый запуск: автозапуск нужен не всем. Установщик ставит ярлык в «Автозагрузку», только если его выбрали;
+        // portable-версия себя не прописывает (её папку могут унести на флешке).
+        if (!System.IO.File.Exists(AppPaths.SettingsFile))
+            store.Save(new AppSettings { StartWithWindows = !AppPaths.IsPortable && Autostart.IsEnabled() });
         _settings = new SettingsService(store);
         _session = new SessionTracker(_settings.Current.LastSession, DateTime.Now);
         SessionEnding += (_, _) => SaveExactSession();

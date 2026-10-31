@@ -24,6 +24,9 @@ public static class Autostart
     private static string ShortcutPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), ShortcutName);
 
+    /// <summary>Ярлык автозапуска уже есть (например, его поставил установщик).</summary>
+    public static bool IsEnabled() => File.Exists(ShortcutPath);
+
     public static void Apply(bool enabled)
     {
         try

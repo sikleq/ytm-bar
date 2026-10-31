@@ -45,6 +45,9 @@ Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Значок на рабочем столе"; Flags: unchecked
+; Автозапуск нужен не всем: по выбору. Программа при первом запуске видит ярлык в «Автозагрузке» и включает
+; настройку «Запускать вместе с Windows»; дальше её меняют в меню настроек.
+Name: "autostart"; Description: "Запускать вместе с Windows (в трей)"; Flags: unchecked
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -73,6 +76,7 @@ Type: filesandordirs; Name: "{app}\zh-Hant"
 [Icons]
 Name: "{userprograms}\YTM Bar"; Filename: "{app}\YtmBar.exe"; Comment: "Плеер YouTube Music на панели задач"
 Name: "{userdesktop}\YTM Bar"; Filename: "{app}\YtmBar.exe"; Tasks: desktopicon
+Name: "{userstartup}\YTM Bar"; Filename: "{app}\YtmBar.exe"; Parameters: "--tray"; Tasks: autostart
 
 [Run]
 Filename: "{app}\YtmBar.exe"; Description: "Запустить YTM Bar"; Flags: nowait postinstall skipifsilent
