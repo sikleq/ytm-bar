@@ -36,14 +36,14 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
                 <Grid x:Name="Cover" Width="32" Height="32" Margin="0,0,9,0">
-                    <Border CornerRadius="5" Background="{DynamicResource CoverBack}">
+                    <Border x:Name="CoverBackBlock" CornerRadius="5" Background="{DynamicResource CoverBack}">
                         <Viewbox Width="18" Height="18">
                             <Canvas Width="960" Height="960">
                                 <Path Data="{StaticResource Icon.MusicNote}" Fill="{DynamicResource FgSubtle}" />
                             </Canvas>
                         </Viewbox>
                     </Border>
-                    <Border CornerRadius="5">
+                    <Border x:Name="CoverImageBlock" CornerRadius="5">
                         <Border.Background>
                             <ImageBrush x:Name="CoverBrush" Stretch="UniformToFill" />
                         </Border.Background>
@@ -59,7 +59,7 @@
         </Border>
 
         <!-- Блок 2: кнопки. Узкий виджет переносит вторые кнопки в блок 1 (видны при наведении, по центру) -->
-        <Border Grid.Column="2" Style="{StaticResource BlockArea}" Padding="2,0">
+        <Border x:Name="ControlsBlock" Grid.Column="2" Style="{StaticResource BlockArea}" Padding="2,0">
             <StackPanel x:Name="ControlsPanel" Orientation="Horizontal" VerticalAlignment="Center">
                 <StackPanel x:Name="Secondary" Orientation="Horizontal" VerticalAlignment="Center">
                     <!-- Лайк и дизлайк по краям: рядом их легко перепутать (просьба владельца 01.11.2026) -->

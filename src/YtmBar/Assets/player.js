@@ -112,16 +112,24 @@
 
   function queueNeighbour(offset) {
     const items = [...document.querySelectorAll('ytmusic-player-queue ytmusic-player-queue-item')];
-    // Текущую песню в очереди ищем по названию: отметка selected иногда остаётся сразу на двух элементах,
-    // а videoId в очереди и в плеере различаются у трека и его клипа.
+    // Текущую песню ищем по id, потом по названию: отметка selected иногда остаётся сразу на двух элементах.
     const md = navigator.mediaSession && navigator.mediaSession.metadata;
     const title = (md && md.title) || '';
     const titleOf = (i) => { const el = i.querySelector('.song-title'); return el ? el.textContent.trim() : ''; };
     const selected = items.map((i, n) => (i.hasAttribute('selected') ? n : -1)).filter((n) => n >= 0);
-    const index = selected.find((n) => titleOf(items[n]) === title)
-      ?? items.findIndex((i) => titleOf(i) === title && title !== '')
-      ?? -1;
-    const item = index >= 0 ? items[index + offset] : null;
+    const id = currentVideoId();
+    const byId = items.findIndex((i) => i.data && i.data.videoId === id);
+    const index = byId >= 0 ? byId : selected.find((n) => titleOf(items[n]) === title)
+      ?? items.findIndex((i) => titleOf(i) === title && title !== '');
+    if (index < 0) return null;
+    // В очереди песня часто идёт парой, трек и его клип с тем же названием, а сайт переключает на следующую песню.
+    // Без этого пропуска виджет показывал то же название, пока не ответит сайт (замер 01.11.2026: новое название в
+    // 1 случае из 5). «Песня (feat. X)» и «Песня» тоже пара, поэтому скобки не считаются.
+    const base = (t) => t.replace(/\s*[([].*$/, '').trim().toLowerCase();
+    const current = [base(title), base(titleOf(items[index]))];
+    let n = index + offset;
+    while (items[n] && current.includes(base(titleOf(items[n])))) n += offset;
+    const item = items[n];
     if (!item) return null;
     const data = item.data || {};
     const thumbs = (data.thumbnail && data.thumbnail.thumbnails) || [];
@@ -298,8 +306,8 @@
   }
 
   // ---------- мини-экран клипа ----------
-  // Окно приложения сжимается до маленького экрана, а на странице остаётся только видео.
-  // Страница плеера сайта задаёт систему координат (transform), поэтому растягивается она сама.
+  // Страница сохраняет полный размер (окно показывает только её угол), видео ставится в прямоугольник мини-экрана:
+  // --ytm-bar-mini-w и -h задаёт окно. Страница плеера сайта задаёт систему координат (transform), поэтому она во весь размер.
   const MINI_CSS = `
     html.${MINI_CLASS}, html.${MINI_CLASS} body { overflow: hidden !important; }
     html.${MINI_CLASS} ytmusic-player-page {
@@ -308,7 +316,8 @@
       visibility: visible !important; z-index: 2147482000 !important;
     }
     html.${MINI_CLASS} ytmusic-player#player {
-      position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important;
+      position: fixed !important; left: 0 !important; top: 0 !important; right: auto !important; bottom: auto !important;
+      width: var(--ytm-bar-mini-w, 100vw) !important; height: var(--ytm-bar-mini-h, 100vh) !important;
       max-width: none !important; max-height: none !important; margin: 0 !important;
       visibility: visible !important; z-index: 2147483000 !important; background: #000 !important;
     }
@@ -333,7 +342,7 @@
       align-items: flex-start; padding: 8px; box-sizing: border-box; app-region: no-drag; -webkit-app-region: no-drag;
     }
     html.${MINI_CLASS} .${MINI_CORNER_CLASS}.left { left: 0; width: 96px; gap: 4px; justify-content: flex-start; }
-    html.${MINI_CLASS} .${MINI_CORNER_CLASS}.right { right: 0; justify-content: flex-end; }
+    html.${MINI_CLASS} .${MINI_CORNER_CLASS}.right { left: calc(var(--ytm-bar-mini-w, 100vw) - 64px); justify-content: flex-end; }
     .${MINI_CORNER_CLASS} button {
       width: 28px; height: 28px; border: 0; border-radius: 50%; cursor: pointer; display: flex;
       align-items: center; justify-content: center; background: rgba(0,0,0,0.6); color: #fff;
@@ -410,12 +419,54 @@
   // полосы страницы внизу справа торчала стрелка «▼». У самой страницы полосы нет вовсе (листается колесом):
   // она занимала 8 px справа, и плеер внизу до края окна не доставал. Запас сайта под его полосу (12 px) обнулён.
   const APP_STYLE_ID = 'ytm-bar-app-style';
+  // Стеклянная тема в окне: размытая обложка песни на фоне страницы, панели сайта поверх неё полупрозрачные.
+  // Размытие за верхней панелью и плеером только там, где под ними прокручивается страница: оно самое дорогое.
+  const GLASS_CLASS = 'ytm-bar-glass';
+  const GLASS_ROOT = `html.${GLASS_CLASS}:not(.${MINI_CLASS})`;
   const APP_CSS = `
+    /* Фон только у html: у body он бы закрыл размытую обложку (тело страницы низкое, сверху была чёрная полоса). */
+    ${GLASS_ROOT} { background: #0b0b0d !important; }
+    ${GLASS_ROOT} body { background: transparent !important; }
+    ${GLASS_ROOT} body::before {
+      content: ''; position: fixed; inset: -120px; z-index: -1; pointer-events: none;
+      background: var(--ytm-bar-cover, none) center / cover no-repeat;
+      filter: blur(90px) saturate(1.8) contrast(1.25) brightness(0.4);
+    }
+    ${GLASS_ROOT} ytmusic-browse-response .background-gradient { background: rgba(0, 0, 0, 0.12) !important; }
+    /* Картинка сайта с жёстким нижним краем: её прикрывал убранный выше градиент, без него на фоне была резкая полоса. */
+    ${GLASS_ROOT} ytmusic-fullbleed-thumbnail-renderer { display: none !important; }
+    ${GLASS_ROOT} #guide-wrapper, ${GLASS_ROOT} #mini-guide-background {
+      background: transparent !important;
+      border-right: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    ${GLASS_ROOT} ytmusic-player-page { background: rgba(8, 10, 14, 0.2) !important; }
+    /* Как прозрачный вариант Liquid Glass: то, что под панелью, остаётся узнаваемым. Сильное размытие выглядело туманом, поэтому
+       оно слабое, заливки почти нет, край очерчен чёткой линией света. Лёгкое затемнение только ради читаемости текста. */
+    ${GLASS_ROOT} #nav-bar-background {
+      background: rgba(0, 0, 0, 0.08) !important;
+      backdrop-filter: blur(10px) saturate(1.5);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+    }
+    ${GLASS_ROOT} #player-bar-background {
+      background: rgba(0, 0, 0, 0.2) !important;
+      backdrop-filter: blur(10px) saturate(1.5);
+      border-top: 1px solid rgba(255, 255, 255, 0.32);
+    }
+    ${GLASS_ROOT} ytmusic-player-bar { background: transparent !important; }
     ytmusic-menu-popup-renderer:has(#items > :nth-child(9)) { overflow-x: hidden !important; max-height: none !important; }
     ytmusic-menu-popup-renderer #items:has(> :nth-child(9)) {
       display: grid !important; grid-template-columns: repeat(2, minmax(220px, 1fr)); width: 460px;
     }
     ytmusic-player-bar .toggle-player-page-button { display: none !important; }
+    .ytm-bar-guide-item {
+      display: flex; align-items: center; gap: 20px; width: 100%; height: 48px; padding: 0 16px; box-sizing: border-box;
+      border: 0; border-radius: 8px; background: transparent; color: #fff; cursor: pointer; text-align: left;
+      font: 500 16px Roboto, 'Segoe UI', sans-serif; transition: background 120ms ease-out;
+    }
+    .ytm-bar-guide-item:hover { background: rgba(255, 255, 255, 0.1); }
+    ytmusic-app[guide-collapsed] .ytm-bar-guide-item, #mini-guide .ytm-bar-guide-item {
+      flex-direction: column; justify-content: center; gap: 4px; height: 64px; padding: 0; font-size: 10px;
+    }
     ytmusic-app-layout { --ytmusic-scrollbar-width: 0px !important; }
     * { scrollbar-width: auto !important; scrollbar-color: auto !important; }
     html { scrollbar-width: none !important; }
@@ -431,10 +482,28 @@
     .ytm-bar-nav-button:hover { background: rgba(255,255,255,0.1); }
   `;
 
-  // Кнопки приложения в верхней панели сайта: история действий и настройки YTM Bar.
+  // «Настройки» в левой панели сайта, под его пунктами: и в обычной панели, и в узкой (значок с подписью под ним).
+  // Сайт перестраивает панель, поэтому проверяется вместе с остальным оформлением.
+  function ensureGuideSettings() {
+    document.querySelectorAll('ytmusic-guide-renderer').forEach((guide) => {
+      const items = guide.querySelector('ytmusic-guide-section-renderer #items');
+      if (!items || items.querySelector('.ytm-bar-guide-item')) return;
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'ytm-bar-guide-item';
+      item.title = 'Настройки YTM Bar';
+      item.appendChild(iconSvg('Tune', 24));
+      const label = document.createElement('span');
+      label.textContent = 'Настройки';
+      item.appendChild(label);
+      item.addEventListener('click', (e) => { e.stopPropagation(); post({ type: 'command', name: 'showSettings' }); });
+      items.appendChild(item);
+    });
+  }
+
+  // Кнопка приложения в верхней панели сайта: история действий.
   const NAV_BUTTONS = [
     { id: 'ytm-bar-history', icon: 'History', label: 'История действий YTM Bar', command: 'showHistory' },
-    { id: 'ytm-bar-settings', icon: 'Tune', label: 'Настройки YTM Bar', command: 'showSettings' },
   ];
 
   function ensureAppChrome() {
@@ -446,6 +515,7 @@
     }
     const host = $('ytmusic-nav-bar .right-content') || $('ytmusic-nav-bar #right-content');
     if (!host) return;
+    ensureGuideSettings();
     for (const b of [...NAV_BUTTONS].reverse()) {
       if (document.getElementById(b.id)) continue;
       const btn = document.createElement('button');
@@ -493,6 +563,14 @@
         click($('#play-pause-button'));
       }
     }, 250);
+  }
+
+  function setMiniSize(width, height) {
+    const root = document.documentElement.style;
+    root.setProperty('--ytm-bar-mini-w', `${width}px`);
+    root.setProperty('--ytm-bar-mini-h', `${height}px`);
+    window.dispatchEvent(new Event('resize'));
+    return true;
   }
 
   function setMini(on) {
@@ -667,9 +745,18 @@
 
   // ---------- отправка состояния ----------
   let last = '';
+  // Обложка для фона стеклянной темы. Серой или ещё не загруженной нет: остаётся прежняя.
+  let glassCover = '';
+  function paintGlassCover(artwork) {
+    if (!artwork || artwork === glassCover) return;
+    glassCover = artwork;
+    document.documentElement.style.setProperty('--ytm-bar-cover', `url("${artwork.replace(/["\\]/g, '')}")`);
+  }
+
   function pushState() {
     try {
       const s = state();
+      paintGlassCover(s.artwork);
       paintMixButton(s.mixActive);
       const key = JSON.stringify(s);
       if (key !== last) {
@@ -723,9 +810,14 @@
     toggleMix,
     setMini,
     setMiniOnTop,
+    setMiniSize,
     restore,
     setLike,
     playTrack,
-    setPrefs: (p) => { if (typeof p.audioOnly === 'boolean') { prefs.audioOnly = p.audioOnly; audioEnforcedFor = ''; } return true; },
+    setPrefs: (p) => {
+      if (typeof p.audioOnly === 'boolean') { prefs.audioOnly = p.audioOnly; audioEnforcedFor = ''; }
+      if (typeof p.glassPage === 'boolean') document.documentElement.classList.toggle(GLASS_CLASS, p.glassPage);
+      return true;
+    },
   };
 })();

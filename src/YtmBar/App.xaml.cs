@@ -25,6 +25,7 @@ public partial class App : Application
     private PlayerBridge? _player;
     private bool _restored;
     private bool _resumeMini;
+    private bool _errorShown;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -56,6 +57,7 @@ public partial class App : Application
         // portable-версия себя не прописывает (её папку могут унести на флешке).
         if (!System.IO.File.Exists(AppPaths.SettingsFile))
             store.Save(new AppSettings { StartWithWindows = !AppPaths.IsPortable && Autostart.IsEnabled() });
+        ApplyInstallerTheme(store);
         _settings = new SettingsService(store);
         _session = new SessionTracker(_settings.Current.LastSession, DateTime.Now);
         SessionEnding += (_, _) => SaveExactSession();
@@ -64,13 +66,14 @@ public partial class App : Application
 
         _window = new MainWindow();
         var menu = new SettingsMenu(_settings, ShowMainWindow, ExitApp, () => BarsColorsWindow.Edit(_settings),
-            ToggleHistory);
+            ToggleHistory, ShowSettingsPage, OpenDataFolder);
+        _window.AttachSettings(menu, _settings);
         _tray = new TrayIcon(ShowMainWindow, menu);
         _flyout = new FlyoutWindow(new FlyoutActions(ShowMainWindow, ToggleMiniAsync, UndoAsync), _settings);
         _volumePopup = new VolumePopupWindow();
         _taskbar = new TaskbarHost(new TaskbarParts(
             () => new TaskbarWidget(new WidgetActions(ToggleFlyout, ToggleMiniAsync, menu.ShowAtCursor, ToggleHistory)),
-            () => new TaskbarBars(menu.ShowAtCursor, () => _settings.Update(s => s with { BarsCollapsed = !s.BarsCollapsed })),
+            () => new TaskbarBars(menu.ShowBarsMenu, () => _settings.Update(s => s with { BarsCollapsed = !s.BarsCollapsed })),
             () => new TaskbarVolume(new VolumeBlockActions(ShowVolumeOnHover, () => _volumePopup?.HoverLeft(), ToggleVolumePopup))),
             _settings);
 
@@ -103,7 +106,7 @@ public partial class App : Application
                 else if (command == PageCommand.ShowHistory)
                     menu.ShowHistory();
                 else if (command == PageCommand.ShowSettings)
-                    menu.ShowAtCursor();
+                    ShowSettingsPage();
                 else if (command == PageCommand.ToggleMiniOnTop)
                     await ToggleMiniOnTopAsync();
             };
@@ -133,6 +136,26 @@ public partial class App : Application
         await _window.InitializeAsync();
         watchdog.Stop();
         Log.Info($"Запуск: {StartupInfo.Describe(e.Args)}");
+    }
+
+    // Установщик спросил о теме и записал ответ рядом с exe. Файл одноразовый: дальше тему меняют в меню настроек.
+    private static void ApplyInstallerTheme(SettingsStore store)
+    {
+        if (Environment.ProcessPath is not { } exe)
+            return;
+        var file = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(exe)!, InstallTheme.FileName);
+        try
+        {
+            if (!System.IO.File.Exists(file))
+                return;
+            if (InstallTheme.ParseGlass(System.IO.File.ReadAllText(file)) is { } glass)
+                store.Save(store.Load() with { GlassWidgets = glass });
+            System.IO.File.Delete(file);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            Log.Warn($"Не удалось прочитать тему от установщика: {ex.Message}");
+        }
     }
 
     private const string RestartedArgument = "--restarted";
@@ -182,6 +205,7 @@ public partial class App : Application
         if (_player is null || _settings is null)
             return;
         await _player.SetAudioOnlyAsync(!_settings.Current.ShowVideo);
+        await _player.SetGlassPageAsync(_settings.Current is { GlassWidgets: true, GlassPage: true });
         // Последний трек открывается один раз за запуск: на паузе и с той же секунды.
         if (!_restored && _settings.Current.LastSession is { IsValid: true } last)
         {
@@ -201,7 +225,12 @@ public partial class App : Application
     {
         Autostart.Apply(settings.StartWithWindows);
         if (_player is not null)
+        {
             await _player.SetAudioOnlyAsync(!settings.ShowVideo);
+            await _player.SetGlassPageAsync(settings is { GlassWidgets: true, GlassPage: true });
+            await _player.SetMiniOnTopAsync(settings.MiniOnTop);
+        }
+        _window?.SetMiniOnTop(settings.MiniOnTop);
     }
 
     private async Task ToggleMiniAsync()
@@ -297,6 +326,15 @@ public partial class App : Application
         _volumePopup.Toggle(placement.Block, placement.WorkArea);
     }
 
+    private void ShowSettingsPage()
+    {
+        ShowMainWindow();
+        _window?.OpenSettings();
+    }
+
+    private static void OpenDataFolder() =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{AppPaths.DataRoot}\"") { UseShellExecute = true });
+
     private void ToggleHistory()
     {
         if (_settings is not null)
@@ -372,8 +410,13 @@ public partial class App : Application
     private void OnUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         Log.Error("Необработанная ошибка", e.Exception);
-        MessageBox.Show($"Произошла ошибка, подробности в журнале:\n{AppPaths.LogFile}", "YTM Bar",
-            MessageBoxButton.OK, MessageBoxImage.Error);
+        // Окно одно за запуск: повторяющаяся ошибка открывала их стопкой, в том числе поверх игры (01.11.2026).
+        if (!_errorShown)
+        {
+            _errorShown = true;
+            MessageBox.Show($"Произошла ошибка, подробности в журнале:\n{AppPaths.LogFile}", "YTM Bar",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
         e.Handled = true;
     }
 

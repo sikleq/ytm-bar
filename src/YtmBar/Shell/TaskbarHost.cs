@@ -43,6 +43,9 @@ public sealed class TaskbarHost
     private Span? _barsSpan;
     private (BarsPlacement, int)? _barsKey;
     private string _lastProblem = "";
+    private IReadOnlyList<Rgb> _coverColors = [];
+    private BlockLook? _look;
+    private (BlockTheme, Color, IReadOnlyList<Rgb>, bool) _lookKey;
 
     public TaskbarHost(TaskbarParts parts, SettingsService settings)
     {
@@ -65,7 +68,12 @@ public sealed class TaskbarHost
         var widget = _parts.Widget();
         var bars = _parts.Bars();
         var volume = _parts.Volume();
-        widget.CoverColorsChanged += colors => bars.SetCoverColors(colors);
+        widget.CoverColorsChanged += colors =>
+        {
+            _coverColors = CoverTint.Next(_coverColors, colors, widget.CoverIsMonochrome, _state.Mini);
+            bars.SetCoverColors(_coverColors);
+            ApplyTint();
+        };
         widget.EnsureCreated();
         bars.EnsureCreated();
         volume.EnsureCreated();
@@ -149,7 +157,10 @@ public sealed class TaskbarHost
     private void OnState(PlayerState state)
     {
         var hadTrack = _state.HasTrack;
+        var wasPlaying = _state.Playing;
         _state = state;
+        if (state.Playing != wasPlaying && _look is { Theme.Motion: true })
+            ApplyTint();
         _widget.Apply(state);
         _bars.Playing = state.Playing;
         if (state.HasTrack != hadTrack)
@@ -294,9 +305,33 @@ public sealed class TaskbarHost
         _lookFor = settings;
         var ink = light ? Color.FromRgb(0x1A, 0x1A, 0x1A) : Colors.White;
         _widget.ApplyInk(ink);
-        _bars.ApplyLook(settings, ink, _widget.BlockBrush, _widget.BlockHoverBrush);
-        _volume.ApplyLook(ink, _widget.BlockBrush, _widget.BlockHoverBrush);
+        ApplyBlocks(settings, ink);
         UpdateAudio(settings);
+    }
+
+    private void ApplyBlocks(AppSettings settings, Color ink)
+    {
+        // Настройки меняются и без отношения к виду: позиция песни сохраняется в них раз в 15 с. Вид создаётся заново только
+        // при настоящей смене, иначе цвет прыгал бы при каждом сохранении.
+        var theme = BlockTheme.From(settings);
+        var key = (theme, ink, _coverColors, theme.Motion && _state.Playing);
+        if (_look is null || key != _lookKey)
+        {
+            _look?.StopMotion();
+            _look = BlockLook.Create(theme, _coverColors, ink, _state.Playing);
+            _lookKey = key;
+        }
+        var look = _look;
+        _widget.ApplyBlockLook(look);
+        _bars.ApplyLook(settings, ink, look);
+        _volume.ApplyLook(ink, look);
+    }
+
+    // Новая обложка: блоки меняют оттенок. Пока вид не применён ни разу, это сделает ближайший ApplyLook.
+    private void ApplyTint()
+    {
+        if (_lookFor is { } settings && _lightTheme is { } light)
+            ApplyBlocks(settings, light ? Color.FromRgb(0x1A, 0x1A, 0x1A) : Colors.White);
     }
 
     // Захват звука работает, только пока полоски видны и включена реакция на звук.

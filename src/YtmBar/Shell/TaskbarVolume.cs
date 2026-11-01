@@ -84,12 +84,15 @@ public sealed class TaskbarVolume : TaskbarChildWindow
             _player.StateChanged -= OnPlayerState;
     }
 
-    public void ApplyLook(Color ink, Brush block, Brush hover)
+    public void ApplyLook(Color ink, BlockLook look)
     {
         _glyph.Fill = new SolidColorBrush(ink);
-        _blockBrush = block;
-        _hoverBrush = hover;
-        _block.Background = _block.IsMouseOver ? hover : block;
+        _block.CornerRadius = new CornerRadius(look.Theme.Radius);
+        _block.BorderThickness = new Thickness(look.Edge is null ? 0 : 1);
+        _block.BorderBrush = look.Edge;
+        _blockBrush = look.Block;
+        _hoverBrush = look.BlockHover;
+        _block.Background = _block.IsMouseOver ? look.BlockHover : look.Block;
     }
 
     private void Apply(PlayerState state)

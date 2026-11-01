@@ -80,6 +80,26 @@ public partial class TaskbarWidget : TaskbarChildWindow
         Apply(_state);
     }
 
+    /// <summary>Вид блоков по выбранной теме.</summary>
+    public void ApplyBlockLook(BlockLook look)
+    {
+        Resources["Block"] = look.Block;
+        Resources["BlockHover"] = look.BlockHover;
+        var theme = look.Theme;
+        var radius = new CornerRadius(theme.Radius);
+        var edge = new Thickness(look.Edge is null ? 0 : 1);
+        foreach (var block in new[] { Info, ControlsBlock })
+        {
+            block.CornerRadius = radius;
+            block.BorderThickness = edge;
+            block.BorderBrush = look.Edge;
+        }
+        CoverBackBlock.CornerRadius = new CornerRadius(theme.CoverRadius);
+        CoverImageBlock.CornerRadius = new CornerRadius(theme.CoverRadius);
+        ControlsBlock.Padding = new Thickness(theme.ContentInset, 0, theme.ContentInset, 0);
+        TextPanel.Margin = new Thickness(0, 0, theme.ContentInset * 2, 0);
+    }
+
     /// <summary>Тот же цвет блока, что у виджета: полоски оформлены так же.</summary>
     public Brush BlockBrush => (Brush)Resources["Block"];
 
@@ -162,6 +182,7 @@ public partial class TaskbarWidget : TaskbarChildWindow
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
         {
             CoverBrush.ImageSource = null;
+            CoverIsMonochrome = false;
             CoverColorsChanged?.Invoke([]);
             return;
         }
@@ -182,6 +203,9 @@ public partial class TaskbarWidget : TaskbarChildWindow
     /// <summary>Яркие цвета загруженной обложки — для полосок «Из обложки».</summary>
     public event Action<IReadOnlyList<Rgb>>? CoverColorsChanged;
 
+    /// <summary>Последняя загруженная обложка чёрно-белая.</summary>
+    public bool CoverIsMonochrome { get; private set; }
+
     private void ReportCoverColors(BitmapSource image, string url)
     {
         if (url != _coverUrl)
@@ -189,6 +213,7 @@ public partial class TaskbarWidget : TaskbarChildWindow
         var bgra = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
         var pixels = new byte[bgra.PixelWidth * bgra.PixelHeight * 4];
         bgra.CopyPixels(pixels, bgra.PixelWidth * 4, 0);
+        CoverIsMonochrome = CoverColors.IsMonochrome(pixels);
         CoverColorsChanged?.Invoke(CoverColors.Pick(pixels));
     }
 

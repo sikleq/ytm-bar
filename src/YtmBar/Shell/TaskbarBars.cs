@@ -109,15 +109,18 @@ public sealed class TaskbarBars : TaskbarChildWindow
     // Иначе таймер кадров погибшего окна крутился бы вечно и вместе с новым читал общий звук (аудит 31.10.2026).
     protected override void Release() => _visualizer.Stop();
 
-    public void ApplyLook(AppSettings settings, Color ink, Brush blockBackground, Brush hoverBackground)
+    public void ApplyLook(AppSettings settings, Color ink, BlockLook look)
     {
         _settings = settings;
+        _block.CornerRadius = new CornerRadius(look.Theme.Radius);
+        _block.BorderThickness = new Thickness(look.Edge is null ? 0 : 1);
+        _block.BorderBrush = look.Edge;
         _ink = ink;
         // Почти прозрачный фон блока тоже ловит мышь: прозрачные пиксели прозрачного окна её пропускают.
-        _blockBrush = blockBackground;
-        _hoverBrush = hoverBackground;
+        _blockBrush = look.Block;
+        _hoverBrush = look.BlockHover;
         _collapsed = settings.BarsCollapsed;
-        _block.Background = _block.IsMouseOver ? hoverBackground : blockBackground;
+        _block.Background = _block.IsMouseOver ? look.BlockHover : look.Block;
         _block.Padding = _collapsed ? new Thickness(0) : new Thickness(BlockPaddingDip, 0, BlockPaddingDip, 0);
         _block.Child = _collapsed ? _collapsedGlyph : _visualizer;
         _block.ToolTip = _collapsed ? "Развернуть полоски" : "Свернуть полоски";

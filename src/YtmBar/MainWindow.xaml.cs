@@ -22,6 +22,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Icon = AppIcon.Image();
+        SizeChanged += (_, _) => FitBrowserToMini();
         SourceInitialized += (_, _) =>
         {
             WindowChrome.ApplyDark(this);
@@ -240,6 +241,30 @@ public partial class MainWindow : Window
     /// <summary>Пользователь закрыл обычное окно: программа осталась в трее.</summary>
     public event EventHandler? ClosedToTray;
 
+    public void AttachSettings(SettingsMenu menu, SettingsService settings)
+    {
+        SettingsPage.Attach(menu, settings);
+        SettingsPage.CloseRequested += (_, _) => CloseSettings();
+    }
+
+    /// <summary>
+    /// Вкладка настроек. Браузер — отдельное окно Windows и рисуется поверх любых элементов WPF, поэтому на время вкладки он
+    /// скрыт; музыка при этом продолжает играть.
+    /// </summary>
+    public void OpenSettings()
+    {
+        Web.Visibility = Visibility.Hidden;
+        SettingsPage.Visibility = Visibility.Visible;
+        SettingsPage.Refresh();
+        SettingsPage.Focus();
+    }
+
+    private void CloseSettings()
+    {
+        SettingsPage.Visibility = Visibility.Collapsed;
+        Web.Visibility = Visibility.Visible;
+    }
+
     public void ShowFromTray()
     {
         if (IsMini)
@@ -267,6 +292,7 @@ public partial class MainWindow : Window
                 MiniCloseRequested?.Invoke(this, EventArgs.Empty);
             else
             {
+                CloseSettings();
                 // Сначала спрятать: так фокус уходит к другому окну, и окно не остаётся активным за краем экрана.
                 Hide();
                 Park();

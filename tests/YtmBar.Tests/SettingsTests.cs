@@ -128,6 +128,205 @@ public sealed class SessionTrackerTests
         Assert.Null(new SessionTracker(null, DateTime.MinValue).Next(PlayerState.Empty, DateTime.Now));
 }
 
+public sealed class SettingsSectionsTests
+{
+    private static YtmBar.Shell.SettingsMenu Menu(AppSettings settings)
+    {
+        var file = Path.Combine(Path.GetTempPath(), "ytmbar-sections-" + Guid.NewGuid().ToString("N") + ".json");
+        var store = new SettingsStore(file);
+        store.Save(settings);
+        return new YtmBar.Shell.SettingsMenu(new SettingsService(store), () => { }, () => { }, () => { }, () => { }, () => { }, () => { });
+    }
+
+    private static IEnumerable<YtmBar.Shell.SettingsEntry> Flat(IEnumerable<YtmBar.Shell.SettingsEntry> entries) =>
+        entries.SelectMany(e => new[] { e }.Concat(Flat(e.Children ?? [])));
+
+    [Fact]
+    public void Sections_CoverBothThemesAndBars()
+    {
+        var titles = Menu(new AppSettings()).Sections().SelectMany(s => Flat(s.Entries)).Select(e => e.Text).ToList();
+
+        Assert.Contains("Стеклянная тема", titles);
+        Assert.Contains("Стандартная тема", titles);
+        Assert.Contains("Плотность стекла", titles);
+        Assert.Contains("Заметность блока", titles);
+        Assert.Contains("Двигаться под звук", titles);
+        Assert.Contains("Запускать вместе с Windows", titles);
+    }
+
+    [Fact]
+    public void Choice_MarksCurrentOption()
+    {
+        var themes = Menu(new AppSettings { GlassWidgets = false }).Sections()[0].Entries[0];
+
+        Assert.True(themes.Choice);
+        Assert.Equal([false, true], themes.Children!.Select(c => c.Checked == true));
+    }
+}
+
+public sealed class BlockThemeTests
+{
+    // Кисти в ресурсах окна замораживаются; смена вида не должна падать ни в игре, ни на паузе (падало 01.11.2026).
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BlockLook_SurvivesResourcesAndReplacement(bool playing)
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var theme = BlockTheme.From(new AppSettings());
+                var resources = new System.Windows.ResourceDictionary();
+                var first = YtmBar.Shell.BlockLook.Create(theme, [new Rgb(255, 0, 0)], System.Windows.Media.Colors.White, playing);
+                resources["Block"] = first.Block;
+                resources["BlockHover"] = first.BlockHover;
+                first.StopMotion();
+                var second = YtmBar.Shell.BlockLook.Create(theme, [], System.Windows.Media.Colors.White, !playing);
+                resources["Block"] = second.Block;
+                second.StopMotion();
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        Assert.Null(failure);
+    }
+
+    [Fact]
+    public void Standard_ByDefault_LooksLikeThePlainBlock()
+    {
+        var theme = BlockTheme.From(new AppSettings { GlassWidgets = false });
+
+        Assert.Equal(0x12, theme.FillAlpha);
+        Assert.Equal(6, theme.Radius);
+        Assert.Null(theme.TintAlpha);
+        Assert.False(theme.Sheen);
+        Assert.False(theme.Edge);
+    }
+
+    [Fact]
+    public void Glass_ByDefault_HasTintSheenAndEdge()
+    {
+        var theme = BlockTheme.From(new AppSettings());
+
+        Assert.True(theme.Glass);
+        Assert.NotNull(theme.TintAlpha);
+        Assert.True(theme.Sheen && theme.Edge);
+    }
+
+    [Fact]
+    public void Themes_KeepTheirOwnSettings()
+    {
+        var settings = new AppSettings { GlassCorners = CornerStyle.Capsule, StandardTint = TintLevel.Strong };
+
+        Assert.Equal(20, BlockTheme.From(settings).Radius);
+        Assert.Equal(TintLevel.Strong, BlockTheme.From(settings with { GlassWidgets = false }).Tint);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Fill_NeverFullyTransparent_SoMouseStillHitsTheBlock(bool glass)
+    {
+        foreach (var fill in Enum.GetValues<FillLevel>())
+            Assert.True(BlockTheme.From(new AppSettings { GlassWidgets = glass, GlassFill = fill, StandardFill = fill }).FillAlpha > 0);
+    }
+
+    [Theory]
+    [InlineData("glass", true)]
+    [InlineData(" Standard\r\n", false)]
+    [InlineData("что-то", null)]
+    public void InstallTheme_ReadsInstallerAnswer(string text, bool? expected) =>
+        Assert.Equal(expected, InstallTheme.ParseGlass(text));
+}
+
+public sealed class GlassTests
+{
+    private static readonly Rgb Red = new(255, 0, 0);
+    private static readonly Rgb Blue = new(0, 0, 255);
+
+    [Fact]
+    public void GlassWidgets_IsOnByDefault() => Assert.True(new AppSettings().GlassWidgets);
+
+    [Fact]
+    public void GlassWidgets_CanBeTurnedOffAndStaysOff()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "ytmbar-glass-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var store = new SettingsStore(file);
+            store.Save(new AppSettings { GlassWidgets = false });
+            Assert.False(store.Load().GlassWidgets);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(6.5, 0.5)]
+    [InlineData(13, 1)]
+    [InlineData(26, 0)]
+    public void Drift_GoesThereAndBackWithoutJump(double seconds, double expected) =>
+        Assert.Equal(expected, CoverTint.DriftFraction(TimeSpan.FromSeconds(seconds), TimeSpan.FromSeconds(13)), precision: 6);
+
+    // Было: на всё время мини-клипа оттенок замирал, и при переключении песен не менялся (01.11.2026).
+    [Fact]
+    public void Tint_FollowsNewCover_EvenInMiniScreen() =>
+        Assert.Equal([Blue], CoverTint.Next([Red], [Blue], monochrome: false, mini: true));
+
+    [Fact]
+    public void Tint_IsNotLost_WhileCoverLoads() => Assert.Equal([Red], CoverTint.Next([Red], [], monochrome: false, mini: false));
+
+    // Было: чёрно-белая обложка брала цвет прошлой песни.
+    [Fact]
+    public void Tint_IsSilver_ForMonochromeCover() =>
+        Assert.Equal(CoverTint.Silver, CoverTint.Next([Red], [Blue], monochrome: true, mini: false));
+
+    [Fact]
+    public void Tint_StaysColored_WhenMiniScreenVideoIsMonochrome() =>
+        Assert.Equal([Red], CoverTint.Next([Red], [], monochrome: true, mini: true));
+
+    [Fact]
+    public void Tint_IsSilver_WhenMiniScreenStartsOnMonochromeCover() =>
+        Assert.Equal(CoverTint.Silver, CoverTint.Next([], [], monochrome: true, mini: true));
+
+    private static byte[] Pixels(int gray, int colored)
+    {
+        var bytes = new List<byte>();
+        for (var i = 0; i < gray; i++)
+            bytes.AddRange(new byte[] { 120, 120, 120, 255 });
+        for (var i = 0; i < colored; i++)
+            bytes.AddRange(new byte[] { 0, 60, 230, 255 });
+        return [.. bytes];
+    }
+
+    [Theory]
+    [InlineData(100, 0, true)]
+    [InlineData(97, 3, true)]   // чёрно-белое фото с цветной надписью
+    [InlineData(70, 30, false)]
+    [InlineData(0, 100, false)]
+    public void Cover_IsMonochrome_WhenFewPixelsAreColored(int gray, int colored, bool expected) =>
+        Assert.Equal(expected, CoverColors.IsMonochrome(Pixels(gray, colored)));
+
+    [Fact]
+    public void Tint_IsEmpty_WithoutCover() => Assert.Null(CoverTint.Ends([]));
+
+    [Fact]
+    public void Tint_UsesOneColorOnBothEnds_WhenCoverHasOne() => Assert.Equal((Red, Red), CoverTint.Ends([Red]));
+
+    [Fact]
+    public void Tint_GoesFromFirstColorToSecond() => Assert.Equal((Red, Blue), CoverTint.Ends([Red, Blue, Red]));
+}
+
 public sealed class PopupPlacementTests
 {
     private static readonly PixelRect Screen = new(0, 0, 1920, 1040);

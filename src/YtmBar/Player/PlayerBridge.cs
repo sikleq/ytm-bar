@@ -109,6 +109,8 @@ public sealed class PlayerBridge
 
     public Task<bool> SetAudioOnlyAsync(bool audioOnly) => CallAsync($"setPrefs({{ audioOnly: {Js(audioOnly)} }})");
 
+    public Task<bool> SetGlassPageAsync(bool on) => CallAsync($"setPrefs({{ glassPage: {Js(on)} }})");
+
     /// <summary>Открыть последний трек на паузе с той же секунды.</summary>
     public Task<bool> RestoreAsync(LastSession session)
     {

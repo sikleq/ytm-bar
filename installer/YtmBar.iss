@@ -48,6 +48,10 @@ Name: "desktopicon"; Description: "Значок на рабочем столе";
 ; Автозапуск нужен не всем: по выбору. Программа при первом запуске видит ярлык в «Автозагрузке», включает
 ; настройку «Запускать вместе с Windows» и заменяет ярлык заданием Планировщика; дальше её меняют в меню настроек.
 Name: "autostart"; Description: "Запускать вместе с Windows (в трей)"; Flags: unchecked
+; Тема блоков на панели задач. Ответ записывается рядом с exe, программа читает его при первом запуске; дальше тему
+; и настройки обеих тем меняют в меню настроек, раздел «Оформление».
+Name: "theme_glass"; Description: "Стеклянная"; GroupDescription: "Тема виджета на панели задач:"; Flags: exclusive
+Name: "theme_standard"; Description: "Стандартная"; GroupDescription: "Тема виджета на панели задач:"; Flags: exclusive unchecked
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -89,6 +93,7 @@ Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""YTM Bar"" /F"; Flags:
 [UninstallDelete]
 ; Ярлык в «Автозагрузке»: от установщика или запасной вариант автозапуска; при удалении он убирается.
 Type: files; Name: "{userstartup}\YTM Bar.lnk"
+Type: files; Name: "{app}\install-theme.txt"
 
 [Registry]
 ; Отметки автозапуска и запись Run от версий до 31.10.2026: при удалении убираются, чтобы Windows не искала удалённый exe.
@@ -97,6 +102,20 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: 
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueName: "YtmBar"; Flags: uninsdeletevalue dontcreatekey
 
 [Code]
+// Ответ о теме для программы: она прочитает его при первом запуске и удалит файл.
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Theme: String;
+begin
+  if CurStep <> ssPostInstall then
+    Exit;
+  if WizardIsTaskSelected('theme_standard') then
+    Theme := 'standard'
+  else
+    Theme := 'glass';
+  SaveStringToFile(ExpandConstant('{app}\install-theme.txt'), Theme, False);
+end;
+
 // После удаления спросить, стереть ли и данные: вход Google, настройки, журнал. По умолчанию «Нет» — чтобы после
 // переустановки не входить в аккаунт заново. Тихое удаление (/SILENT) данные не трогает.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

@@ -92,6 +92,31 @@ public sealed record AppSettings
     /// <summary>Полоски двигаются под звук из колонок, а не случайно.</summary>
     public bool BarsReactToSound { get; init; } = true;
 
+    /// <summary>Тема блоков на панели задач: стеклянная; выключено — стандартная, плоская.</summary>
+    public bool GlassWidgets { get; init; } = true;
+
+    public TintLevel GlassTint { get; init; } = TintLevel.Medium;
+
+    public FillLevel GlassFill { get; init; } = FillLevel.Light;
+
+    public CornerStyle GlassCorners { get; init; } = CornerStyle.Medium;
+
+    public bool GlassSheen { get; init; } = true;
+
+    public bool GlassEdge { get; init; } = true;
+
+    /// <summary>Цвет обложки медленно перетекает внутри стекла, пока играет музыка.</summary>
+    public bool GlassMotion { get; init; } = true;
+
+    /// <summary>Стеклянная тема и в окне программы: размытая обложка за полупрозрачными панелями сайта.</summary>
+    public bool GlassPage { get; init; } = true;
+
+    public TintLevel StandardTint { get; init; } = TintLevel.Off;
+
+    public FillLevel StandardFill { get; init; } = FillLevel.Medium;
+
+    public CornerStyle StandardCorners { get; init; } = CornerStyle.Small;
+
     /// <summary>Блок громкости на панели задач рядом с виджетом.</summary>
     public bool ShowVolumeBlock { get; init; } = true;
 

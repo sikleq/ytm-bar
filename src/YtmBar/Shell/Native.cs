@@ -9,6 +9,12 @@ internal static partial class Native
     public const long WsChild = 0x40000000;
     public const long WsPopup = 0x80000000;
     public static readonly IntPtr HwndTop = IntPtr.Zero;
+    [DllImport("gdi32.dll")]
+    public static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+
+    [DllImport("user32.dll")]
+    public static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, [MarshalAs(UnmanagedType.Bool)] bool redraw);
+
     public const uint SwpNoActivate = 0x0010;
     public const uint SwpShowWindow = 0x0040;
 
