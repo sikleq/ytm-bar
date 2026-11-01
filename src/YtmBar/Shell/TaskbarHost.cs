@@ -185,11 +185,8 @@ public sealed class TaskbarHost
         {
             RecreateIfDestroyed();
             ApplyLook();
-            if (!_state.HasTrack)
-            {
-                HideAll();
-                return;
-            }
+            // Блоки видны и без песни: виджет — часть программы, а не только плеера. Раньше без песни они прятались,
+            // и при первом запуске, без входа или без сети панель оставалась пустой (01.11.2026).
             var snapshot = await Task.Run(() => TaskbarProbe.Take(Environment.ProcessId));
             if (snapshot is null)
             {

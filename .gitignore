@@ -8,3 +8,4 @@ tools/dev/*.png
 tools/dev/*.log
 __pycache__/
 dist/
+tools/dev/*.txt

@@ -44,10 +44,12 @@ public partial class TaskbarWidget : TaskbarChildWindow
     public void Apply(PlayerState state)
     {
         _state = state;
-        TitleText.Text = state.Title;
-        ArtistText.Text = state.Artist;
+        TitleText.Text = state.WidgetTitle;
+        ArtistText.Text = state.WidgetSubtitle;
         ShowPlaying(state.Playing);
         SetCover(state.Artwork);
+        // Без песни отмечать и включать клип нечему.
+        Secondary.IsEnabled = state.HasTrack;
 
         MixButton.Foreground = (Brush)FindResource(state.MixActive ? "Active" : "Fg");
         MixButton.ToolTip = state.MixActive ? "Выключить микс" : "Включить микс по этой песне";

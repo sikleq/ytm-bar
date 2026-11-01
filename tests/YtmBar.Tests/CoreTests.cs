@@ -163,6 +163,22 @@ public sealed class PlayerStateTests
     [Fact]
     public void ToTrayText_ShowsAppName_WhenNothingPlays() =>
         Assert.Equal("YTM Bar", PlayerState.Empty.ToTrayText());
+
+    [Fact]
+    public void Widget_ShowsAppName_WhenNoTrack()
+    {
+        Assert.Equal("YTM Bar", PlayerState.Empty.WidgetTitle);
+        Assert.Equal("Песня не выбрана", PlayerState.Empty.WidgetSubtitle);
+    }
+
+    [Fact]
+    public void Widget_ShowsSong_WhenTrackIsKnown()
+    {
+        var s = PlayerState.Parse(Sample)!;
+
+        Assert.Equal("Blinding Lights", s.WidgetTitle);
+        Assert.Equal("The Weeknd", s.WidgetSubtitle);
+    }
 }
 
 public sealed class AutostartTests

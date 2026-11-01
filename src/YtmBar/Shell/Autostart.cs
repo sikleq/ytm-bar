@@ -7,9 +7,8 @@ namespace YtmBar.Shell;
 
 /// <summary>
 /// Запуск вместе с Windows: ярлык «YTM Bar.lnk» в папке «Автозагрузка», приложение стартует в трей (--tray).
-/// Не запись в HKCU\...\Run: 31.10.2026 Windows 11 (сборка 26300) при двух входах подряд пропустила её
-/// (журнал Shell-Core: OneDrive, Steam, Discord, Edge запущены, YtmBar и Claude — нет, хотя отметка «включено»
-/// стояла), а ярлык Telegram из «Автозагрузки» запустился.
+/// Ярлык проверен на настоящем входе в Windows. Запись в HKCU\...\Run, сделанная из оболочки приложения Claude
+/// (пакет Microsoft Store), в настоящий реестр не попадает (выяснено 01.11.2026, см. CLAUDE.md).
 /// </summary>
 public static class Autostart
 {

@@ -34,6 +34,8 @@ $link.IconLocation = "$exe,0"
 $link.Description = 'Плеер YouTube Music на панели задач'
 $link.Save()
 
-Start-Process $exe
+# Через Проводник, а не напрямую: запущенное из приложения Claude (пакет Microsoft Store) видело бы вместо настоящей
+# %LOCALAPPDATA%\YtmBar личную копию в пакете Claude — со своим входом и настройками (см. CLAUDE.md).
+Start-Process explorer.exe $exe
 Write-Output "Установлено: $exe"
 Write-Output "Ярлык: $shortcut"

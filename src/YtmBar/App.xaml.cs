@@ -270,6 +270,12 @@ public partial class App : Application
 
     private void ToggleFlyout()
     {
+        // Без песни плееру нечего показать: щелчок открывает окно, где можно войти или выбрать музыку.
+        if (_player?.State is not { HasTrack: true })
+        {
+            ShowMainWindow();
+            return;
+        }
         if (_flyout is null || _taskbar?.WidgetPlacement() is not { } placement)
             return;
         _flyout.ApplyInk(SystemTheme.IsTaskbarLight());

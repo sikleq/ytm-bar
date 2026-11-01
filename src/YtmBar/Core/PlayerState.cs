@@ -52,6 +52,12 @@ public sealed record PlayerState(
 
     public bool HasTrack => YtmUrls.IsValidVideoId(VideoId) && Title.Length > 0;
 
+    /// <summary>Верхняя строка виджета на панели: без песни там название программы.</summary>
+    public string WidgetTitle => HasTrack ? Title : "YTM Bar";
+
+    /// <summary>Нижняя строка виджета на панели.</summary>
+    public string WidgetSubtitle => HasTrack ? Artist : "Песня не выбрана";
+
     /// <summary>Разбирает сообщение страницы. Не состояние или битый JSON: null.</summary>
     public static PlayerState? Parse(string json)
     {
