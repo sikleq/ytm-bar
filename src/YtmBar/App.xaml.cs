@@ -25,6 +25,7 @@ public partial class App : Application
     private PlayerBridge? _player;
     private bool _restored;
     private bool _resumeMini;
+    private string[] _startArgs = [];
     private bool _autostartApplied;
     private bool _errorShown;
 
@@ -42,6 +43,7 @@ public partial class App : Application
             return;
         }
 
+        _startArgs = e.Args;
         DispatcherUnhandledException += OnUnhandledException;
         // Падения вне окна (фоновые потоки, забытые задачи) тоже в журнал: иначе программа исчезала бы без следа.
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
@@ -165,6 +167,8 @@ public partial class App : Application
     }
 
     private const string RestartedArgument = "--restarted";
+    private const string ResumePlayingArgument = "--resume-playing";
+    private const string ResumeMutedArgument = "--resume-muted";
     private static readonly TimeSpan BrowserStartLimit = TimeSpan.FromSeconds(45);
 
     // При входе в Windows 31.10.2026 встроенный браузер запустился, но так и не открыл страницу: окно было чёрным,
@@ -188,7 +192,9 @@ public partial class App : Application
         return timer;
     }
 
-    private void Restart(bool toTray)
+    /// <param name="resumePlaying">Песня играла: продолжить её, а не остановиться на паузе, как при обычном запуске.</param>
+    /// <param name="resumeMuted">Звук был выключен: страница этого не запоминает, и музыка зазвучала бы сама.</param>
+    private void Restart(bool toTray, bool resumePlaying = false, bool resumeMuted = false)
     {
         if (Environment.ProcessPath is not { } exe)
             return;
@@ -197,6 +203,10 @@ public partial class App : Application
         _instanceMutex?.Dispose();
         _instanceMutex = null;
         var args = toTray ? $"{Autostart.TrayArgument} {RestartedArgument}" : RestartedArgument;
+        if (resumePlaying)
+            args += $" {ResumePlayingArgument}";
+        if (resumeMuted)
+            args += $" {ResumeMutedArgument}";
         SaveExactSession();
         _tray?.Dispose();
         _tray = null;
@@ -217,7 +227,7 @@ public partial class App : Application
         if (!_restored && _settings.Current.LastSession is { IsValid: true } last)
         {
             _restored = true;
-            await _player.RestoreAsync(last);
+            await _player.RestoreAsync(last, _startArgs.Contains(ResumePlayingArgument), _startArgs.Contains(ResumeMutedArgument));
         }
         _restored = true;
     }
@@ -423,6 +433,14 @@ public partial class App : Application
     private void OnUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         Log.Error("Необработанная ошибка", e.Exception);
+        if (RenderRecovery.ShouldRestart(e.Exception, _startArgs.Contains(RestartedArgument),
+                DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime))
+        {
+            Log.Warn("Отрисовка окон сломалась (упал dwm или видеодрайвер): перезапускаю программу");
+            e.Handled = true;
+            Restart(_window is null || _window.IsParked || _window.IsMini, _player?.State.Playing == true, _player?.State.Muted == true);
+            return;
+        }
         // Окно одно за запуск: повторяющаяся ошибка открывала их стопкой, в том числе поверх игры (01.11.2026).
         if (!_errorShown)
         {

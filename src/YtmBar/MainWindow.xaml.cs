@@ -38,6 +38,9 @@ public partial class MainWindow : Window
     // Где было окно до ухода в трей. null: окно открыто или мини-экран.
     private (double Left, double Top, WindowState State)? _parkedFrom;
 
+    /// <summary>Окно в трее: стоит за краем экрана.</summary>
+    public bool IsParked => _parkedFrom is not null;
+
     /// <summary>
     /// Запуск в трей. Окно сразу уходит за край экрана, см. <see cref="Park"/>.
     /// </summary>

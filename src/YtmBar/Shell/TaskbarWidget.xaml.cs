@@ -104,6 +104,14 @@ public partial class TaskbarWidget : TaskbarChildWindow
         Apply(_state);
     }
 
+    protected override void Release()
+    {
+        _coverWait.Stop();
+        TitleText.Stop();
+        ArtistText.Stop();
+        ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+    }
+
     // Позиция приходит раз в секунду: линия доезжает до неё плавно. Перемотка и новая песня ставят сразу.
     private void ShowProgress(PlayerState state)
     {

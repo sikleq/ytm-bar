@@ -159,6 +159,9 @@ public sealed class MarqueeText : Panel
         _motion.Add((target, property, clock));
     }
 
+    /// <summary>Окно закрыто: анимация с бесконечным повтором иначе работала бы и дальше.</summary>
+    public void Stop() => StartMotion(null, 0);
+
     private void StopMotion()
     {
         foreach (var (target, property, _) in _motion)

@@ -44,6 +44,7 @@ public partial class FlyoutWindow : Window
     private const double ChipsFadeDip = 22;
     private const double ChipsDragDip = 4;
     private double _chipsTarget;
+    private bool _chipsStepping;
     private double? _chipsPressX;
     private double _chipsPressOffset;
     private int? _pendingVolume;
@@ -412,22 +413,32 @@ public partial class FlyoutWindow : Window
 
     private void ScrollChipsTo(double offset)
     {
-        var wasIdle = Math.Abs(_chipsTarget - ChipsScroll.HorizontalOffset) < 0.5;
         _chipsTarget = Math.Clamp(offset, 0, ChipsScroll.ScrollableWidth);
-        if (wasIdle)
-            CompositionTarget.Rendering += StepChips;
+        if (_chipsStepping)
+            return;
+        _chipsStepping = true;
+        CompositionTarget.Rendering += StepChips;
     }
 
+    // Подписка на каждый кадр снимается всегда: сайт мог прислать список короче, а окно могло закрыться (тогда прокрутка не двигается).
     private void StepChips(object? sender, EventArgs e)
     {
-        var left = _chipsTarget - ChipsScroll.HorizontalOffset;
-        if (Math.Abs(left) < 0.5)
+        if (!IsVisible)
         {
-            ChipsScroll.ScrollToHorizontalOffset(_chipsTarget);
-            CompositionTarget.Rendering -= StepChips;
+            StopChips();
             return;
         }
-        ChipsScroll.ScrollToHorizontalOffset(ChipsScroll.HorizontalOffset + left * 0.25);
+        var (offset, target, done) = SmoothScroll.Step(ChipsScroll.HorizontalOffset, _chipsTarget, ChipsScroll.ScrollableWidth);
+        _chipsTarget = target;
+        ChipsScroll.ScrollToHorizontalOffset(offset);
+        if (done)
+            StopChips();
+    }
+
+    private void StopChips()
+    {
+        _chipsStepping = false;
+        CompositionTarget.Rendering -= StepChips;
     }
 
     private void OnChipsMouseDown(object sender, MouseButtonEventArgs e)
@@ -461,6 +472,8 @@ public partial class FlyoutWindow : Window
 
     private void OnChipsScrollChanged(object sender, ScrollChangedEventArgs e)
     {
+        if (!_chipsStepping && !ChipsScroll.IsMouseCaptured)
+            _chipsTarget = ChipsScroll.HorizontalOffset;
         var width = ChipsScroll.ActualWidth;
         if (width <= 0)
             return;

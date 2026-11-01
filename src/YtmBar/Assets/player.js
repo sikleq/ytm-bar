@@ -12,6 +12,9 @@
   const STATE_POLL_MS = 1000;
   const RESTORE_WAIT_MS = 30000;
   const RESTORE_SETTLE_MS = 1500;
+  const RESTORE_MIN_POSITION_S = 2;
+  const RESTORE_SEEK_RETRIES = 3;
+  const RESUME_CHECK_MS = 700;
   const RESTORE_QUEUE_WAIT_MS = 8000;
   const MIX_BUTTON_ID = 'ytm-bar-mix';
   const MINI_CLASS = 'ytm-bar-mini';
@@ -717,8 +720,13 @@
   const togglePlayerPage = () => click($('ytmusic-player-bar .toggle-player-page-button'));
 
   // Сайт ставит паузу при переключении «Трек» ↔ «Видео»: если музыка играла, включаем её обратно.
+  let modeResumeTimer = null;
+
   function switchModeKeepingPlayback(video) {
-    const wasPlaying = state().playing;
+    // Быстрое повторное переключение: прежнее ещё запускает песню, хотя на миг она на паузе. Остаётся одно: два нажимали бы «играть» по очереди.
+    const wasPlaying = state().playing || modeResumeTimer !== null;
+    clearInterval(modeResumeTimer);
+    modeResumeTimer = null;
     // Сайт, сменив «Трек» на «Видео», сам запускает песню, даже стоявшую на паузе (замер 01.11.2026): пауза держится как
     // намерение, как и при переключении песни.
     const toggle = avToggle();
@@ -729,14 +737,18 @@
     setVideoMode(video);
     if (!wasPlaying) return;
     let tries = 0;
-    const timer = setInterval(() => {
+    const stop = () => {
+      clearInterval(modeResumeTimer);
+      modeResumeTimer = null;
+    };
+    modeResumeTimer = setInterval(() => {
       tries += 1;
       const p = player();
       const v = p && p.querySelector('video');
       if (v && !v.paused) {
-        clearInterval(timer);
+        stop();
       } else if (tries > 20) {
-        clearInterval(timer);
+        stop();
         report('mini', 'воспроизведение не возобновилось после переключения трек/видео');
       } else if (v && v.readyState >= 2) {
         click($('#play-pause-button'));
@@ -856,7 +868,7 @@
         if (Date.now() - started < RESTORE_WAIT_MS) setTimeout(begin, 500);
         return;
       }
-      restoring = { videoId: session.videoId, position: session.position || 0, wasMuted: p.isMuted && p.isMuted(), seeked: false };
+      restoring = { videoId: session.videoId, position: session.position || 0, wasMuted: (p.isMuted && p.isMuted()) || !!session.muted, seeked: false, seekRetries: 0, resume: !!session.resume };
       if (p.mute) p.mute(); // чтобы при старте Windows не прозвучал кусок трека
       setTimeout(finishRestore, RESTORE_WAIT_MS);
       openAfterSiteQueue(session, started);
@@ -888,19 +900,50 @@
     const p = player();
     if (!restoring || !p || currentVideoId() !== restoring.videoId) return;
     p.pauseVideo();
-    if (!restoring.seeked && restoring.position > 2) {
+    // Перемотка до загрузки песни теряется: песня оставалась в начале при каждом запуске (замер 01.11.2026). Ждём её данные: придёт loadeddata.
+    const video = p.querySelector('video');
+    if (restoring.position > RESTORE_MIN_POSITION_S && (!video || video.readyState < 1)) return;
+    if (!restoring.seeked && restoring.position > RESTORE_MIN_POSITION_S) {
       p.seekTo(restoring.position, true);
       p.pauseVideo();
     }
     restoring.seeked = true;
-    setTimeout(finishRestore, RESTORE_SETTLE_MS);
+    settleRestoreLater();
+  }
+
+  // Событий за восстановление приходит много. Таймер один: иначе проверка места срабатывала бы через миллисекунды после перемотки.
+  let restoreSettleTimer = 0;
+
+  function settleRestoreLater() {
+    clearTimeout(restoreSettleTimer);
+    restoreSettleTimer = setTimeout(finishRestore, RESTORE_SETTLE_MS);
+  }
+
+  // Запуск по API не срабатывает на плеере, который поднял сам сайт: если песня стоит, нажимаем кнопку.
+  function resumeAfterRestore(p) {
+    p.playVideo();
+    setTimeout(() => {
+      const current = player();
+      const video = current && current.querySelector('video');
+      if (video && video.paused) click($('#play-pause-button'));
+    }, RESUME_CHECK_MS);
   }
 
   function finishRestore() {
     if (!restoring) return;
     const p = player();
-    if (p) {
+    // Сайт мог вернуть песню в начало после перемотки: повторяем, пока не встанет, но не вечно.
+    if (p && restoring.seeked && restoring.position > RESTORE_MIN_POSITION_S && restoring.seekRetries < RESTORE_SEEK_RETRIES
+        && Math.abs(p.getCurrentTime() - restoring.position) > RESTORE_MIN_POSITION_S) {
+      restoring.seekRetries += 1;
+      p.seekTo(restoring.position, true);
       p.pauseVideo();
+      settleRestoreLater();
+      return;
+    }
+    if (p) {
+      if (restoring.resume) resumeAfterRestore(p);
+      else p.pauseVideo();
       if (!restoring.wasMuted && p.unMute) p.unMute();
     }
     restoring = null;

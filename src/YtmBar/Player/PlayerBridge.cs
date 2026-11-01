@@ -106,11 +106,13 @@ public sealed class PlayerBridge
     public Task<bool> SetAccentAsync(string hex) => CallAsync($"setPrefs({{ accent: '#{(hex.Length == 0 ? "fff" : hex)}' }})");
 
     /// <summary>Открыть последний трек на паузе с той же секунды.</summary>
-    public Task<bool> RestoreAsync(LastSession session)
+    /// <param name="resumePlaying">Продолжить играть, а не встать на паузу: песня играла до самоперезапуска программы.</param>
+    /// <param name="muted">Звук был выключен до самоперезапуска.</param>
+    public Task<bool> RestoreAsync(LastSession session, bool resumePlaying = false, bool muted = false)
     {
         if (!session.IsValid)
             return Task.FromResult(false);
-        var json = JsonSerializer.Serialize(new { videoId = session.VideoId, playlistId = session.PlaylistId, position = session.Position });
+        var json = JsonSerializer.Serialize(new { videoId = session.VideoId, playlistId = session.PlaylistId, position = session.Position, resume = resumePlaying, muted });
         return CallAsync($"restore({json})");
     }
 

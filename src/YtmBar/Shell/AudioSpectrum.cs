@@ -108,8 +108,18 @@ public sealed class AudioSpectrum(Func<uint?> targetProcessId) : IDisposable
                     _recorder = null; // через 5 секунд подключимся снова
                 recorder.Dispose();
             };
-            recorder.StartRecording();
+            // Поле заполняется раньше запуска: при мгновенной остановке оно иначе осталось бы с закрытым объектом, и повторов бы не было.
             _recorder = recorder;
+            try
+            {
+                recorder.StartRecording();
+            }
+            catch
+            {
+                _recorder = null;
+                recorder.Dispose();
+                throw;
+            }
             if (_disposed)
                 recorder.StopRecording();
         }

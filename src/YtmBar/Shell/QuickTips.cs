@@ -39,7 +39,11 @@ internal static class QuickTips
     {
         window.PreviewMouseMove += (_, e) => Switch(OwnerOf(e.OriginalSource as DependencyObject));
         // Нажатие могло сменить смысл кнопки: подсказка закрывается и не возвращается, пока курсор не перейдёт на другую.
-        window.PreviewMouseDown += (_, _) => CloseTip();
+        window.PreviewMouseDown += (_, _) =>
+        {
+            Opener.Stop();
+            CloseTip();
+        };
         window.MouseLeave += (_, _) => Switch(null);
         window.IsVisibleChanged += (_, e) =>
         {
@@ -65,6 +69,8 @@ internal static class QuickTips
         var wasOpen = _tip is not null;
         CloseTip();
         Opener.Stop();
+        // Стандартная подсказка нужна обратно: кнопка может стать недоступной, а такие кнопки показывает только она.
+        _owner?.ClearValue(ToolTipService.IsEnabledProperty);
         _owner = owner;
         if (owner is null)
         {

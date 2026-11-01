@@ -253,7 +253,12 @@ public sealed class TaskbarBars : TaskbarChildWindow
     }
 
     // Иначе таймер кадров погибшего окна крутился бы вечно и вместе с новым читал общий звук (аудит 31.10.2026).
-    protected override void Release() => _visualizer.Stop();
+    protected override void Release()
+    {
+        _visualizer.Stop();
+        foreach (var bar in _glyphBars)
+            ((ScaleTransform)bar.RenderTransform).BeginAnimation(ScaleTransform.ScaleYProperty, null);
+    }
 
     public void ApplyLook(AppSettings settings, Color ink, BlockLook look)
     {
