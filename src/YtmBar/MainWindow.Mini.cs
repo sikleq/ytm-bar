@@ -28,8 +28,8 @@ public partial class MainWindow
 
     private MiniRestore? _mini;
 
-    // Как было до мини-экрана, чтобы вернуть размер окна.
-    private sealed record MiniRestore(WindowState State, Rect Bounds);
+    // Как было до мини-экрана, чтобы вернуть размер окна и показать его, если оно было открыто.
+    private sealed record MiniRestore(WindowState State, Rect Bounds, bool WasVisible);
 
     /// <summary>Мини-экран перетащили или растянули (пиксели экрана).</summary>
     public event EventHandler<PixelRect>? MiniMoved;
@@ -46,7 +46,7 @@ public partial class MainWindow
     /// <summary>Показать мини-экран в заданном прямоугольнике (пиксели экрана).</summary>
     internal void EnterMini(PixelRect screen)
     {
-        _mini ??= new MiniRestore(WindowState, RestoreBounds.IsEmpty ? new Rect(Left, Top, Width, Height) : RestoreBounds);
+        _mini ??= new MiniRestore(WindowState, RestoreBounds.IsEmpty ? new Rect(Left, Top, Width, Height) : RestoreBounds, IsVisible);
         // Минимальный размер обычного окна (720×480) иначе растянул бы мини-экран и вытолкнул его за край экрана.
         MinWidth = 0;
         MinHeight = 0;
@@ -84,7 +84,7 @@ public partial class MainWindow
             Native.SwpShowWindow | Native.SwpNoActivate);
     }
 
-    /// <summary>Убрать мини-экран. Главное окно не всплывает: приложение остаётся в трее.</summary>
+    /// <summary>Убрать мини-экран. Главное окно возвращается, только если было открыто: иначе приложение остаётся в трее.</summary>
     public void ExitMini()
     {
         if (_mini is not { } restore)
@@ -106,6 +106,8 @@ public partial class MainWindow
         Width = restore.Bounds.Width;
         Height = restore.Bounds.Height;
         WindowState = restore.State;
+        if (restore.WasVisible)
+            Show();
     }
 
     // Окно-инструмент не попадает в Alt+Tab и на панель задач.

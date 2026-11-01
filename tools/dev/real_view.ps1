@@ -16,6 +16,9 @@ $data = Join-Path $env:LOCALAPPDATA 'YtmBar'
     Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs\YtmBar') -Force -ErrorAction SilentlyContinue | Select-Object Name, Length, LastWriteTime | Format-Table -AutoSize | Out-String -Width 200
     "--- startup folder"
     Get-ChildItem ([Environment]::GetFolderPath('Startup')) -ErrorAction SilentlyContinue | Select-Object Name, LastWriteTime | Format-Table -AutoSize | Out-String -Width 200
+    "--- scheduler task"
+    Get-ScheduledTask -TaskName 'YTM Bar' -ErrorAction SilentlyContinue | ForEach-Object { "state: $($_.State)"; "exe: $($_.Actions[0].Execute) $($_.Actions[0].Arguments)"; "priority: $($_.Settings.Priority)" }
+    Get-ScheduledTaskInfo -TaskName 'YTM Bar' -ErrorAction SilentlyContinue | ForEach-Object { "last run: $($_.LastRunTime) result: $($_.LastTaskResult)" }
     "--- Run (names only)"
     (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').PSObject.Properties | Where-Object { $_.Name -notmatch '^PS' } | ForEach-Object { $_.Name }
 } *>&1 | Out-File (Join-Path $PSScriptRoot 'real_view.txt') -Encoding utf8

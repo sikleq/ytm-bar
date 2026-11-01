@@ -45,8 +45,8 @@ Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Значок на рабочем столе"; Flags: unchecked
-; Автозапуск нужен не всем: по выбору. Программа при первом запуске видит ярлык в «Автозагрузке» и включает
-; настройку «Запускать вместе с Windows»; дальше её меняют в меню настроек.
+; Автозапуск нужен не всем: по выбору. Программа при первом запуске видит ярлык в «Автозагрузке», включает
+; настройку «Запускать вместе с Windows» и заменяет ярлык заданием Планировщика; дальше её меняют в меню настроек.
 Name: "autostart"; Description: "Запускать вместе с Windows (в трей)"; Flags: unchecked
 
 [Files]
@@ -83,9 +83,11 @@ Filename: "{app}\YtmBar.exe"; Description: "Запустить YTM Bar"; Flags: 
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM YtmBar.exe /F"; Flags: runhidden; RunOnceId: "StopYtmBar"
+; Автозапуск — задание Планировщика, его создаёт программа; при удалении оно убирается.
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""YTM Bar"" /F"; Flags: runhidden; RunOnceId: "RemoveAutostartTask"
 
 [UninstallDelete]
-; Автозапуск — ярлык в «Автозагрузке», его программа ставит сама; при удалении он убирается.
+; Ярлык в «Автозагрузке»: от установщика или запасной вариант автозапуска; при удалении он убирается.
 Type: files; Name: "{userstartup}\YTM Bar.lnk"
 
 [Registry]

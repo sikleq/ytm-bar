@@ -33,7 +33,8 @@ public partial class App : Application
         if (!isFirst)
         {
             // Приложение уже запущено: просим его показать окно и выходим.
-            _showEvent.Set();
+            if (Autostart.AsksToShowWindow(e.Args))
+                _showEvent.Set();
             Shutdown();
             return;
         }

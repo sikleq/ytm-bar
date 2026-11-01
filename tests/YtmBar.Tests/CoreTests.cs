@@ -213,6 +213,29 @@ public sealed class AutostartTests
     public void IsDisabledMark_ReadsWindowsChoice(byte[]? mark, bool expected) =>
         Assert.Equal(expected, YtmBar.Shell.Autostart.IsDisabledMark(mark));
 
+    [Theory]
+    [InlineData(new string[0], true)]
+    [InlineData(new[] { "--tray" }, false)]
+    [InlineData(new[] { "--tray", "--restarted" }, false)]
+    public void SecondStart_OpensWindowUnlessStartedToTray(string[] args, bool expected) =>
+        Assert.Equal(expected, YtmBar.Shell.Autostart.AsksToShowWindow(args));
+
+    [Fact]
+    public void TaskXml_StartsThisUserToTrayWithNormalPriority()
+    {
+        var doc = System.Xml.Linq.XDocument.Parse(YtmBar.Shell.Autostart.TaskXml(@"C:\Apps\Y&M Bar\YtmBar.exe", "S-1-5-21-1"));
+        System.Xml.Linq.XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+
+        var exec = doc.Descendants(ns + "Exec").Single();
+        Assert.Equal(@"C:\Apps\Y&M Bar\YtmBar.exe", exec.Element(ns + "Command")!.Value);
+        Assert.Equal("--tray", exec.Element(ns + "Arguments")!.Value);
+        Assert.Equal(@"C:\Apps\Y&M Bar", exec.Element(ns + "WorkingDirectory")!.Value);
+        Assert.Equal("S-1-5-21-1", doc.Descendants(ns + "LogonTrigger").Single().Element(ns + "UserId")!.Value);
+        Assert.Equal("4", doc.Descendants(ns + "Priority").Single().Value);
+        Assert.Equal("PT0S", doc.Descendants(ns + "ExecutionTimeLimit").Single().Value);
+        Assert.Equal("false", doc.Descendants(ns + "DisallowStartIfOnBatteries").Single().Value);
+    }
+
     [Fact]
     public void NeedsApproval_WhenWindowsHasNoMark() => Assert.True(YtmBar.Shell.Autostart.NeedsApproval(null));
 
