@@ -34,7 +34,8 @@ public sealed record TrackAction(
 public abstract record UndoStep;
 
 /// <summary>Вернуть песне отметку <paramref name="Target"/>; <paramref name="IsCurrent"/> — песня сейчас играет.</summary>
-public sealed record SetLikeStep(string VideoId, LikeStatus Target, bool IsCurrent) : UndoStep;
+/// <param name="ReturnToPlaylist">Отменён дизлайк, а сайт уже переключил песню: включить её снова из этой очереди.</param>
+public sealed record SetLikeStep(string VideoId, LikeStatus Target, bool IsCurrent, string? ReturnToPlaylist = null) : UndoStep;
 
 /// <summary>Снова включить переключённую песню.</summary>
 public sealed record ReplayStep(string VideoId, string PlaylistId) : UndoStep;
@@ -72,7 +73,8 @@ public sealed class TrackHistory
             return;
         if (_last is { } last && last.VideoId != state.VideoId)
         {
-            if (last.Playing && last.Duration > 0 && last.Position < last.Duration - EndSlackSeconds)
+            // Дизлайк сам переключает песню: это одно действие, его отмена и вернёт песню.
+            if (_like != LikeStatus.Dislike && last.Playing && last.Duration > 0 && last.Position < last.Duration - EndSlackSeconds)
                 Push(last, TrackActionKind.Switched, _like, now);
             _like = LikeStatus.Unknown;
             _undoing = null;
@@ -119,7 +121,8 @@ public sealed class TrackHistory
         var isCurrent = current.VideoId == action.VideoId;
         if (isCurrent)
             _undoing = (action.VideoId, action.Before, now);
-        return new SetLikeStep(action.VideoId, action.Before, isCurrent);
+        var returnTo = action.Kind == TrackActionKind.Dislike && !isCurrent ? action.PlaylistId : null;
+        return new SetLikeStep(action.VideoId, action.Before, isCurrent, returnTo);
     }
 
     /// <summary>Ctrl+Z: отменить последнее неотменённое действие.</summary>

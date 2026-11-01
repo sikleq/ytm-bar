@@ -204,10 +204,10 @@
                             <Trigger.EnterActions>
                                 <BeginStoryboard>
                                     <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="Rail" Storyboard.TargetProperty="Height" To="5" Duration="0:0:0.12">
+                                        <DoubleAnimation Storyboard.TargetName="Rail" Storyboard.TargetProperty="Height" To="6" Duration="0:0:0.12">
                                             <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
                                         </DoubleAnimation>
-                                        <DoubleAnimation Storyboard.TargetName="Fill" Storyboard.TargetProperty="Height" To="5" Duration="0:0:0.12">
+                                        <DoubleAnimation Storyboard.TargetName="Fill" Storyboard.TargetProperty="Height" To="6" Duration="0:0:0.12">
                                             <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
                                         </DoubleAnimation>
                                         <DoubleAnimation Storyboard.TargetName="ThumbScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.12">
@@ -287,7 +287,7 @@
     <!-- Фильтр микса: «таблетка», выбранный залит цветом текста -->
     <Style x:Key="Chip" TargetType="ToggleButton">
         <Setter Property="Focusable" Value="False" />
-        <Setter Property="Margin" Value="0,0,6,6" />
+        <Setter Property="Margin" Value="0,0,6,0" />
         <Setter Property="Padding" Value="10,3" />
         <Setter Property="FontSize" Value="11.5" />
         <Setter Property="Foreground" Value="{DynamicResource Fg}" />

@@ -27,8 +27,6 @@ public partial class VolumePopupWindow : Window
 
     public const int WheelStep = 5;
     private const double GapDip = 4;
-    private const int GwlExStyle = -20;
-    private const long WsExToolWindow = 0x00000080;
     private static readonly TimeSpan Throttle = TimeSpan.FromMilliseconds(60);
     // Клик по блоку сразу после закрытия кликом мимо не должен открыть окно снова.
     private static readonly TimeSpan ReopenGuard = TimeSpan.FromMilliseconds(300);
@@ -43,6 +41,7 @@ public partial class VolumePopupWindow : Window
     public VolumePopupWindow()
     {
         InitializeComponent();
+        QuickTips.Attach(this);
         _timer = new DispatcherTimer { Interval = Throttle };
         _timer.Tick += async (_, _) => await FlushAsync();
         _hoverHide = new DispatcherTimer { Interval = HoverPoll };
@@ -60,7 +59,7 @@ public partial class VolumePopupWindow : Window
         SourceInitialized += (_, _) =>
         {
             var hwnd = new WindowInteropHelper(this).Handle;
-            Native.SetWindowLongPtr(hwnd, GwlExStyle, (IntPtr)((long)Native.GetWindowLongPtr(hwnd, GwlExStyle) | WsExToolWindow));
+            Native.MakeToolWindow(hwnd);
             WindowChrome.DisableTransitions(hwnd);
         };
     }
@@ -140,7 +139,7 @@ public partial class VolumePopupWindow : Window
         var left = Math.Clamp((anchor.Left + anchor.Right) / 2 - w / 2, workArea.Left, workArea.Right - w);
         var top = anchor.Top - h - (int)(GapDip * scale) + (int)(10 * scale); // +10: тень окна заходит на панель
         var flags = Native.SwpShowWindow | (activate ? 0 : Native.SwpNoActivate);
-        Native.SetWindowPos(new WindowInteropHelper(this).Handle, new IntPtr(-1), left, top, w, h, flags);
+        Native.SetWindowPos(new WindowInteropHelper(this).Handle, Native.HwndTopmost, left, top, w, h, flags);
     }
 
     private void HidePopup()

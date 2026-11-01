@@ -24,8 +24,6 @@ public partial class FlyoutWindow : Window
     private const double GapDip = 4;
     private const int CoverDecodePixels = 128;
     private const int WheelVolumeStep = 5;
-    private const int GwlExStyle = -20;
-    private const long WsExToolWindow = 0x00000080;
     private static readonly TimeSpan VolumeThrottle = TimeSpan.FromMilliseconds(60);
     // Клик по виджету сразу после закрытия кликом мимо не должен открыть окно снова.
     private static readonly TimeSpan ReopenGuard = TimeSpan.FromMilliseconds(300);
@@ -39,6 +37,15 @@ public partial class FlyoutWindow : Window
     private string _chipsKey = "";
     private bool _updating;
     private bool _seeking;
+    private DateTime _seekHeldUntil;
+    private static readonly TimeSpan SeekHold = TimeSpan.FromSeconds(1.5);
+    private const double SeekThumbDip = 12;
+    private const double ChipsWheelStep = 0.6;
+    private const double ChipsFadeDip = 22;
+    private const double ChipsDragDip = 4;
+    private double _chipsTarget;
+    private double? _chipsPressX;
+    private double _chipsPressOffset;
     private int? _pendingVolume;
     private DateTime _hiddenAt = DateTime.MinValue;
     private bool _closing;
@@ -67,10 +74,14 @@ public partial class FlyoutWindow : Window
             }
         };
         // Окно-инструмент: не попадает в Alt+Tab.
-        SourceInitialized += (_, _) =>
+        SourceInitialized += (_, _) => Native.MakeToolWindow(new WindowInteropHelper(this).Handle);
+        QuickTips.Attach(this);
+        HoldSeekButton.Attach(PreviousButton, -1, () => _state, position => Run(p => p.SeekAsync(position)));
+        HoldSeekButton.Attach(NextButton, 1, () => _state, position => Run(p => p.SeekAsync(position)));
+        SizeChanged += (_, e) =>
         {
-            var hwnd = new WindowInteropHelper(this).Handle;
-            Native.SetWindowLongPtr(hwnd, GwlExStyle, (IntPtr)((long)Native.GetWindowLongPtr(hwnd, GwlExStyle) | WsExToolWindow));
+            if (e.HeightChanged && IsVisible)
+                KeepBottomOnScreen(e.PreviousSize.Height, e.NewSize.Height);
         };
         ToolTipService.SetShowOnDisabled(ClipButton, true);
         ShowPin();
@@ -113,10 +124,33 @@ public partial class FlyoutWindow : Window
             var screens = System.Windows.Forms.Screen.AllScreens
                 .Select(s => new PixelRect(s.WorkingArea.Left, s.WorkingArea.Top, s.WorkingArea.Width, s.WorkingArea.Height));
             place = MiniPlacement.VisibleOr(place with { Left = savedLeft, Top = savedTop }, place, screens);
+            // Место сохранено при другой высоте окна: фильтров микса могло стать больше.
+            place = MiniPlacement.InsideArea(place, WorkAreaOf(place));
         }
-        Native.SetWindowPos(hwnd, new IntPtr(-1), place.Left, place.Top, w, h, Native.SwpShowWindow);
+        Native.SetWindowPos(hwnd, Native.HwndTopmost, place.Left, place.Top, w, h, Native.SwpShowWindow);
         Activate();
         AnimateShow();
+    }
+
+    private static PixelRect WorkAreaOf(PixelRect window)
+    {
+        var area = System.Windows.Forms.Screen.FromRectangle(
+            new System.Drawing.Rectangle(window.Left, window.Top, window.Width, window.Height)).WorkingArea;
+        return new PixelRect(area.Left, area.Top, area.Width, area.Height);
+    }
+
+    // Фильтры микса приходят и уходят при открытом окне. Окно стоит над панелью, поэтому растёт вверх, а не под панель.
+    private void KeepBottomOnScreen(double previousHeightDip, double newHeightDip)
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (!Native.GetWindowRect(hwnd, out var r))
+            return;
+        var scale = VisualTreeHelper.GetDpi(this).DpiScaleY;
+        // Высоту берём из раскладки: само окно в этот момент ещё старого размера.
+        var now = new PixelRect(r.Left, r.Top, r.Right - r.Left, (int)Math.Round(newHeightDip * scale));
+        var moved = MiniPlacement.KeepBottom(now, (int)Math.Round(previousHeightDip * scale));
+        moved = MiniPlacement.InsideArea(moved, WorkAreaOf(moved));
+        Native.SetWindowPos(hwnd, Native.HwndTopmost, moved.Left, moved.Top, moved.Width, moved.Height, Native.SwpShowWindow);
     }
 
     // Перетаскивание за пустые места карточки; кнопки и ползунки работают как обычно.
@@ -124,7 +158,7 @@ public partial class FlyoutWindow : Window
     {
         for (var d = e.OriginalSource as DependencyObject; d is not null && d != Card; d = VisualTreeHelper.GetParent(d))
         {
-            if (d is ButtonBase or Slider)
+            if (d is ButtonBase or Slider || d == ChipsScroll)
                 return;
         }
         var hwnd = new WindowInteropHelper(this).Handle;
@@ -205,7 +239,7 @@ public partial class FlyoutWindow : Window
             PositionText.Text = TimeText.Format(state.Position);
             DurationText.Text = TimeText.Format(state.Duration);
             SeekSlider.Maximum = Math.Max(1, state.Duration);
-            if (!_seeking)
+            if (!_seeking && DateTime.UtcNow >= _seekHeldUntil)
                 SeekSlider.Value = Math.Min(state.Position, SeekSlider.Maximum);
             if (_pendingVolume is null && !VolumeSlider.IsMouseCaptureWithin)
                 VolumeSlider.Value = state.Muted ? 0 : state.Volume;
@@ -224,8 +258,7 @@ public partial class FlyoutWindow : Window
                 RepeatMode.One => "Повтор трека (дальше: без повтора)",
                 _ => "Без повтора (дальше: повтор очереди)",
             };
-            var volumeIcon = FindResource(state.Muted || state.Volume == 0 ? "Icon.VolumeOff"
-                : state.Volume < 50 ? "Icon.VolumeDown" : "Icon.VolumeUp");
+            var volumeIcon = FindResource(VolumePopupWindow.VolumeIcon(state));
             MuteButton.Content = volumeIcon;
             MuteButton.ToolTip = state.Muted ? "Включить звук" : "Выключить звук";
             VolumeButton.Content = volumeIcon;
@@ -262,10 +295,14 @@ public partial class FlyoutWindow : Window
                 IsChecked = chips[i].Selected,
                 Style = (Style)FindResource("Chip"),
             };
-            chip.Click += async (_, _) => await Run(p => p.SelectChipAsync(index));
+            chip.Click += async (_, _) =>
+            {
+                ScrollChipIntoView(chip);
+                await Run(p => p.SelectChipAsync(index));
+            };
             Chips.Items.Add(chip);
         }
-        Chips.Visibility = chips.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ChipsScroll.Visibility = chips.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void SetCover(string url)
@@ -288,12 +325,67 @@ public partial class FlyoutWindow : Window
         CoverBrush.ImageSource = image;
     }
 
-    private void OnSeekDragStarted(object sender, DragStartedEventArgs e) => _seeking = true;
+    // Ползунок тянется с любого места дорожки, а не только за ручку: нажал и повёл (просьба владельца 01.11.2026).
+    private void OnSeekMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        _seeking = true;
+        SeekSlider.CaptureMouse();
+        SeekSlider.Value = ShowSeekHint(e);
+    }
 
-    private async void OnSeekDragCompleted(object sender, DragCompletedEventArgs e)
+    private void OnSeekMouseMove(object sender, MouseEventArgs e)
+    {
+        var value = ShowSeekHint(e);
+        if (_seeking)
+            SeekSlider.Value = value;
+    }
+
+    private async void OnSeekMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_seeking)
+            return;
+        e.Handled = true;
+        _seeking = false;
+        SeekSlider.ReleaseMouseCapture();
+        // Сайт перематывает не сразу: без задержки ручка на миг прыгала назад.
+        _seekHeldUntil = DateTime.UtcNow + SeekHold;
+        FadeSeekHint(SeekSlider.IsMouseOver ? 1 : 0);
+        await Run(p => p.SeekAsync((int)SeekSlider.Value));
+    }
+
+    private void OnSeekCaptureLost(object sender, MouseEventArgs e)
     {
         _seeking = false;
-        await Run(p => p.SeekAsync((int)SeekSlider.Value));
+        if (!SeekSlider.IsMouseOver)
+            FadeSeekHint(0);
+    }
+
+    private void OnSeekMouseEnter(object sender, MouseEventArgs e) => FadeSeekHint(1);
+
+    private void OnSeekMouseLeave(object sender, MouseEventArgs e)
+    {
+        if (!_seeking)
+            FadeSeekHint(0);
+    }
+
+    private double ShowSeekHint(MouseEventArgs e)
+    {
+        var x = e.GetPosition(SeekSlider).X;
+        var width = SeekSlider.ActualWidth;
+        var value = SeekPosition.ValueAt(x, width, SeekThumbDip, SeekSlider.Maximum);
+        SeekHoverFill.Width = Math.Clamp(x, 0, width);
+        SeekBubbleText.Text = TimeText.Format((int)value);
+        SeekBubble.UpdateLayout();
+        Canvas.SetLeft(SeekBubble, Math.Clamp(x - SeekBubble.ActualWidth / 2, 0, Math.Max(0, width - SeekBubble.ActualWidth)));
+        return value;
+    }
+
+    private void FadeSeekHint(double to)
+    {
+        var fade = new DoubleAnimation(to, TimeSpan.FromMilliseconds(100));
+        SeekBubble.BeginAnimation(OpacityProperty, fade);
+        SeekHoverFill.BeginAnimation(OpacityProperty, fade);
     }
 
     // Клик по полоске (без перетаскивания ручки) тоже перематывает.
@@ -303,6 +395,82 @@ public partial class FlyoutWindow : Window
         if (_updating || _seeking)
             return;
         await Run(p => p.SeekAsync((int)e.NewValue));
+    }
+
+    // Лента жанров. Плавно: каждый кадр проходит четверть пути до цели.
+    private void OnChipsWheel(object sender, MouseWheelEventArgs e)
+    {
+        e.Handled = true;
+        ScrollChipsTo(_chipsTarget - e.Delta * ChipsWheelStep);
+    }
+
+    private void ScrollChipIntoView(FrameworkElement chip)
+    {
+        var left = chip.TransformToAncestor(Chips).Transform(new Point()).X;
+        ScrollChipsTo(left - (ChipsScroll.ViewportWidth - chip.ActualWidth) / 2);
+    }
+
+    private void ScrollChipsTo(double offset)
+    {
+        var wasIdle = Math.Abs(_chipsTarget - ChipsScroll.HorizontalOffset) < 0.5;
+        _chipsTarget = Math.Clamp(offset, 0, ChipsScroll.ScrollableWidth);
+        if (wasIdle)
+            CompositionTarget.Rendering += StepChips;
+    }
+
+    private void StepChips(object? sender, EventArgs e)
+    {
+        var left = _chipsTarget - ChipsScroll.HorizontalOffset;
+        if (Math.Abs(left) < 0.5)
+        {
+            ChipsScroll.ScrollToHorizontalOffset(_chipsTarget);
+            CompositionTarget.Rendering -= StepChips;
+            return;
+        }
+        ChipsScroll.ScrollToHorizontalOffset(ChipsScroll.HorizontalOffset + left * 0.25);
+    }
+
+    private void OnChipsMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _chipsPressX = e.GetPosition(ChipsScroll).X;
+        _chipsPressOffset = ChipsScroll.HorizontalOffset;
+    }
+
+    // Потянули дальше порога: это листание, а не щелчок. Захват отнимает мышь у пилюли, и она не нажмётся.
+    private void OnChipsMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_chipsPressX is not { } pressed || e.LeftButton != MouseButtonState.Pressed)
+            return;
+        var moved = pressed - e.GetPosition(ChipsScroll).X;
+        if (!ChipsScroll.IsMouseCaptured && Math.Abs(moved) < ChipsDragDip)
+            return;
+        ChipsScroll.CaptureMouse();
+        _chipsTarget = Math.Clamp(_chipsPressOffset + moved, 0, ChipsScroll.ScrollableWidth);
+        ChipsScroll.ScrollToHorizontalOffset(_chipsTarget);
+    }
+
+    private void OnChipsMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        _chipsPressX = null;
+        if (ChipsScroll.IsMouseCaptured)
+        {
+            ChipsScroll.ReleaseMouseCapture();
+            e.Handled = true;
+        }
+    }
+
+    private void OnChipsScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        var width = ChipsScroll.ActualWidth;
+        if (width <= 0)
+            return;
+        var fade = ChipsFadeDip / width;
+        var mask = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
+        mask.GradientStops.Add(new GradientStop(ChipsScroll.HorizontalOffset > 0.5 ? Colors.Transparent : Colors.Black, 0));
+        mask.GradientStops.Add(new GradientStop(Colors.Black, fade));
+        mask.GradientStops.Add(new GradientStop(Colors.Black, 1 - fade));
+        mask.GradientStops.Add(new GradientStop(ChipsScroll.HorizontalOffset < ChipsScroll.ScrollableWidth - 0.5 ? Colors.Transparent : Colors.Black, 1));
+        ChipsScroll.OpacityMask = mask;
     }
 
     private void OnVolumeButton(object sender, RoutedEventArgs e) => VolumePopup.IsOpen = !VolumePopup.IsOpen;
@@ -372,6 +540,8 @@ public partial class FlyoutWindow : Window
         AnimateHide();
         await _actions.ToggleMini();
     }
+
+    private void OnCopyLink(object sender, RoutedEventArgs e) => TrackLink.Copy(CopyButton, _state.VideoId);
 
     private void OnOpenApp(object sender, RoutedEventArgs e)
     {

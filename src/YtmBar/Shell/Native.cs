@@ -8,7 +8,16 @@ internal static partial class Native
     public const int GwlStyle = -16;
     public const long WsChild = 0x40000000;
     public const long WsPopup = 0x80000000;
+    public const int GwlExStyle = -20;
+    public const long WsExToolWindow = 0x00000080;
     public static readonly IntPtr HwndTop = IntPtr.Zero;
+    public static readonly IntPtr HwndTopmost = new(-1);
+    public static readonly IntPtr HwndNoTopmost = new(-2);
+
+    /// <summary>Окно-инструмент: не попадает в Alt+Tab.</summary>
+    public static void MakeToolWindow(IntPtr hwnd) =>
+        SetWindowLongPtr(hwnd, GwlExStyle, (IntPtr)((long)GetWindowLongPtr(hwnd, GwlExStyle) | WsExToolWindow));
+
     [DllImport("gdi32.dll")]
     public static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
 

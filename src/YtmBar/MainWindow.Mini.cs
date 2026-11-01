@@ -15,15 +15,11 @@ namespace YtmBar;
 /// </summary>
 public partial class MainWindow
 {
-    private static readonly IntPtr HwndTopmost = new(-1);
-    private static readonly IntPtr HwndNoTopmost = new(-2);
     private const double NormalMinWidth = 720;
     private const double NormalMinHeight = 480;
     // Рамка вокруг видео, за которую тянут: её пиксели принадлежат окну, а не WebView2.
     private const double ResizeBorderDip = 6;
 
-    private const int GwlExStyle = -20;
-    private const long WsExToolWindow = 0x00000080;
     private const long WsExAppWindow = 0x00040000;
     private const int WmNcLButtonDblClk = 0x00A3;
     private const int WmSizing = 0x0214;
@@ -87,7 +83,7 @@ public partial class MainWindow
         SetToolWindow(hwnd, on: true);
         WindowChrome.ApplyMiniFrame(this, on: true);
         // Положение в пикселях экрана напрямую, чтобы не пересчитывать масштаб монитора.
-        Native.SetWindowPos(hwnd, onTop ? HwndTopmost : HwndNoTopmost, screen.Left, screen.Top, screen.Width, screen.Height,
+        Native.SetWindowPos(hwnd, onTop ? Native.HwndTopmost : Native.HwndNoTopmost, screen.Left, screen.Top, screen.Width, screen.Height,
             Native.SwpShowWindow);
         FitBrowserToMini();
     }
@@ -97,7 +93,7 @@ public partial class MainWindow
     {
         if (_mini is null)
             return;
-        Native.SetWindowPos(new WindowInteropHelper(this).Handle, Topmost ? HwndTopmost : HwndNoTopmost, screen.Left, screen.Top,
+        Native.SetWindowPos(new WindowInteropHelper(this).Handle, Topmost ? Native.HwndTopmost : Native.HwndNoTopmost, screen.Left, screen.Top,
             screen.Width, screen.Height, Native.SwpShowWindow | Native.SwpNoActivate);
     }
 
@@ -163,9 +159,9 @@ public partial class MainWindow
     // Окно-инструмент не попадает в Alt+Tab и на панель задач.
     private static void SetToolWindow(IntPtr hwnd, bool on)
     {
-        var style = (long)Native.GetWindowLongPtr(hwnd, GwlExStyle);
-        style = on ? (style | WsExToolWindow) & ~WsExAppWindow : style & ~WsExToolWindow;
-        Native.SetWindowLongPtr(hwnd, GwlExStyle, (IntPtr)style);
+        var style = (long)Native.GetWindowLongPtr(hwnd, Native.GwlExStyle);
+        style = on ? (style | Native.WsExToolWindow) & ~WsExAppWindow : style & ~Native.WsExToolWindow;
+        Native.SetWindowLongPtr(hwnd, Native.GwlExStyle, (IntPtr)style);
     }
 
     private IntPtr MiniWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)

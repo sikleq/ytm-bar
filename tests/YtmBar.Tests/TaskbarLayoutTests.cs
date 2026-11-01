@@ -88,16 +88,6 @@ public sealed class TaskbarLayoutTests
     }
 
     [Fact]
-    public void FindSlot_KeepsReserveFromCenteredIcons()
-    {
-        var slot = TaskbarLayout.FindSlot(Frame, OwnerTaskbar, trayLeft: 1668, preferredWidth: 320, minWidth: 180,
-            reserve: 24);
-
-        // Промежуток 158–430: слева отступ, справа маленький отступ и запас 24 под сдвиг значков.
-        Assert.Equal(new Span(158 + TaskbarLayout.Margin, 430 - TaskbarLayout.TrayMargin - 24), slot);
-    }
-
-    [Fact]
     public void FindSlot_StaysInCurrentGap_WhenStartMenuHidesIcons()
     {
         var current = TaskbarLayout.FindSlot(Frame, OwnerTaskbar, 1668, 320, 180);
@@ -116,7 +106,7 @@ public sealed class TaskbarLayoutTests
         var current = new Span(164, 479);
         Span[] onlyTray = [new(1668, 1920)];
 
-        var slot = TaskbarLayout.FindSlot(Frame, onlyTray, 1668, 320 + 44, 210 + 44, reserve: 10, current: current);
+        var slot = TaskbarLayout.FindSlot(Frame, onlyTray, 1668, 320 + 44, 210 + 44, current: current);
 
         Assert.Equal(164, slot!.Value.Left);
     }
@@ -217,6 +207,34 @@ public sealed class TaskbarLayoutTests
 
         Assert.Equal(previous, TaskbarLayout.KeepOrMoveBars(previous, previousStillFree: true, new Span(200, 254), trayLeft: 1668));
     }
+
+    // Числа из журнала 01.11.2026: Win+Shift+S расширяет трей с 1668 до 1640, через несколько секунд обратно.
+    private static readonly Span BarsAtTray = new(1634, 1666);
+    private static readonly Span BarsAfterTrayGrew = new(1606, 1638);
+
+    [Fact]
+    public void KeepOrMoveBars_Waits_WhenTrayGrewForAMoment()
+    {
+        var slot = TaskbarLayout.KeepOrMoveBars(BarsAtTray, previousStillFree: false, BarsAfterTrayGrew, trayLeft: 1640,
+            TimeSpan.FromSeconds(8));
+
+        Assert.Equal(BarsAtTray, slot);
+    }
+
+    [Fact]
+    public void KeepOrMoveBars_GivesWay_WhenTrayStaysGrown()
+    {
+        var slot = TaskbarLayout.KeepOrMoveBars(BarsAtTray, previousStillFree: false, BarsAfterTrayGrew, trayLeft: 1640,
+            TaskbarLayout.TrayGrowthHold);
+
+        Assert.Equal(BarsAfterTrayGrew, slot);
+    }
+
+    [Theory]
+    [InlineData(1640, true)]
+    [InlineData(1668, false)]
+    public void RanIntoTray_OnlyWhenTrayReachesBars(int trayLeft, bool expected) =>
+        Assert.Equal(expected, TaskbarLayout.RanIntoTray(BarsAtTray, trayLeft));
 
     [Fact]
     public void FindBarsSlot_Hidden_ReturnsNull() =>

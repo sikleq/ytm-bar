@@ -38,7 +38,7 @@ public sealed class SettingsStoreTests : IDisposable
             BarsCollapsed = true,
             BarsWidth = BarsWidth.Wide,
             BarsCustomColors = "00FF00,0000FF,FF0000",
-            BarsReactToSound = false,
+            BarsColorProfiles = "00FF00;0000FF,FF0000",
             ShowVolumeBlock = false,
             MiniLeft = 10,
             MiniTop = 20,
@@ -53,6 +53,22 @@ public sealed class SettingsStoreTests : IDisposable
         store.Save(saved);
 
         Assert.Equal(saved, store.Load());
+    }
+
+    [Theory]
+    [InlineData("Sunset", "Bars", BarsPalette.Cover, BarsMode.Bars)]
+    [InlineData("YouTubeRed", "Dots", BarsPalette.Cover, BarsMode.Pixel)]
+    [InlineData("Accent", "Dots", BarsPalette.Accent, BarsMode.Pixel)]
+    public void Load_KeepsOtherSettings_WhenRemovedVariantIsSaved(string palette, string mode, BarsPalette expectedPalette, BarsMode expectedMode)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        File.WriteAllText(FilePath, "{ \"ShowVolumeBlock\": false, \"BarsPalette\": \"" + palette + "\", \"BarsMode\": \"" + mode + "\", \"BarsReactToSound\": false }");
+
+        var loaded = new SettingsStore(FilePath).Load();
+
+        Assert.False(loaded.ShowVolumeBlock);
+        Assert.Equal(expectedPalette, loaded.BarsPalette);
+        Assert.Equal(expectedMode, loaded.BarsMode);
     }
 
     [Theory]
@@ -135,7 +151,7 @@ public sealed class SettingsSectionsTests
         var file = Path.Combine(Path.GetTempPath(), "ytmbar-sections-" + Guid.NewGuid().ToString("N") + ".json");
         var store = new SettingsStore(file);
         store.Save(settings);
-        return new YtmBar.Shell.SettingsMenu(new SettingsService(store), () => { }, () => { }, () => { }, () => { }, () => { }, () => { });
+        return new YtmBar.Shell.SettingsMenu(new SettingsService(store), () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, _ => null);
     }
 
     private static IEnumerable<YtmBar.Shell.SettingsEntry> Flat(IEnumerable<YtmBar.Shell.SettingsEntry> entries) =>
@@ -150,7 +166,7 @@ public sealed class SettingsSectionsTests
         Assert.Contains("Стандартная тема", titles);
         Assert.Contains("Плотность стекла", titles);
         Assert.Contains("Заметность блока", titles);
-        Assert.Contains("Двигаться под звук", titles);
+        Assert.Contains("Уменьшить", titles);
         Assert.Contains("Запускать вместе с Windows", titles);
     }
 
@@ -448,6 +464,8 @@ public sealed class PageCommandTests
     [InlineData("showHistory", PageCommand.ShowHistory)]
     [InlineData("showSettings", PageCommand.ShowSettings)]
     [InlineData("toggleMiniOnTop", PageCommand.ToggleMiniOnTop)]
+    [InlineData("reactLike", PageCommand.ReactLike)]
+    [InlineData("reactDislike", PageCommand.ReactDislike)]
     [InlineData("undo", PageCommand.Undo)]
     [InlineData("toggleVolume", PageCommand.ToggleVolume)]
     public void TryParse_KnowsAppCommands(string name, PageCommand expected) =>

@@ -70,15 +70,6 @@ public sealed class PlayerBridge
     /// <summary>Микс по текущей песне: включить или выключить (вернуть прежнюю очередь).</summary>
     public Task<bool> ToggleMixAsync() => CallAsync("toggleMix()");
 
-    /// <summary>Микс по текущей песне (пункт трея, всегда включает).</summary>
-    public Task<bool> StartRadioAsync()
-    {
-        var id = State.VideoId;
-        if (!YtmUrls.IsValidVideoId(id))
-            return Task.FromResult(false);
-        return CallAsync($"startRadio({JsonSerializer.Serialize(id)})");
-    }
-
     /// <summary>
     /// Отметить любую песню, не нажимая кнопки сайта (запросом сайта): у песни, которая уже не играет,
     /// или дизлайк без переключения песни. Ответ сайта приходит позже, ошибка — в журнал.
@@ -110,6 +101,9 @@ public sealed class PlayerBridge
     public Task<bool> SetAudioOnlyAsync(bool audioOnly) => CallAsync($"setPrefs({{ audioOnly: {Js(audioOnly)} }})");
 
     public Task<bool> SetGlassPageAsync(bool on) => CallAsync($"setPrefs({{ glassPage: {Js(on)} }})");
+
+    /// <summary>Цвет прогресса в панели плеера, «RRGGBB»; пустая строка — обычный белый.</summary>
+    public Task<bool> SetAccentAsync(string hex) => CallAsync($"setPrefs({{ accent: '#{(hex.Length == 0 ? "fff" : hex)}' }})");
 
     /// <summary>Открыть последний трек на паузе с той же секунды.</summary>
     public Task<bool> RestoreAsync(LastSession session)

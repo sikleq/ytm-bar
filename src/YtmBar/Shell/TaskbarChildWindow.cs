@@ -29,6 +29,7 @@ public class TaskbarChildWindow : Window
         Focusable = false;
         Left = OffscreenDip;
         Top = OffscreenDip;
+        QuickTips.Attach(this);
         _leaveWatch = new DispatcherTimer { Interval = LeavePoll };
         _leaveWatch.Tick += (_, _) => CheckLeave();
         MouseEnter += (_, _) => _leaveWatch.Start();

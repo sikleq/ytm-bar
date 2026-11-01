@@ -37,6 +37,7 @@ public sealed class HistoryWindow : Window
         _undo = undo;
         _settings = settings;
         Title = "История действий";
+        QuickTips.Attach(this);
         Icon = AppIcon.Image();
         Width = 420;
         Height = 480;
@@ -103,7 +104,7 @@ public sealed class HistoryWindow : Window
             var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
             var place = MiniPlacement.Above(p.Widget, p.WorkArea, (int)(ActualWidth * scale), (int)(ActualHeight * scale),
                 (int)(GapDip * scale));
-            Native.SetWindowPos(new WindowInteropHelper(this).Handle, new IntPtr(-1), place.Left, place.Top, place.Width, place.Height,
+            Native.SetWindowPos(new WindowInteropHelper(this).Handle, Native.HwndTopmost, place.Left, place.Top, place.Width, place.Height,
                 Native.SwpShowWindow);
         }
         Activate();

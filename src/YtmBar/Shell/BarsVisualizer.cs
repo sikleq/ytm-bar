@@ -6,19 +6,22 @@ using YtmBar.Core;
 namespace YtmBar.Shell;
 
 /// <summary>
-/// Анимация «музыка играет» в девяти видах. Уровни берутся из звука колонок (<see cref="AudioSpectrum"/>),
+/// Анимация «музыка играет» в восьми стилях. Уровни берутся из звука колонок (<see cref="AudioSpectrum"/>),
 /// а если звука нет или захват недоступен, двигаются случайно. На паузе всё опускается и таймер останавливается.
 /// </summary>
 public sealed class BarsVisualizer : FrameworkElement
 {
-    public const double BarWidth = 3;
-    public const double Gap = 2;
+    private const double BarWidth = 3;
+    private const double Gap = 2;
     private const double IdleLevel = 0.1;
     private const double Attack = 0.6;
-    private const double Release = 0.18;
+    private const double Release = 0.3;
     private const double WavePhaseStep = 0.3;
+    // Тихо волна еле ползёт, в громком месте бежит быстрее средней скорости.
+    private const double WaveCalmSpeed = 0.35;
+    private const double WaveLoudSpeed = 1.9;
+    private const double WaveLowShare = 1.0 / 3;
     private const int WaveSamples = 48;
-    private const double DotSize = 3;
     private const double MirrorOpacity = 0.4;
     private const double LedWidth = 4;
     private const double LedGap = 2;
@@ -32,7 +35,7 @@ public sealed class BarsVisualizer : FrameworkElement
     private static readonly Brush LedYellow = Frozen(Color.FromRgb(0xFF, 0xC9, 0x4A));
     private static readonly Brush LedRed = Frozen(Color.FromRgb(0xFF, 0x4F, 0x4F));
     private Pen _thinPen = new(Brushes.White, 1.5);
-    private IReadOnlyList<Color>? _spread;
+    private IReadOnlyList<(Color Color, double Offset)>? _spread;
     private double _spreadWidth = -1;
 
     private static Brush Frozen(Color color)
@@ -48,6 +51,7 @@ public sealed class BarsVisualizer : FrameworkElement
     private double[] _levels = [];
     private double[] _targets = [];
     private bool _playing;
+    private bool _stopped;
     private double _phase;
     private Brush _brush = Brushes.White;
     private Pen _pen = new(Brushes.White, 2);
@@ -59,6 +63,12 @@ public sealed class BarsVisualizer : FrameworkElement
         _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = Frame };
         _timer.Tick += (_, _) => Step();
         SizeChanged += (_, _) => Resize();
+        // Полоски свёрнуты или скрыты: считать и рисовать незачем. Развернули: продолжают сами.
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible && !_stopped)
+                _timer.Start();
+        };
     }
 
     public bool Playing
@@ -66,6 +76,7 @@ public sealed class BarsVisualizer : FrameworkElement
         set
         {
             _playing = value;
+            _stopped = false;
             if (!_timer.IsEnabled)
                 _timer.Start();
         }
@@ -75,6 +86,7 @@ public sealed class BarsVisualizer : FrameworkElement
     public void Stop()
     {
         _playing = false;
+        _stopped = true;
         _audio = null;
         _timer.Stop();
     }
@@ -86,10 +98,10 @@ public sealed class BarsVisualizer : FrameworkElement
     }
 
     /// <param name="spread">
-    /// Несколько цветов слева направо по всей ширине (свои цвета, цвета обложки): тогда каждая полоска своего цвета,
+    /// Несколько цветов слева направо по всей ширине, Offset 0..1 (свои цвета, цвета обложки): тогда каждая полоска своего цвета,
     /// а <paramref name="brush"/> не используется.
     /// </param>
-    public void SetLook(Brush brush, BarsMode mode, IReadOnlyList<Color>? spread = null)
+    public void SetLook(Brush brush, BarsMode mode, IReadOnlyList<(Color Color, double Offset)>? spread = null)
     {
         _spread = spread is { Count: > 1 } ? spread : null;
         _spreadWidth = -1;
@@ -111,10 +123,10 @@ public sealed class BarsVisualizer : FrameworkElement
     // покрасила бы каждую полоску всеми цветами сразу.
     private void EnsureSpreadPaint()
     {
-        if (_spread is not { } colors || _spreadWidth == ActualWidth)
+        if (_spread is not { } points || _spreadWidth == ActualWidth)
             return;
         _spreadWidth = ActualWidth;
-        var stops = new GradientStopCollection(colors.Select((c, i) => new GradientStop(c, (double)i / (colors.Count - 1))));
+        var stops = new GradientStopCollection(points.Select(p => new GradientStop(p.Color, p.Offset)));
         var brush = new LinearGradientBrush(stops, new Point(0, 0), new Point(Math.Max(1, ActualWidth), 0))
         {
             MappingMode = BrushMappingMode.Absolute,
@@ -137,6 +149,11 @@ public sealed class BarsVisualizer : FrameworkElement
 
     private void Step()
     {
+        if (!IsVisible)
+        {
+            _timer.Stop();
+            return;
+        }
         if (_levels.Length == 0)
             Resize();
         if (!_playing)
@@ -156,7 +173,7 @@ public sealed class BarsVisualizer : FrameworkElement
             settled &= Math.Abs(_levels[i] - _targets[i]) < 0.01;
         }
         if (_playing)
-            _phase += WavePhaseStep;
+            _phase += WavePhaseStep * (WaveCalmSpeed + WaveLoudSpeed * _levels.Average());
         InvalidateVisual();
         if (!_playing && settled)
             _timer.Stop();
@@ -179,7 +196,6 @@ public sealed class BarsVisualizer : FrameworkElement
             case BarsMode.BarsBottom: RenderBars(dc, fromBottom: true); break;
             case BarsMode.Wave: RenderWave(dc); break;
             case BarsMode.Spectrum: RenderSpectrum(dc); break;
-            case BarsMode.Dots: RenderDots(dc); break;
             case BarsMode.Mirror: RenderMirror(dc); break;
             case BarsMode.Led: RenderLed(dc); break;
             case BarsMode.Pixel: RenderPixel(dc); break;
@@ -199,21 +215,6 @@ public sealed class BarsVisualizer : FrameworkElement
             var h = Math.Max(BarWidth, height * _levels[i]);
             var y = fromBottom ? height - h : (height - h) / 2;
             dc.DrawRoundedRectangle(_brush, null, new Rect(OffsetX + i * (BarWidth + Gap), y, BarWidth, h), BarWidth / 2, BarWidth / 2);
-        }
-    }
-
-    private void RenderDots(DrawingContext dc)
-    {
-        var rows = Math.Max(3, (int)((ActualHeight + 1) / (DotSize + 1)));
-        for (var i = 0; i < _levels.Length; i++)
-        {
-            var lit = Math.Max(1, (int)Math.Round(rows * _levels[i]));
-            var x = OffsetX + i * (BarWidth + Gap) + BarWidth / 2;
-            for (var r = 0; r < lit; r++)
-            {
-                var y = ActualHeight - DotSize / 2 - r * (DotSize + 1);
-                dc.DrawEllipse(_brush, null, new Point(x, y), DotSize / 2, DotSize / 2);
-            }
         }
     }
 
@@ -331,14 +332,17 @@ public sealed class BarsVisualizer : FrameworkElement
         dc.Pop();
     }
 
-    // Две синусоиды с разной частотой; размах берётся из средних уровней.
+    // Две синусоиды с разной частотой: первая качается от низких частот (удары), вторая от остальных (голос, гитары).
+    // Размах от среднего по всем полосам почти не менялся, волна шла ровно, сколько бы ни гремела песня.
     private void RenderWave(DrawingContext dc)
     {
         var width = ActualWidth;
         var middle = ActualHeight / 2;
-        var amplitude = (ActualHeight / 2 - 2) * _levels.Average();
+        var lowBands = Math.Max(1, (int)(_levels.Length * WaveLowShare));
         for (var wave = 0; wave < 2; wave++)
         {
+            var bands = wave == 0 ? _levels.Take(lowBands) : _levels.Skip(lowBands);
+            var amplitude = (ActualHeight / 2 - 2) * bands.Max();
             var geometry = new StreamGeometry();
             using (var ctx = geometry.Open())
             {

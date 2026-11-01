@@ -11,7 +11,7 @@ namespace YtmBar.Shell;
 /// даже когда приложение не активно). Те же пункты показывает вкладка настроек в окне (<see cref="SettingsView"/>).
 /// </summary>
 public sealed class SettingsMenu(SettingsService settings, Action showWindow, Action exitApp, Action editBarsColors,
-    Action showHistory, Action showSettings, Action openDataFolder)
+    Action showHistory, Action showSettings, Action openDataFolder, Func<BarsMode, FrameworkElement?> barsPreview)
 {
     /// <summary>Раздел вкладки, под которым показана версия программы.</summary>
     public string AboutSectionTitle => "Программа";
@@ -42,7 +42,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
                 new Entry("Стеклянная тема", Children: GlassEntries(current)),
                 new Entry("Стандартная тема", Children: StandardEntries(current)),
             ]),
-            new SettingsSection("Полоски", BarsEntries(current)),
+            new SettingsSection("Визуализатор", BarsEntries(current)),
             new SettingsSection("Плеер",
             [
                 Toggle("Блок громкости на панели", current.ShowVolumeBlock, s => s with { ShowVolumeBlock = !s.ShowVolumeBlock }),
@@ -95,7 +95,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
     private IEnumerable<Entry> SettingsEntries()
     {
         var current = settings.Current;
-        yield return new Entry("Полоски", Children: BarsEntries(current));
+        yield return new Entry("Визуализатор", Children: BarsEntries(current));
         yield return ThemeGroup(current);
         yield return Toggle("Блок громкости на панели", current.ShowVolumeBlock, s => s with { ShowVolumeBlock = !s.ShowVolumeBlock });
         yield return Toggle("Включать клип, а не трек", current.ShowVideo, s => s with { ShowVideo = !s.ShowVideo });
@@ -104,28 +104,38 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
 
     private IReadOnlyList<SettingsEntry> BarsEntries(AppSettings current) =>
         [
-            Toggle("Свёрнуто", current.BarsCollapsed, s => s with { BarsCollapsed = !s.BarsCollapsed }),
+            StyleGroup(current.BarsMode),
             ColorGroup(current.BarsPalette),
-            Group("Вид", current.BarsMode, (s, v) => s with { BarsMode = v },
-                (BarsMode.Bars, "Столбики от середины"),
-                (BarsMode.BarsBottom, "Эквалайзер"),
-                (BarsMode.Spectrum, "Спектр"),
-                (BarsMode.Wave, "Волна"),
-                (BarsMode.Dots, "Точки"),
-                (BarsMode.Mirror, "Зеркальные столбики"),
-                (BarsMode.Led, "Сегменты LED"),
-                (BarsMode.Pixel, "Пиксели"),
-                (BarsMode.Scope, "Осциллограф")),
             Group("Ширина", current.BarsWidth, (s, v) => s with { BarsWidth = v },
                 (BarsWidth.Narrow, "Узкие"),
                 (BarsWidth.Medium, "Средние"),
                 (BarsWidth.Wide, "Широкие")),
-            Toggle("Двигаться под звук", current.BarsReactToSound, s => s with { BarsReactToSound = !s.BarsReactToSound }),
             Group("Место", current.BarsPlacement, (s, v) => s with { BarsPlacement = v },
                 (BarsPlacement.NearTray, "У трея"),
                 (BarsPlacement.NextToWidget, "Рядом с виджетом"),
                 (BarsPlacement.Hidden, "Не показывать")),
+            Entry.Separator,
+            Toggle("Уменьшить", current.BarsCollapsed, s => s with { BarsCollapsed = !s.BarsCollapsed }),
         ];
+
+    // Задержали курсор на стиле: рядом живой блок в этом стиле.
+    private Entry StyleGroup(BarsMode current)
+    {
+        (BarsMode Mode, string Text)[] styles =
+        [
+            (BarsMode.Bars, "Столбики от середины"),
+            (BarsMode.BarsBottom, "Эквалайзер"),
+            (BarsMode.Spectrum, "Спектр"),
+            (BarsMode.Wave, "Волна"),
+            (BarsMode.Mirror, "Зеркальные столбики"),
+            (BarsMode.Led, "Сегменты LED"),
+            (BarsMode.Pixel, "Пиксели"),
+            (BarsMode.Scope, "Осциллограф"),
+        ];
+        return new Entry("Стиль", Choice: true, Children: styles
+            .Select(s => new Entry(s.Text, current == s.Mode, () => settings.Update(x => x with { BarsMode = s.Mode }), Preview: () => barsPreview(s.Mode)))
+            .ToList());
+    }
 
     // Тема и настройки обеих: настраивать можно любую, даже пока выбрана другая, и они не сбрасывают друг друга.
     private Entry ThemeGroup(AppSettings current) => new("Оформление", Children:
@@ -178,8 +188,6 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
     private Entry ColorGroup(BarsPalette current)
     {
         var group = Group("Цвет", current, (s, v) => s with { BarsPalette = v },
-            (BarsPalette.Sunset, "Закат"),
-            (BarsPalette.YouTubeRed, "Красный YouTube"),
             (BarsPalette.Accent, "Цвет акцента Windows"),
             (BarsPalette.Mono, "Как текст панели"),
             (BarsPalette.Cover, "Из обложки"));
@@ -223,6 +231,8 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         };
         if (entry.Click is { } click)
             item.Click += (_, _) => click();
+        if (entry.Preview is { } preview)
+            HoverPreview.Attach(item, preview, PlacementMode.Right);
         foreach (var child in entry.Children ?? [])
             item.Items.Add(ToWpf(child));
         return item;
@@ -231,7 +241,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
 
 /// <summary>Пункт настроек. С <c>Choice</c> — выбор одного из вариантов; с <c>Checked</c> — переключатель; иначе действие.</summary>
 public sealed record SettingsEntry(string Text, bool? Checked = null, Action? Click = null, IReadOnlyList<SettingsEntry>? Children = null,
-    bool Enabled = true, bool Choice = false)
+    bool Enabled = true, bool Choice = false, Func<FrameworkElement?>? Preview = null)
 {
     public static readonly SettingsEntry Separator = new("-");
     public bool IsSeparator => Text == "-";

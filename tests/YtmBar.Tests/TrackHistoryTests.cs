@@ -20,6 +20,36 @@ public sealed class TrackHistoryTests
     }
 
     [Fact]
+    public void UndoDislike_ReturnsToSong_WhenSiteAlreadySwitched()
+    {
+        var h = With(S(Song, LikeStatus.Indifferent), S(Song, LikeStatus.Dislike), S(Other, LikeStatus.Indifferent));
+
+        var step = Assert.IsType<SetLikeStep>(h.UndoLatest(S(Other, LikeStatus.Indifferent)));
+
+        Assert.Equal(Song, step.VideoId);
+        Assert.Equal(LikeStatus.Indifferent, step.Target);
+        Assert.NotNull(step.ReturnToPlaylist);
+    }
+
+    [Fact]
+    public void Dislike_DoesNotAddSwitch_WhenSiteSkipsTheSong()
+    {
+        var h = With(S(Song, LikeStatus.Indifferent), S(Song, LikeStatus.Dislike), S(Other, LikeStatus.Indifferent));
+
+        Assert.DoesNotContain(h.Items, a => a.Kind == TrackActionKind.Switched);
+    }
+
+    [Fact]
+    public void UndoDislike_StaysOnSong_WhenItIsStillPlaying()
+    {
+        var h = With(S(Song, LikeStatus.Indifferent), S(Song, LikeStatus.Dislike));
+
+        var step = Assert.IsType<SetLikeStep>(h.UndoLatest(S(Song, LikeStatus.Dislike)));
+
+        Assert.Null(step.ReturnToPlaylist);
+    }
+
+    [Fact]
     public void Like_IsRecorded_AndUndoReturnsPreviousMark()
     {
         var h = With(S(Song, LikeStatus.Indifferent), S(Song, LikeStatus.Like));
@@ -38,7 +68,7 @@ public sealed class TrackHistoryTests
 
         var step = h.Undo(dislike.Id, S(Other, LikeStatus.Indifferent));
 
-        Assert.Equal(new SetLikeStep(Song, LikeStatus.Like, IsCurrent: false), step);
+        Assert.Equal(new SetLikeStep(Song, LikeStatus.Like, IsCurrent: false, ReturnToPlaylist: ""), step);
     }
 
     [Fact]

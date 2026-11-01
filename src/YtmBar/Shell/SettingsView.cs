@@ -175,6 +175,8 @@ public sealed class SettingsView : UserControl
     {
         var pill = new ToggleButton { Content = option.Text, IsChecked = option.Checked == true, Style = (Style)FindResource("SettingsPill") };
         OnToggled(pill, () => Invoke(option));
+        if (option.Preview is { } preview)
+            HoverPreview.Attach(pill, preview, PlacementMode.Top);
         return pill;
     }
 

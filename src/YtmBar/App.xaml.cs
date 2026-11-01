@@ -25,6 +25,7 @@ public partial class App : Application
     private PlayerBridge? _player;
     private bool _restored;
     private bool _resumeMini;
+    private bool _autostartApplied;
     private bool _errorShown;
 
     protected override async void OnStartup(StartupEventArgs e)
@@ -61,12 +62,13 @@ public partial class App : Application
         _settings = new SettingsService(store);
         _session = new SessionTracker(_settings.Current.LastSession, DateTime.Now);
         SessionEnding += (_, _) => SaveExactSession();
-        Autostart.Apply(_settings.Current.StartWithWindows);
+        _autostartApplied = _settings.Current.StartWithWindows;
+        Autostart.Apply(_autostartApplied);
         _settings.Changed += OnSettingsChanged;
 
         _window = new MainWindow();
         var menu = new SettingsMenu(_settings, ShowMainWindow, ExitApp, () => BarsColorsWindow.Edit(_settings),
-            ToggleHistory, ShowSettingsPage, OpenDataFolder);
+            ToggleHistory, ShowSettingsPage, OpenDataFolder, mode => _taskbar?.BarsPreview(mode));
         _window.AttachSettings(menu, _settings);
         _tray = new TrayIcon(ShowMainWindow, menu);
         _flyout = new FlyoutWindow(new FlyoutActions(ShowMainWindow, ToggleMiniAsync, UndoAsync), _settings);
@@ -109,6 +111,10 @@ public partial class App : Application
                     ShowSettingsPage();
                 else if (command == PageCommand.ToggleMiniOnTop)
                     await ToggleMiniOnTopAsync();
+                else if (command == PageCommand.ReactLike)
+                    _taskbar.ShowReaction(LikeStatus.Like);
+                else if (command == PageCommand.ReactDislike)
+                    _taskbar.ShowReaction(LikeStatus.Dislike);
             };
         };
         _window.PageLoaded += async (_, _) => await OnPageLoadedAsync();
@@ -206,6 +212,7 @@ public partial class App : Application
             return;
         await _player.SetAudioOnlyAsync(!_settings.Current.ShowVideo);
         await _player.SetGlassPageAsync(_settings.Current is { GlassWidgets: true, GlassPage: true });
+        await _player.SetAccentAsync(_taskbar?.AccentHex ?? "");
         // Последний трек открывается один раз за запуск: на паузе и с той же секунды.
         if (!_restored && _settings.Current.LastSession is { IsValid: true } last)
         {
@@ -223,7 +230,11 @@ public partial class App : Application
 
     private async void OnSettingsChanged(object? sender, AppSettings settings)
     {
-        Autostart.Apply(settings.StartWithWindows);
+        if (settings.StartWithWindows != _autostartApplied)
+        {
+            _autostartApplied = settings.StartWithWindows;
+            Autostart.Apply(_autostartApplied);
+        }
         if (_player is not null)
         {
             await _player.SetAudioOnlyAsync(!settings.ShowVideo);
@@ -276,7 +287,7 @@ public partial class App : Application
         await _player.SetMiniOnTopAsync(onTop);
     }
 
-    // Кнопка в левом верхнем углу мини-экрана: забыть место и размер, вернуть над виджет.
+    // Кнопка в левом верхнем углу мини-экрана: забыть место и размер, вернуть на место по умолчанию.
     private void ResetMini()
     {
         _settings?.SaveQuietly(s => s with { MiniLeft = null, MiniTop = null, MiniWidth = null, MiniHeight = null });
@@ -309,6 +320,8 @@ public partial class App : Application
                 break;
             case SetLikeStep like:
                 await player.SetLikeAsync(like.VideoId, like.Target);
+                if (like.ReturnToPlaylist is { } playlist)
+                    await player.PlayTrackAsync(like.VideoId, playlist);
                 break;
         }
     }
@@ -369,7 +382,7 @@ public partial class App : Application
     {
         // Страница одна на окно: мини-экран и обычное окно не могут быть видны вместе. Мини-экран уступает место
         // и возвращается, когда окно закроют.
-        _resumeMini = _window?.IsMini == true;
+        _resumeMini |= _window?.IsMini == true;
         await ExitMiniAsync();
         _window?.ShowFromTray();
     }

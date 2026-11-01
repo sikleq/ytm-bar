@@ -85,7 +85,6 @@ public sealed class PlayerStateTests
         Assert.Equal(42, s.Position);
         Assert.Equal(200, s.Duration);
         Assert.True(s.HasTrack);
-        Assert.True(s.SignedIn);
     }
 
     [Fact]
@@ -96,7 +95,7 @@ public sealed class PlayerStateTests
 
         Assert.NotNull(s);
         Assert.Equal(LikeStatus.Dislike, s.Like);
-        Assert.True(s.HasVideo && s.VideoMode && s.MixActive && s.Autoplay && s.Mini);
+        Assert.True(s.HasVideo && s.MixActive && s.Mini);
     }
 
     [Fact]

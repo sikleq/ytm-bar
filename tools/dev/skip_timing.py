@@ -58,6 +58,6 @@ with sync_playwright() as p:
         page.wait_for_timeout(1500)
     page.evaluate(f"window.__ytmBar.restore({json.dumps({'videoId': start['videoId'], 'playlistId': start['playlistId'], 'position': start['position']})})")
     page.wait_for_timeout(4000)
-    page.evaluate("(() => { const s = window.__ytmBar.state(); if (s.playing) window.__ytmBar.playPause(); document.querySelector('#movie_player video').muted = false; })()")
+    page.evaluate("(() => { const s = window.__ytmBar.state(); document.querySelector('#movie_player').pauseVideo(); document.querySelector('#movie_player video').muted = false; })()")
     page.wait_for_timeout(1000)
     print("конец:", json.dumps(page.evaluate("(() => { const s = window.__ytmBar.state(); return { title: s.title, playing: s.playing, muted: s.muted, volume: s.volume }; })()"), ensure_ascii=False))

@@ -11,6 +11,26 @@ public sealed class MiniPlacementTests
         new() { MiniLeft = left, MiniTop = top, MiniWidth = width, MiniHeight = height };
 
     [Fact]
+    public void KeepBottom_GrowsUp_WhenWindowGetsTaller() =>
+        Assert.Equal(new PixelRect(100, 700, 384, 300), MiniPlacement.KeepBottom(new PixelRect(100, 800, 384, 300), oldHeight: 200));
+
+    [Fact]
+    public void KeepBottom_ShrinksDown_WhenWindowGetsShorter() =>
+        Assert.Equal(new PixelRect(100, 900, 384, 200), MiniPlacement.KeepBottom(new PixelRect(100, 800, 384, 200), oldHeight: 300));
+
+    [Fact]
+    public void InsideArea_PullsWindowUp_WhenItRunsUnderTaskbar() =>
+        Assert.Equal(new PixelRect(100, 732, 384, 300), MiniPlacement.InsideArea(new PixelRect(100, 800, 384, 300), OneMonitor[0]));
+
+    [Fact]
+    public void InsideArea_ShowsTop_WhenWindowIsTallerThanArea() =>
+        Assert.Equal(0, MiniPlacement.InsideArea(new PixelRect(100, 800, 384, 2000), OneMonitor[0]).Top);
+
+    [Fact]
+    public void InsideArea_KeepsWindow_WhenItFits() =>
+        Assert.Equal(new PixelRect(100, 100, 384, 300), MiniPlacement.InsideArea(new PixelRect(100, 100, 384, 300), OneMonitor[0]));
+
+    [Fact]
     public void Choose_UsesAboveWidget_WhenNothingSaved() =>
         Assert.Equal(AboveWidget, MiniPlacement.Choose(Saved(), AboveWidget, OneMonitor));
 

@@ -7,9 +7,6 @@ namespace YtmBar.Core;
 
 public enum BarsPalette
 {
-    /// <summary>Розовый → оранжевый.</summary>
-    Sunset,
-    YouTubeRed,
     /// <summary>Цвет акцента Windows.</summary>
     Accent,
     /// <summary>Цвет текста панели задач.</summary>
@@ -30,8 +27,6 @@ public enum BarsMode
     Wave,
     /// <summary>Залитая кривая спектра.</summary>
     Spectrum,
-    /// <summary>Столбики из точек.</summary>
-    Dots,
     /// <summary>Столбики над серединой и их бледное отражение под ней.</summary>
     Mirror,
     /// <summary>Индикатор из сегментов: зелёные, жёлтые, красные сверху.</summary>
@@ -75,7 +70,7 @@ public sealed record AppSettings
 
     public bool StartWithWindows { get; init; } = true;
 
-    public BarsPalette BarsPalette { get; init; } = BarsPalette.Sunset;
+    public BarsPalette BarsPalette { get; init; } = BarsPalette.Cover;
 
     public BarsMode BarsMode { get; init; } = BarsMode.Bars;
 
@@ -83,14 +78,14 @@ public sealed record AppSettings
 
     public BarsWidth BarsWidth { get; init; } = BarsWidth.Narrow;
 
-    /// <summary>Свои цвета полосок: 1–6 цветов через запятую, «FF5C93,FFB35C» (см. <see cref="CoverColors.Parse"/>).</summary>
+    /// <summary>Свои цвета полосок: 1–6 цветов и их длины, «FF5C93,FFB35C|30,70» (см. <see cref="ColorSpread"/>).</summary>
     public string BarsCustomColors { get; init; } = "FF5C93,FFB35C";
 
-    /// <summary>Полоски свёрнуты в маленькую кнопку; клик по ней разворачивает обратно.</summary>
-    public bool BarsCollapsed { get; init; }
+    /// <summary>Сохранённые наборы своих цветов, до 5, через «;» (см. <see cref="ColorProfiles"/>). Строка: настройки сравниваются по значению.</summary>
+    public string BarsColorProfiles { get; init; } = "";
 
-    /// <summary>Полоски двигаются под звук из колонок, а не случайно.</summary>
-    public bool BarsReactToSound { get; init; } = true;
+    /// <summary>Полоски уменьшены до маленькой кнопки; клик по ней возвращает размер.</summary>
+    public bool BarsCollapsed { get; init; }
 
     /// <summary>Тема блоков на панели задач: стеклянная; выключено — стандартная, плоская.</summary>
     public bool GlassWidgets { get; init; } = true;
@@ -122,12 +117,12 @@ public sealed record AppSettings
 
     public LastSession? LastSession { get; init; }
 
-    /// <summary>Куда пользователь перетащил мини-экран клипа (пиксели экрана); null: над виджетом.</summary>
+    /// <summary>Куда пользователь перетащил мини-экран клипа (пиксели экрана); null: у левого края над панелью.</summary>
     public int? MiniLeft { get; init; }
 
     public int? MiniTop { get; init; }
 
-    /// <summary>Размер мини-экрана после растягивания (пиксели); null: обычный 240×135.</summary>
+    /// <summary>Размер мини-экрана после растягивания (пиксели); null: обычный 328×190.</summary>
     public int? MiniWidth { get; init; }
 
     public int? MiniHeight { get; init; }
@@ -145,6 +140,25 @@ public sealed record AppSettings
 
     /// <summary>Булавка: окно плеера не закрывается при клике мимо.</summary>
     public bool FlyoutPinned { get; init; }
+}
+
+/// <summary>Сохранённые наборы своих цветов визуализатора.</summary>
+public static class ColorProfiles
+{
+    public const int Max = 5;
+
+    public static IReadOnlyList<string> Parse(string saved) =>
+        saved.Split(';', StringSplitOptions.RemoveEmptyEntries).Where(p => CoverColors.Parse(p).Count > 0).Take(Max).ToList();
+
+    /// <summary>Добавить набор; такой же уже есть или мест нет — список прежний.</summary>
+    public static string Add(string saved, string colors)
+    {
+        var list = Parse(saved);
+        return list.Count >= Max || list.Contains(colors) ? saved : string.Join(";", list.Append(colors));
+    }
+
+    public static string Remove(string saved, int index) =>
+        string.Join(";", Parse(saved).Where((_, i) => i != index));
 }
 
 /// <summary>Прямоугольник в пикселях экрана.</summary>
@@ -166,10 +180,6 @@ public static class MiniPlacement
     /// <summary>Доля мини-экрана, которая должна остаться на каком-то мониторе, чтобы взять сохранённое место.</summary>
     public const double MinVisibleShare = 0.6;
 
-    /// <summary>
-    /// Сохранённое место, если мини-экран там хотя бы на 60% виден на одном из мониторов
-    /// (монитор могли отключить), иначе место над виджетом.
-    /// </summary>
     public const int MinWidth = 240;
     public const int MaxWidth = 1280;
 
@@ -187,6 +197,17 @@ public static class MiniPlacement
             return aboveWidget with { Width = size.Item1, Height = size.Item2 };
         return VisibleOr(new PixelRect(left, top, size.Item1, size.Item2), aboveWidget, workAreas);
     }
+
+    /// <summary>Окно сдвинуто внутрь рабочей области. Если не помещается, виден его верх.</summary>
+    public static PixelRect InsideArea(PixelRect window, PixelRect area) => window with
+    {
+        Left = Math.Max(area.Left, Math.Min(window.Left, area.Right - window.Width)),
+        Top = Math.Max(area.Top, Math.Min(window.Top, area.Bottom - window.Height)),
+    };
+
+    /// <summary>Окно поменяло высоту: низ остаётся на месте, меняется верх.</summary>
+    public static PixelRect KeepBottom(PixelRect window, int oldHeight) =>
+        window with { Top = window.Top + oldHeight - window.Height };
 
     /// <summary>Сохранённое место окна, если оно хотя бы на 60% видно на каком-то мониторе, иначе запасное.</summary>
     public static PixelRect VisibleOr(PixelRect saved, PixelRect fallback, IEnumerable<PixelRect> workAreas)
@@ -225,7 +246,7 @@ public sealed class SettingsStore(string path)
             return new AppSettings();
         try
         {
-            var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Options) ?? new AppSettings();
+            var settings = JsonSerializer.Deserialize<AppSettings>(Migrate(File.ReadAllText(path)), Options) ?? new AppSettings();
             return settings.LastSession is { IsValid: false } ? settings with { LastSession = null } : settings;
         }
         catch (Exception ex) when (ex is JsonException or IOException or NotSupportedException or UnauthorizedAccessException)
@@ -233,6 +254,13 @@ public sealed class SettingsStore(string path)
             Log.Warn($"Настройки не прочитались ({ex.Message}), беру значения по умолчанию");
             return new AppSettings();
         }
+    }
+
+    // Варианты, убранные из настроек 01.11.2026. Неизвестное значение сбросило бы все настройки разом.
+    private static string Migrate(string json)
+    {
+        json = Regex.Replace(json, "(\"BarsPalette\"\\s*:\\s*)\"(Sunset|YouTubeRed)\"", "$1\"Cover\"");
+        return Regex.Replace(json, "(\"BarsMode\"\\s*:\\s*)\"Dots\"", "$1\"Pixel\"");
     }
 
     /// <summary>Пишет во временный файл и подменяет, чтобы обрыв питания не оставил полфайла.</summary>

@@ -119,10 +119,10 @@ with sync_playwright() as pw:
                 y += 42
         sheet.save(HERE / "skip_rapid.png")
     finally:
-        pg.evaluate("(() => { const s = window.__ytmBar.state(); if (s.playing) window.__ytmBar.playPause(); })()")
+        pg.evaluate("(() => { const s = window.__ytmBar.state(); document.querySelector('#movie_player').pauseVideo(); })()")
         pg.wait_for_timeout(800)
         pg.evaluate(f"window.__ytmBar.restore({json.dumps({'videoId': st['videoId'], 'playlistId': st['playlistId'], 'position': st['position']})})")
         pg.wait_for_timeout(4000)
-        pg.evaluate("(() => { const s = window.__ytmBar.state(); if (s.playing) window.__ytmBar.playPause(); document.querySelector('#movie_player video').muted = false; })()")
+        pg.evaluate("(() => { const s = window.__ytmBar.state(); document.querySelector('#movie_player').pauseVideo(); document.querySelector('#movie_player video').muted = false; })()")
         pg.wait_for_timeout(800)
         print("конец:", json.dumps(pg.evaluate("(() => { const s = window.__ytmBar.state(); return [s.title, s.playing, s.muted, s.volume]; })()"), ensure_ascii=False))

@@ -26,6 +26,10 @@ public partial class TaskbarWidget : TaskbarChildWindow
     private static readonly Duration Fade = new(TimeSpan.FromMilliseconds(120));
 
     private readonly WidgetActions _actions;
+    private static readonly Duration ProgressGlide = TimeSpan.FromSeconds(1);
+    private const double ProgressMaxGlide = 0.05;
+    private const int ProgressFramesPerSecond = 15;
+    private double _blockRadius;
     private PlayerBridge? _player;
     private PlayerState _state = PlayerState.Empty;
     private string _coverUrl = "";
@@ -38,6 +42,8 @@ public partial class TaskbarWidget : TaskbarChildWindow
         InitializeComponent();
         _actions = actions;
         _coverWait.Tick += (_, _) => CoverSettled();
+        HoldSeekButton.Attach(PreviousButton, -1, () => _state, position => Run(p => p.SeekAsync(position)));
+        HoldSeekButton.Attach(NextButton, 1, () => _state, position => Run(p => p.SeekAsync(position)));
         // Подсказка показывается и у неактивной кнопки клипа, чтобы было понятно, почему она серая.
         ToolTipService.SetShowOnDisabled(ClipButton, true);
         SetCompact(true);
@@ -50,6 +56,7 @@ public partial class TaskbarWidget : TaskbarChildWindow
     {
         _state = state;
         ShowPlaying(state.Playing);
+        ShowProgress(state);
         UpdateMarquee();
         SetCover(state.Artwork);
         if (!_coverLoading)
@@ -91,12 +98,31 @@ public partial class TaskbarWidget : TaskbarChildWindow
         SolidColorBrush Tint(byte alpha) => new(Color.FromArgb(alpha, ink.R, ink.G, ink.B));
         Resources["Fg"] = new SolidColorBrush(ink);
         Resources["FgSubtle"] = Tint(0xB3);
-        Resources["Block"] = Tint(0x12);
-        Resources["BlockHover"] = Tint(0x1C);
         Resources["Hover"] = Tint(0x1F);
         Resources["Pressed"] = Tint(0x12);
         Resources["CoverBack"] = Tint(0x33);
         Apply(_state);
+    }
+
+    // Позиция приходит раз в секунду: линия доезжает до неё плавно. Перемотка и новая песня ставят сразу.
+    private void ShowProgress(PlayerState state)
+    {
+        var to = SeekPosition.Fraction(state.Position, state.Duration);
+        var from = ProgressScale.ScaleX;
+        if (state.Playing && to >= from && to - from < ProgressMaxGlide)
+        {
+            var glide = new DoubleAnimation(to, ProgressGlide);
+            Timeline.SetDesiredFrameRate(glide, ProgressFramesPerSecond);
+            ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, glide);
+            return;
+        }
+        ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        ProgressScale.ScaleX = to;
+    }
+
+    private void ClipProgress()
+    {
+        ProgressLayer.Clip = new RectangleGeometry(new Rect(0, 0, ProgressLayer.ActualWidth, ProgressLayer.ActualHeight), _blockRadius, _blockRadius);
     }
 
     /// <summary>Вид блоков по выбранной теме.</summary>
@@ -106,6 +132,8 @@ public partial class TaskbarWidget : TaskbarChildWindow
         Resources["BlockHover"] = look.BlockHover;
         var theme = look.Theme;
         var radius = new CornerRadius(theme.Radius);
+        _blockRadius = theme.Radius;
+        ClipProgress();
         var edge = new Thickness(look.Edge is null ? 0 : 1);
         foreach (var block in new[] { Info, ControlsBlock })
         {
@@ -118,11 +146,6 @@ public partial class TaskbarWidget : TaskbarChildWindow
         ControlsBlock.Padding = new Thickness(theme.ContentInset, 0, theme.ContentInset, 0);
         TextPanel.Margin = new Thickness(0, 0, theme.ContentInset * 2, 0);
     }
-
-    /// <summary>Тот же цвет блока, что у виджета: полоски оформлены так же.</summary>
-    public Brush BlockBrush => (Brush)Resources["Block"];
-
-    public Brush BlockHoverBrush => (Brush)Resources["BlockHover"];
 
     private void SetCompact(bool compact)
     {
@@ -323,6 +346,8 @@ public partial class TaskbarWidget : TaskbarChildWindow
     private async void OnClip(object sender, RoutedEventArgs e) => await _actions.ToggleMini();
 
     private void OnHistory(object sender, RoutedEventArgs e) => _actions.ToggleHistory();
+
+    private void OnCopyLink(object sender, RoutedEventArgs e) => TrackLink.Copy(CopyButton, _state.VideoId);
 
     private async Task Run(Func<PlayerBridge, Task<bool>> command)
     {

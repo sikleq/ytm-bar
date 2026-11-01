@@ -30,12 +30,9 @@ public sealed record PlayerState(
     int Position,
     int Duration,
     string PlaylistId,
-    bool SignedIn,
     LikeStatus Like = LikeStatus.Unknown,
     bool HasVideo = false,
-    bool VideoMode = false,
     bool MixActive = false,
-    bool Autoplay = false,
     bool Mini = false,
     int Volume = 0,
     bool Muted = false,
@@ -48,7 +45,7 @@ public sealed record PlayerState(
 
     public IReadOnlyList<MixChip> MixChips => Chips ?? [];
 
-    public static PlayerState Empty { get; } = new("", "", "", "", false, 0, 0, "", false);
+    public static PlayerState Empty { get; } = new("", "", "", "", false, 0, 0, "");
 
     public bool HasTrack => YtmUrls.IsValidVideoId(VideoId) && Title.Length > 0;
 
@@ -76,12 +73,9 @@ public sealed record PlayerState(
                 Int(root, "position"),
                 Int(root, "duration"),
                 Str(root, "playlistId"),
-                Bool(root, "signedIn"),
                 ParseLike(Str(root, "likeStatus")),
                 Bool(root, "hasVideo"),
-                Bool(root, "videoMode"),
                 Bool(root, "mixActive"),
-                Bool(root, "autoplay"),
                 Bool(root, "mini"),
                 Math.Clamp(Int(root, "volume"), 0, 100),
                 Bool(root, "muted"),

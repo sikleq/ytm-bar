@@ -14,8 +14,9 @@ namespace YtmBar.Shell;
 public sealed class MarqueeText : Panel
 {
     private const double FadeDip = 14;
-    // Кадров столько же, сколько точек в секунду бежит текст: шаг в целый пиксель, буквы не размываются.
-    private const int FramesPerSecond = 30;
+    // Текст движется малыми долями пикселя: шаг в целый пиксель при 30 кадрах дёргался, стоило одному кадру опоздать
+    // (просьба владельца 01.11.2026).
+    private const int FramesPerSecond = 60;
     private static readonly TimeSpan EdgeFade = TimeSpan.FromMilliseconds(400);
 
     private readonly TextBlock _first = new();
@@ -124,8 +125,8 @@ public sealed class MarqueeText : Panel
         _rightEdge.Offset = 1 - fade;
         OpacityMask = _mask;
         // Текст снимается в картинку один раз, дальше она только сдвигается: иначе каждый кадр раскладывались бы все буквы.
-        _first.CacheMode = new BitmapCache { SnapsToDevicePixels = true };
-        _second.CacheMode = new BitmapCache { SnapsToDevicePixels = true };
+        _first.CacheMode = new BitmapCache();
+        _second.CacheMode = new BitmapCache();
 
         var shift = Track(plan);
         shift.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(plan.Hold)));

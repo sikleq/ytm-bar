@@ -49,6 +49,8 @@ public sealed record BlockLook(BlockTheme Theme, Brush Block, Brush BlockHover, 
             {
                 blobs[i].BeginAnimation(RadialGradientBrush.CenterProperty, Float(LavaLamp.Paths[i]));
                 blobs[i].BeginAnimation(RadialGradientBrush.GradientOriginProperty, Float(LavaLamp.Paths[i]));
+                blobs[i].BeginAnimation(RadialGradientBrush.RadiusXProperty, Swing(LavaLamp.Widths[i]));
+                ((RotateTransform)blobs[i].RelativeTransform).BeginAnimation(RotateTransform.AngleProperty, Swing(LavaLamp.Tilts[i]));
             }
         }
         return new BlockLook(
@@ -65,7 +67,22 @@ public sealed record BlockLook(BlockTheme Theme, Brush Block, Brush BlockHover, 
         {
             blob.BeginAnimation(RadialGradientBrush.CenterProperty, null);
             blob.BeginAnimation(RadialGradientBrush.GradientOriginProperty, null);
+            blob.BeginAnimation(RadialGradientBrush.RadiusXProperty, null);
+            blob.RelativeTransform.BeginAnimation(RotateTransform.AngleProperty, null);
         }
+    }
+
+    private static DoubleAnimation Swing(LavaSwing swing)
+    {
+        var animation = new DoubleAnimation(swing.Low, swing.High, swing.Period / 2)
+        {
+            AutoReverse = true,
+            RepeatBehavior = RepeatBehavior.Forever,
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
+            BeginTime = -TimeSpan.FromTicks(LavaClock.Elapsed.Ticks % swing.Period.Ticks),
+        };
+        Timeline.SetDesiredFrameRate(animation, LavaFramesPerSecond);
+        return animation;
     }
 
     private static PointAnimationUsingKeyFrames Float(LavaPath path)
@@ -97,24 +114,28 @@ public sealed record BlockLook(BlockTheme Theme, Brush Block, Brush BlockHover, 
             return [];
         var was = LavaLamp.Colors(previous);
         return LavaLamp.Colors(coverColors)
-            .Select((color, i) => Blob(color, i < was.Count ? was[i] : null, alpha.Left, ToPoint(LavaLamp.Paths[i].At(LavaClock.Elapsed))))
+            .Select((color, i) => Blob(color, i < was.Count ? was[i] : null, alpha.Left, ToPoint(LavaLamp.Paths[i].At(LavaClock.Elapsed)),
+                LavaLamp.Widths[i].At(LavaClock.Elapsed), LavaLamp.Tilts[i].At(LavaClock.Elapsed)))
             .ToList();
     }
 
     private static Point ToPoint((double X, double Y) point) => new(point.X, point.Y);
 
-    // Плотная середина и мягкий край: пятно видно как каплю, а не как общую дымку.
-    private static RadialGradientBrush Blob(Rgb color, Rgb? was, byte alpha, Point center) => new(
+    // Плотная середина и край, сходящий на нет плавно: без ступеньки посередине полоса выглядит светом, а не столбом.
+    private static RadialGradientBrush Blob(Rgb color, Rgb? was, byte alpha, Point center, double width, double tilt) => new(
         [
             Stop(color, was, alpha, 0),
-            Stop(color, was, (byte)(alpha * 0.62), 0.5),
+            Stop(color, was, (byte)(alpha * 0.85), 0.25),
+            Stop(color, was, (byte)(alpha * 0.45), 0.55),
+            Stop(color, was, (byte)(alpha * 0.12), 0.8),
             new GradientStop(Tinted(color, 0), 1),
         ])
     {
         Center = center,
         GradientOrigin = center,
-        RadiusX = 0.3,
+        RadiusX = width,
         RadiusY = 1.0,
+        RelativeTransform = new RotateTransform(tilt, 0.5, 0.5),
     };
 
     private static GradientStop Stop(Rgb color, Rgb? was, byte alpha, double offset)
@@ -187,13 +208,14 @@ public sealed record BlockLook(BlockTheme Theme, Brush Block, Brush BlockHover, 
         RadiusY = 0.45,
     };
 
-    // Свет падает сверху слева: там контур ярче всего, снизу справа отражённый свет слабее, посередине почти нет.
+    // Свет падает сверху слева: там контур ярче всего, снизу справа слабее. Посередине контур не гаснет: цвет под стеклом был бы
+    // ярче него, глаз шёл бы по соседней строке пикселей, и прямой край казался изогнутым (жалоба владельца 01.11.2026).
     private static Brush EdgeBrush() => Frozen(new LinearGradientBrush(
         [
-            new GradientStop(White(0xD0), 0),
-            new GradientStop(White(0x18), 0.45),
-            new GradientStop(White(0x18), 0.6),
-            new GradientStop(White(0x80), 1),
+            new GradientStop(White(0xC0), 0),
+            new GradientStop(White(0x70), 0.45),
+            new GradientStop(White(0x70), 0.6),
+            new GradientStop(White(0x98), 1),
         ],
         new Point(0, 0), new Point(1, 1)));
 

@@ -10,7 +10,7 @@ public sealed record MarqueePlan(double Distance, TimeSpan Hold, TimeSpan Total)
 public static class Marquee
 {
     public const double Gap = 36;
-    private const double DipPerSecond = 30;
+    private const double DipPerSecond = 26;
     private static readonly TimeSpan HoldTime = TimeSpan.FromSeconds(2.5);
 
     /// <returns>Путь по кругу; null, если текст помещается и бежать незачем.</returns>

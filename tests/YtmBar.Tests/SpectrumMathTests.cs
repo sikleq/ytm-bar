@@ -41,6 +41,54 @@ public sealed class SpectrumMathTests
         Assert.InRange(high - low, 20, 34);
     }
 
+    private static double[] Levels(BandContrast contrast, double db, double referenceDb)
+    {
+        var levels = new double[1];
+        contrast.Apply([db], referenceDb, levels);
+        return levels;
+    }
+
+    [Fact]
+    public void BandContrast_MovesFar_OnBeatsOfDenseSong()
+    {
+        // Плотная песня: полоса ходит между -20 и -8 дБ. По общей шкале это 29% высоты.
+        var contrast = new BandContrast();
+        var low = 0.0;
+        var high = 0.0;
+        for (var frame = 0; frame < 60; frame++)
+        {
+            var level = Levels(contrast, frame % 2 == 0 ? -20 : -8, -6)[0];
+            if (frame % 2 == 0)
+                low = level;
+            else
+                high = level;
+        }
+
+        Assert.True(high - low > 0.5, $"тихо {low:F2}, громко {high:F2}");
+    }
+
+    [Fact]
+    public void BandContrast_StaysLow_WhenBandIsFarBelowReference()
+    {
+        // Почти пустая часть спектра: шум 3 дБ на -44 дБ не должен прыгать во всю высоту.
+        var contrast = new BandContrast();
+        var top = 0.0;
+        for (var frame = 0; frame < 60; frame++)
+            top = Math.Max(top, Levels(contrast, frame % 2 == 0 ? -47 : -44, -6)[0]);
+
+        Assert.True(top < 0.1, $"уровень {top:F2}");
+    }
+
+    [Fact]
+    public void BandContrast_DoesNotJump_WhenSoundIsSteady()
+    {
+        // Ровный звук с дрожью 1 дБ остаётся почти ровным: размах меньше минимального.
+        var contrast = new BandContrast();
+        var levels = Enumerable.Range(0, 60).Select(f => Levels(contrast, f % 2 == 0 ? -10 : -11, -6)[0]).ToList();
+
+        Assert.True(levels.Max() - levels.Min() < 0.15, $"разброс {levels.Max() - levels.Min():F2}");
+    }
+
     [Fact]
     public void ToBandsDb_GivesSilenceFloor_WhenNoSound()
     {

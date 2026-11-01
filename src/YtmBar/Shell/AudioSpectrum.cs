@@ -38,6 +38,7 @@ public sealed class AudioSpectrum(Func<uint?> targetProcessId) : IDisposable
     private DateTime _nextTry = DateTime.MinValue;
     private long _lastSoundTicks;
     private double _referenceDb = -30;
+    private readonly BandContrast _contrast = new();
     private bool _disposed;
 
     /// <summary>Звук идёт: не нулевые данные приходили за последние полсекунды.</summary>
@@ -67,8 +68,7 @@ public sealed class AudioSpectrum(Func<uint?> targetProcessId) : IDisposable
         foreach (var db in bandsDb)
             loudest = Math.Max(loudest, db);
         _referenceDb = SpectrumMath.NextReference(_referenceDb, loudest);
-        for (var i = 0; i < levels.Length; i++)
-            levels[i] = SpectrumMath.Level(bandsDb[i], _referenceDb);
+        _contrast.Apply(bandsDb, _referenceDb, levels);
         return true;
     }
 

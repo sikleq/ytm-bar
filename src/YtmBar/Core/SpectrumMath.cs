@@ -1,5 +1,41 @@
 namespace YtmBar.Core;
 
+/// <summary>
+/// Движение полос под музыку. Плотно сведённая песня держит каждую полосу почти на одной громкости: удар в 6 дБ при шкале
+/// 42 дБ двигал полосу на 14% высоты, и полоски казались стоящими (жалоба владельца 01.11.2026). Поэтому у каждой полосы
+/// свой недавний размах громкости: внутри него уровень меняется от <see cref="RestShare"/> до 1, а общая шкала задаёт потолок,
+/// чтобы пустая часть спектра не прыгала от шума.
+/// </summary>
+public sealed class BandContrast
+{
+    /// <summary>Какая часть потолка остаётся у полосы в самой тихой точке её размаха.</summary>
+    public const double RestShare = 0.2;
+    /// <summary>Размах меньше этого считается ровным звуком, а не движением: иначе дрожь в 1 дБ шла бы на всю высоту.</summary>
+    public const double MinSpanDb = 9;
+    private const double DriftDbPerFrame = 0.12;
+
+    private double[] _floor = [];
+    private double[] _ceiling = [];
+
+    public void Apply(ReadOnlySpan<double> bandsDb, double referenceDb, Span<double> levels)
+    {
+        if (_floor.Length != bandsDb.Length)
+        {
+            _floor = bandsDb.ToArray();
+            _ceiling = bandsDb.ToArray();
+        }
+        for (var i = 0; i < bandsDb.Length; i++)
+        {
+            var db = bandsDb[i];
+            _floor[i] = Math.Min(db, _floor[i] + DriftDbPerFrame);
+            _ceiling[i] = Math.Max(db, _ceiling[i] - DriftDbPerFrame);
+            var span = Math.Max(_ceiling[i] - _floor[i], MinSpanDb);
+            var motion = Math.Clamp((db - _floor[i]) / span, 0, 1);
+            levels[i] = SpectrumMath.Level(db, referenceDb) * (RestShare + (1 - RestShare) * motion);
+        }
+    }
+}
+
 /// <summary>Перевод спектра (амплитуды бинов FFT) в уровни 0..1 для N полос. Чистая математика, без звука.</summary>
 public static class SpectrumMath
 {

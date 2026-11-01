@@ -50,8 +50,8 @@ Name: "desktopicon"; Description: "Значок на рабочем столе";
 Name: "autostart"; Description: "Запускать вместе с Windows (в трей)"; Flags: unchecked
 ; Тема блоков на панели задач. Ответ записывается рядом с exe, программа читает его при первом запуске; дальше тему
 ; и настройки обеих тем меняют в меню настроек, раздел «Оформление».
-Name: "theme_glass"; Description: "Стеклянная"; GroupDescription: "Тема виджета на панели задач:"; Flags: exclusive
-Name: "theme_standard"; Description: "Стандартная"; GroupDescription: "Тема виджета на панели задач:"; Flags: exclusive unchecked
+Name: "theme_glass"; Description: "Стеклянная"; GroupDescription: "Тема виджета на панели задач:"; Flags: exclusive; Check: IsFreshInstall
+Name: "theme_standard"; Description: "Стандартная"; GroupDescription: "Тема виджета на панели задач:"; Flags: exclusive unchecked; Check: IsFreshInstall
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -102,12 +102,28 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: 
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueName: "YtmBar"; Flags: uninsdeletevalue dontcreatekey
 
 [Code]
+var
+  FreshInstall: Boolean;
+
+// Запоминается до установки: потом запись об установке уже есть.
+function InitializeSetup: Boolean;
+begin
+  FreshInstall := not RegKeyExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6F0E9C2A-4B7D-4E1A-9C3F-2D8B5A71E4C6}_is1');
+  Result := True;
+end;
+
+// Тему спрашиваем только при первой установке: обновление перезаписывало бы выбор, сделанный в настройках.
+function IsFreshInstall: Boolean;
+begin
+  Result := FreshInstall;
+end;
+
 // Ответ о теме для программы: она прочитает его при первом запуске и удалит файл.
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Theme: String;
 begin
-  if CurStep <> ssPostInstall then
+  if (CurStep <> ssPostInstall) or not FreshInstall then
     Exit;
   if WizardIsTaskSelected('theme_standard') then
     Theme := 'standard'

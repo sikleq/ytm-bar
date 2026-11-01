@@ -55,6 +55,9 @@ public static class CoverColors
     // Серое и почти чёрное цветом обложки не считается.
     private const double MinChroma = 0.035;
     private const double MinLightness = 0.22;
+    // Цвет вдвое с лишним бледнее самого яркого на этой обложке рядом с ним выглядит грязью, даже после подкраски. На сплошь
+    // приглушённой обложке самый яркий сам бледный, поэтому её цвета остаются (жалоба владельца 01.11.2026: много тусклых).
+    private const double MinChromaOfBest = 0.45;
     // Меньше 1% обложки — случайные пиксели, а не её цвет.
     private const double RareShare = 0.01;
     // Ближе этого, уже после приведения к виду блока, цвета для глаза одинаковые. Яркость весит вдвое меньше оттенка: иначе
@@ -69,9 +72,9 @@ public static class CoverColors
     private const double NeighbourHueShift = 28;
     private const double TargetValue = 1.0;
 
-    /// <summary>Свои цвета из настроек: «FF5C93,FFB35C» → список; неверные куски пропускаются.</summary>
+    /// <summary>Свои цвета из настроек: «FF5C93,FFB35C» → список; неверные куски пропускаются. Длины после «|» см. <see cref="ColorSpread"/>.</summary>
     public static IReadOnlyList<Rgb> Parse(string list) =>
-        list.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Rgb.FromHex).OfType<Rgb>().ToList();
+        list.Split('|')[0].Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Rgb.FromHex).OfType<Rgb>().ToList();
 
     public static string Format(IEnumerable<Rgb> colors) => string.Join(",", colors.Select(c => c.ToHex()));
 
@@ -111,8 +114,12 @@ public static class CoverColors
         if (colored.Count == 0)
             return [];
 
+        var groups = Clusters(colored).Where(c => c.Size >= total * RareShare).ToList();
+        if (groups.Count == 0)
+            return [];
+        var minChroma = groups.Max(c => c.Center.Chroma) * MinChromaOfBest;
         var picked = new List<Oklab>();
-        foreach (var (center, size) in Clusters(colored).Where(c => c.Size >= total * RareShare)
+        foreach (var (center, size) in groups.Where(c => c.Center.Chroma >= minChroma)
             .OrderByDescending(c => Notability(c.Center, c.Size / (double)total)))
         {
             var shown = Shown(center);
@@ -152,9 +159,6 @@ public static class CoverColors
     private const double SameColorDifference = 0.09;
 
     private static bool Close(Rgb a, Rgb b) => Difference(Oklab.From(a), Oklab.From(b)) < SameColorDifference;
-
-    /// <summary>Цвета обложки в виде для полосок.</summary>
-    public static IReadOnlyList<Rgb> Pick(ReadOnlySpan<byte> bgra, int count = MaxColors) => ForBars(Palette(bgra, count));
 
     // Квадратный корень из доли: пятно вчетверо меньше проигрывает только вдвое, если цвет такой же яркий. Насыщенность важнее
     // места: без степени вторым цветом становилась коричневатая заливка, а не яркое пятно рядом.

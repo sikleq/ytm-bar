@@ -39,7 +39,7 @@ public enum PageCommand
     ExitMini,
     /// <summary>Показать или скрыть мини-экран (то же, что кнопка клипа в виджете).</summary>
     ToggleMini,
-    /// <summary>Вернуть мини-экран на место по умолчанию (над виджетом, обычный размер).</summary>
+    /// <summary>Вернуть мини-экран на место по умолчанию (у левого края над панелью, обычный размер).</summary>
     ResetMini,
     /// <summary>Открыть или закрыть всплывающее окно плеера (то же, что клик по названию в виджете).</summary>
     ToggleFlyout,
@@ -49,10 +49,14 @@ public enum PageCommand
     ToggleVolume,
     /// <summary>Кнопка «История действий» в верхней панели сайта.</summary>
     ShowHistory,
-    /// <summary>Кнопка «Настройки YTM Bar» в верхней панели сайта: меню настроек у курсора.</summary>
+    /// <summary>Пункт «Настройки» в левой панели сайта: вкладка настроек в окне.</summary>
     ShowSettings,
     /// <summary>Кнопка мини-экрана «Поверх экрана».</summary>
     ToggleMiniOnTop,
+    /// <summary>Нажали «Нравится» (песня ещё без этой отметки): сердце в визуализаторе.</summary>
+    ReactLike,
+    /// <summary>Нажали «Не нравится»: грустное лицо в визуализаторе. По отметке не дождаться: сайт сразу переключает песню.</summary>
+    ReactDislike,
 }
 
 public static class PageCommands
@@ -70,6 +74,8 @@ public static class PageCommands
             "showHistory" => PageCommand.ShowHistory,
             "showSettings" => PageCommand.ShowSettings,
             "toggleMiniOnTop" => PageCommand.ToggleMiniOnTop,
+            "reactLike" => PageCommand.ReactLike,
+            "reactDislike" => PageCommand.ReactDislike,
             _ => null,
         };
 }

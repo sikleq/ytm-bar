@@ -8,28 +8,42 @@ using Forms = System.Windows.Forms;
 namespace YtmBar.Shell;
 
 /// <summary>
-/// Окно «Свои цвета» полосок: 1–6 цветов, слева направо. Клик по образцу открывает выбор цвета Windows,
-/// «+» добавляет цвет, правый клик по образцу убирает его. «Готово» включает палитру «Свои цвета».
+/// Окно «Свои цвета» визуализатора: 1–6 цветов слева направо. Щелчок по образцу открывает выбор цвета Windows, перетаскивание меняет
+/// порядок, «+» добавляет цвет, правый клик убирает. Ручки на полосе задают длину каждого цвета. «Готово» включает палитру «Свои цвета».
+/// Ниже до 5 сохранённых наборов: щелчок загружает, правый щелчок удаляет, щелчок по пустому месту сохраняет текущие цвета.
 /// </summary>
 public sealed class BarsColorsWindow : Window
 {
     private const int MaxColors = CoverColors.MaxColors;
     private const double SwatchDip = 40;
+    private const double SwatchMarginDip = 5;
+    private const double SwatchDragDip = 5;
+    private const double ContentWidthDip = 360;
+    private const double HandleWidthDip = 14;
+    private const double HandleHeightDip = 30;
+    private const double ProfileWidthDip = 56;
+    private const double ProfileHeightDip = 24;
+    private static readonly Brush ActiveEdge = new SolidColorBrush(Color.FromRgb(0xFF, 0x4E, 0x8C));
     private static BarsColorsWindow? _open;
 
     private readonly SettingsService _settings;
-    private readonly List<Rgb> _colors;
+    private ColorSpread _spread;
     private readonly WrapPanel _swatches = new() { HorizontalAlignment = HorizontalAlignment.Center };
-    private readonly Border _preview = new() { Height = 22, CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 0, 0, 14) };
+    private readonly WrapPanel _profiles = new() { HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly Border _preview = new() { Height = 22, CornerRadius = new CornerRadius(6), VerticalAlignment = VerticalAlignment.Center };
+    private readonly Canvas _handles = new() { Width = ContentWidthDip, Height = HandleHeightDip };
+    private int? _pressedSwatch;
+    private Point _pressedAt;
+    private bool _draggingSwatch;
 
     private BarsColorsWindow(SettingsService settings)
     {
         _settings = settings;
-        _colors = CoverColors.Parse(settings.Current.BarsCustomColors).Take(MaxColors).ToList();
-        if (_colors.Count == 0)
-            _colors.Add(new Rgb(0xFF, 0x5C, 0x93));
+        _spread = ColorSpread.Parse(settings.Current.BarsCustomColors);
+        if (_spread.Colors.Count == 0)
+            _spread = ColorSpread.Even([new Rgb(0xFF, 0x5C, 0x93)]);
 
-        Title = "Цвета полосок";
+        Title = "Цвета визуализатора";
         Icon = AppIcon.Image();
         SizeToContent = SizeToContent.WidthAndHeight;
         ResizeMode = ResizeMode.NoResize;
@@ -37,23 +51,35 @@ public sealed class BarsColorsWindow : Window
         Background = (Brush)FindResource("MenuSurface");
         Foreground = (Brush)FindResource("MenuText");
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        QuickTips.Attach(this);
         SourceInitialized += (_, _) => WindowChrome.ApplyDark(this);
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape)
                 Close();
         };
+        // Захват у всей панели: при смене порядка образцы создаются заново, и захват у самого образца пропал бы.
+        _swatches.MouseMove += OnSwatchesMouseMove;
+        _swatches.MouseLeftButtonUp += OnSwatchesMouseUp;
 
         var save = DialogButton("Готово", Save);
         save.IsDefault = true;
         Content = new StackPanel
         {
             Margin = new Thickness(18),
-            Width = 360,
+            Width = ContentWidthDip,
             Children =
             {
-                _preview,
+                new Grid { Margin = new Thickness(0, 0, 0, 10), Children = { _preview, _handles } },
                 _swatches,
+                new TextBlock
+                {
+                    Text = "Профили",
+                    Margin = new Thickness(0, 16, 0, 6),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Foreground = (Brush)FindResource("MenuTextSubtle"),
+                },
+                _profiles,
                 new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
@@ -82,16 +108,136 @@ public sealed class BarsColorsWindow : Window
 
     private void Rebuild()
     {
-        _preview.Background = _colors.Count == 1
-            ? new SolidColorBrush(ToColor(_colors[0]))
-            : new LinearGradientBrush(new GradientStopCollection(
-                _colors.Select((c, i) => new GradientStop(ToColor(c), (double)i / (_colors.Count - 1)))), 0);
+        BuildHandles();
+        PaintBar();
         _swatches.Children.Clear();
-        for (var i = 0; i < _colors.Count; i++)
+        for (var i = 0; i < _spread.Colors.Count; i++)
             _swatches.Children.Add(Swatch(i));
-        if (_colors.Count < MaxColors)
+        if (_spread.Colors.Count < MaxColors)
             _swatches.Children.Add(AddButton());
+        RebuildProfiles();
     }
+
+    private void PaintBar()
+    {
+        _preview.Background = Gradient(_spread);
+        var boundaries = _spread.Boundaries();
+        for (var i = 0; i < _handles.Children.Count; i++)
+            Canvas.SetLeft(_handles.Children[i], boundaries[i] / 100.0 * ContentWidthDip - HandleWidthDip / 2);
+    }
+
+    // Ручка между соседними цветами. Сама полоска тонкая, но ловит мышь шире.
+    private void BuildHandles()
+    {
+        _handles.Children.Clear();
+        for (var i = 0; i + 1 < _spread.Colors.Count; i++)
+        {
+            var boundary = i;
+            var handle = new Border
+            {
+                Width = HandleWidthDip,
+                Height = HandleHeightDip,
+                Background = Brushes.Transparent,
+                Cursor = Cursors.SizeWE,
+                ToolTip = "Потяните, чтобы изменить длину цветов",
+                Child = new Border
+                {
+                    Width = 5,
+                    Height = HandleHeightDip,
+                    CornerRadius = new CornerRadius(2.5),
+                    Background = Brushes.White,
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0)),
+                    BorderThickness = new Thickness(1),
+                },
+            };
+            handle.MouseLeftButtonDown += (_, e) =>
+            {
+                handle.CaptureMouse();
+                e.Handled = true;
+            };
+            handle.MouseMove += (_, e) =>
+            {
+                if (!handle.IsMouseCaptured)
+                    return;
+                var percent = (int)Math.Round(e.GetPosition(_handles).X / ContentWidthDip * 100);
+                _spread = _spread.WithBoundary(boundary, percent);
+                PaintBar();
+            };
+            handle.MouseLeftButtonUp += (_, _) =>
+            {
+                handle.ReleaseMouseCapture();
+                RebuildProfiles();
+            };
+            _handles.Children.Add(handle);
+        }
+    }
+
+    private void RebuildProfiles()
+    {
+        _profiles.Children.Clear();
+        var saved = ColorProfiles.Parse(_settings.Current.BarsColorProfiles);
+        for (var i = 0; i < saved.Count; i++)
+            _profiles.Children.Add(Profile(i, saved[i]));
+        if (saved.Count < ColorProfiles.Max)
+            _profiles.Children.Add(SaveProfileButton());
+    }
+
+    private Border Profile(int index, string saved)
+    {
+        var profile = ColorSpread.Parse(saved);
+        var current = profile.Format() == _spread.Format();
+        var slot = new Border
+        {
+            Width = ProfileWidthDip,
+            Height = ProfileHeightDip,
+            Margin = new Thickness(4),
+            CornerRadius = new CornerRadius(6),
+            BorderThickness = new Thickness(current ? 2 : 1),
+            BorderBrush = current ? ActiveEdge : (Brush)FindResource("MenuEdge"),
+            Background = Gradient(profile),
+            Cursor = Cursors.Hand,
+            ToolTip = "Загрузить; правый клик — удалить",
+        };
+        slot.MouseLeftButtonUp += (_, _) =>
+        {
+            _spread = profile;
+            Rebuild();
+        };
+        slot.MouseRightButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            _settings.SaveQuietly(s => s with { BarsColorProfiles = ColorProfiles.Remove(s.BarsColorProfiles, index) });
+            RebuildProfiles();
+        };
+        return slot;
+    }
+
+    private Border SaveProfileButton()
+    {
+        var save = new Border
+        {
+            Width = ProfileWidthDip,
+            Height = ProfileHeightDip,
+            Margin = new Thickness(4),
+            CornerRadius = new CornerRadius(6),
+            BorderThickness = new Thickness(1),
+            BorderBrush = (Brush)FindResource("MenuEdge"),
+            Background = Brushes.Transparent,
+            Cursor = Cursors.Hand,
+            ToolTip = "Сохранить текущие цвета как профиль",
+            Child = new TextBlock { Text = "+", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+        };
+        save.MouseLeftButtonUp += (_, _) =>
+        {
+            var colors = _spread.Format();
+            _settings.SaveQuietly(s => s with { BarsColorProfiles = ColorProfiles.Add(s.BarsColorProfiles, colors) });
+            RebuildProfiles();
+        };
+        return save;
+    }
+
+    private static Brush Gradient(ColorSpread spread) => new LinearGradientBrush(
+        new GradientStopCollection(spread.Stops().Select(s => new GradientStop(ToColor(s.Color), s.Offset))), 0);
 
     private Border Swatch(int index)
     {
@@ -99,24 +245,64 @@ public sealed class BarsColorsWindow : Window
         {
             Width = SwatchDip,
             Height = SwatchDip,
-            Margin = new Thickness(5),
+            Margin = new Thickness(SwatchMarginDip),
             CornerRadius = new CornerRadius(8),
             BorderThickness = new Thickness(1),
             BorderBrush = (Brush)FindResource("MenuEdge"),
-            Background = new SolidColorBrush(ToColor(_colors[index])),
+            Background = new SolidColorBrush(ToColor(_spread.Colors[index])),
             Cursor = Cursors.Hand,
-            ToolTip = _colors.Count > 1 ? "Сменить цвет; правый клик — убрать" : "Сменить цвет",
+            Opacity = _draggingSwatch && index == _pressedSwatch ? 0.6 : 1,
+            ToolTip = _spread.Colors.Count > 1
+                ? "Сменить цвет; перетащите, чтобы поменять порядок; правый клик — убрать"
+                : "Сменить цвет",
         };
-        swatch.MouseLeftButtonUp += (_, _) => PickColor(index);
+        swatch.MouseLeftButtonDown += (_, e) =>
+        {
+            _pressedSwatch = index;
+            _pressedAt = e.GetPosition(_swatches);
+            _swatches.CaptureMouse();
+            e.Handled = true;
+        };
         swatch.MouseRightButtonUp += (_, e) =>
         {
             e.Handled = true;
-            if (_colors.Count <= 1)
+            if (_spread.Colors.Count <= 1)
                 return;
-            _colors.RemoveAt(index);
+            _spread = _spread.WithoutColor(index);
             Rebuild();
         };
         return swatch;
+    }
+
+    // Образец едет за курсором сразу: порядок меняется, как только курсор вошёл в соседнюю ячейку.
+    private void OnSwatchesMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_pressedSwatch is not { } from || !_swatches.IsMouseCaptured)
+            return;
+        var at = e.GetPosition(_swatches);
+        if (!_draggingSwatch && Math.Abs(at.X - _pressedAt.X) < SwatchDragDip)
+            return;
+        _draggingSwatch = true;
+        var cell = SwatchDip + 2 * SwatchMarginDip;
+        var to = Math.Clamp((int)(at.X / cell), 0, _spread.Colors.Count - 1);
+        _pressedSwatch = to;
+        _spread = _spread.MoveColor(from, to);
+        Rebuild();
+    }
+
+    private void OnSwatchesMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        var pressed = _pressedSwatch;
+        var dragged = _draggingSwatch;
+        _pressedSwatch = null;
+        _draggingSwatch = false;
+        _swatches.ReleaseMouseCapture();
+        if (pressed is not { } index)
+            return;
+        if (dragged)
+            Rebuild();
+        else
+            PickColor(index);
     }
 
     private Border AddButton()
@@ -125,7 +311,7 @@ public sealed class BarsColorsWindow : Window
         {
             Width = SwatchDip,
             Height = SwatchDip,
-            Margin = new Thickness(5),
+            Margin = new Thickness(SwatchMarginDip),
             CornerRadius = new CornerRadius(8),
             BorderThickness = new Thickness(1),
             BorderBrush = (Brush)FindResource("MenuEdge"),
@@ -142,16 +328,16 @@ public sealed class BarsColorsWindow : Window
         };
         add.MouseLeftButtonUp += (_, _) =>
         {
-            _colors.Add(_colors[^1]);
+            _spread = _spread.WithColor(_spread.Colors[^1]);
             Rebuild();
-            PickColor(_colors.Count - 1);
+            PickColor(_spread.Colors.Count - 1);
         };
         return add;
     }
 
     private void PickColor(int index)
     {
-        var current = _colors[index];
+        var current = _spread.Colors[index];
         using var dialog = new Forms.ColorDialog
         {
             FullOpen = true,
@@ -160,13 +346,13 @@ public sealed class BarsColorsWindow : Window
         };
         if (dialog.ShowDialog() != Forms.DialogResult.OK)
             return;
-        _colors[index] = new Rgb(dialog.Color.R, dialog.Color.G, dialog.Color.B);
+        _spread = _spread.WithColorAt(index, new Rgb(dialog.Color.R, dialog.Color.G, dialog.Color.B));
         Rebuild();
     }
 
     private void Save()
     {
-        var colors = CoverColors.Format(_colors);
+        var colors = _spread.Format();
         _settings.Update(s => s with { BarsPalette = BarsPalette.Custom, BarsCustomColors = colors });
         Close();
     }

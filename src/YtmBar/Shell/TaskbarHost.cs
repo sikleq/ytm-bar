@@ -13,13 +13,10 @@ namespace YtmBar.Shell;
 /// </summary>
 public sealed class TaskbarHost
 {
-    // Запас под сдвиг значков по центру панели, см. TaskbarLayout.FindSlot. Владелец просил зазор до «Пуска»
-    // как у полосок до «^» (30.10.2026), поэтому запаса нет: когда открывается программа и «Пуск» сдвигается
-    // влево, виджет ужмётся на следующем тике (≤1 с).
-    private const double IconShiftReserveDip = 0;
-    private const double MiniWidthDip = 240;
-    private const double MiniHeightDip = 135;
-    private const double MiniGapDip = 8;
+    // Чтобы видео внутри рамки было 16:9: см. MiniPlacement.KeepAspect.
+    private const double MiniWidthDip = 328;
+    private const double MiniHeightDip = 190;
+    private const double MiniGapDip = 6;
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(1);
 
     // Зазор между виджетом и блоком громкости.
@@ -37,11 +34,15 @@ public sealed class TaskbarHost
     private bool _tickAgain;
     private bool? _lightTheme;
     private AppSettings? _lookFor;
+
+    /// <summary>Самый заметный цвет обложки, «RRGGBB»; без обложки пусто.</summary>
+    public string AccentHex => _coverColors.Count > 0 ? _coverColors[0].ToHex() : "";
     private AudioSpectrum? _audio;
     private PlayerBridge? _player;
     private Span? _groupSpan;
     private Span? _barsSpan;
     private (BarsPlacement, int)? _barsKey;
+    private DateTime? _trayOverBarsSince;
     private string _lastProblem = "";
     private IReadOnlyList<Rgb> _coverColors = [];
     private BlockLook? _look;
@@ -72,6 +73,8 @@ public sealed class TaskbarHost
         {
             _coverColors = CoverTint.Next(_coverColors, colors, widget.CoverIsMonochrome, _state.Mini);
             bars.SetCoverColors(CoverColors.ForBars(_coverColors));
+            if (_player is { } player)
+                _ = player.SetAccentAsync(AccentHex);
             ApplyTint();
         };
         widget.EnsureCreated();
@@ -141,18 +144,20 @@ public sealed class TaskbarHost
         return (widget, new PixelRect(area.Left, area.Top, area.Width, area.Height));
     }
 
-    /// <summary>Где поставить мини-экран клипа: над виджетом, в экранных пикселях.</summary>
+    /// <summary>Где поставить мини-экран клипа: у левого края над панелью (просьба владельца 01.11.2026), в экранных пикселях.</summary>
     internal PixelRect? MiniScreenRect()
     {
-        if (_snapshot is not { } snap || _widget.ScreenSpan is not { } span)
+        if (_snapshot is not { } snap)
             return null;
         var w = (int)(MiniWidthDip * snap.Scale);
         var h = (int)(MiniHeightDip * snap.Scale);
-        var center = (span.Left + span.Right) / 2;
-        var left = Math.Clamp(center - w / 2, snap.Bounds.Left, snap.Bounds.Right - w);
-        var top = snap.Bounds.Top - h - (int)(MiniGapDip * snap.Scale);
-        return new PixelRect(left, top, w, h);
+        var gap = (int)(MiniGapDip * snap.Scale);
+        return new PixelRect(snap.Bounds.Left + gap, snap.Bounds.Top - h - gap, w, h);
     }
+
+    public void ShowReaction(LikeStatus status) => _bars.ShowReaction(status);
+
+    internal System.Windows.FrameworkElement BarsPreview(BarsMode mode) => _bars.CreatePreview(mode);
 
     private void OnState(PlayerState state)
     {
@@ -241,7 +246,7 @@ public sealed class TaskbarHost
         var extra = withVolume ? (int)((TaskbarVolume.WidthDip + GroupGapDip) * scale) : 0;
         var groupSlot = TaskbarLayout.FindSlot(frame, snapshot.Occupied, snapshot.TrayLeft,
             (int)(TaskbarWidget.PreferredWidthDip * scale) + extra, (int)(TaskbarWidget.MinWidthDip * scale) + extra,
-            (int)(IconShiftReserveDip * scale), _groupSpan);
+            _groupSpan);
         // Переезд виджета пишется в журнал вместе с тем, что видно на панели: так находятся случаи вроде «Пуска».
         if (_groupSpan is { } was && groupSlot is { } now && (now.Left != was.Left || now.Right != was.Right))
             Log.Info($"Виджет переехал {was.Left}–{was.Right} → {now.Left}–{now.Right}; трей {snapshot.TrayLeft}, " +
@@ -275,7 +280,8 @@ public sealed class TaskbarHost
         var fresh = TaskbarLayout.FindBarsSlot(frame, snapshot.Occupied, snapshot.TrayLeft, groupSlot, barsWidth, settings.BarsPlacement);
         var previous = _barsKey == barsKey ? _barsSpan : null;
         var barsSlot = TaskbarLayout.KeepOrMoveBars(previous,
-            previous is { } prev && TaskbarLayout.StillFree(prev, frame, occupiedWithGroup), fresh, snapshot.TrayLeft);
+            previous is { } prev && TaskbarLayout.StillFree(prev, frame, occupiedWithGroup), fresh, snapshot.TrayLeft,
+            TrayOverBarsFor(previous, snapshot.TrayLeft));
         if (_barsSpan is { } barsWas && barsSlot is { } barsNow && barsKey == _barsKey && barsNow != barsWas)
             // Без снимка панели: полоски ездят за треем, когда раскрывают «^», и полный снимок заполнял журнал
             // (31.10.2026: 217 строк из 763). Снимок остаётся у переездов виджета.
@@ -286,6 +292,21 @@ public sealed class TaskbarHost
             _bars.PlaceAt(snapshot, bs);
         else
             _bars.HideChild();
+    }
+
+    private TimeSpan TrayOverBarsFor(Span? bars, int trayLeft)
+    {
+        if (bars is not { } b || !TaskbarLayout.RanIntoTray(b, trayLeft))
+        {
+            _trayOverBarsSince = null;
+            return TimeSpan.Zero;
+        }
+        if (_trayOverBarsSince is null)
+        {
+            _trayOverBarsSince = DateTime.UtcNow;
+            Log.Info($"Трей вырос и зашёл на полоски {b.Left}–{b.Right}: трей {trayLeft}, полоски ждут");
+        }
+        return DateTime.UtcNow - _trayOverBarsSince.Value;
     }
 
     private void HideAll()
@@ -299,7 +320,8 @@ public sealed class TaskbarHost
     {
         var light = SystemTheme.IsTaskbarLight();
         var settings = _settings.Current;
-        if (_lightTheme == light && _lookFor == settings)
+        // Позиция песни сохраняется раз в 15 с: на вид она не влияет, а кисти и ресурсы окна пересоздавались бы.
+        if (_lightTheme == light && _lookFor is { } shown && shown with { LastSession = null } == settings with { LastSession = null })
             return;
         _lightTheme = light;
         _lookFor = settings;
@@ -337,7 +359,7 @@ public sealed class TaskbarHost
     // Захват звука работает, только пока полоски видны и включена реакция на звук.
     private void UpdateAudio(AppSettings settings)
     {
-        var wanted = settings.BarsReactToSound && settings.BarsPlacement != BarsPlacement.Hidden;
+        var wanted = !settings.BarsCollapsed && settings.BarsPlacement != BarsPlacement.Hidden;
         if (wanted && _audio is null)
         {
             _audio = new AudioSpectrum(() => _player?.BrowserProcessId);

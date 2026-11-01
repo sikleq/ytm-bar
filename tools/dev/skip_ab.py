@@ -60,6 +60,6 @@ with sync_playwright() as p:
     page.evaluate(f"document.documentElement.classList.toggle('{GLASS}', {str(glass_was).lower()})")
     page.evaluate(f"window.__ytmBar.restore({json.dumps({'videoId': start['videoId'], 'playlistId': start['playlistId'], 'position': start['position']})})")
     page.wait_for_timeout(4000)
-    page.evaluate("(() => { const s = window.__ytmBar.state(); if (s.playing) window.__ytmBar.playPause(); document.querySelector('#movie_player video').muted = false; })()")
+    page.evaluate("(() => { const s = window.__ytmBar.state(); document.querySelector('#movie_player').pauseVideo(); document.querySelector('#movie_player video').muted = false; })()")
     page.wait_for_timeout(800)
     print("конец:", json.dumps(page.evaluate("(() => { const s = window.__ytmBar.state(); return [s.title, s.playing, s.muted, s.volume]; })()"), ensure_ascii=False))

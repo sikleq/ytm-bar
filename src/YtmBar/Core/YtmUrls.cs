@@ -9,6 +9,10 @@ public static partial class YtmUrls
     [GeneratedRegex("^[A-Za-z0-9_-]{11}$")]
     private static partial Regex VideoIdPattern();
 
+    /// <summary>Ссылка на песню, чтобы ей поделиться; null, если номер неверный.</summary>
+    public static string? ShareLink(string? videoId) =>
+        IsValidVideoId(videoId) ? $"{Home}watch?v={videoId}" : null;
+
     public static bool IsValidVideoId(string? videoId) =>
         videoId is not null && VideoIdPattern().IsMatch(videoId);
 

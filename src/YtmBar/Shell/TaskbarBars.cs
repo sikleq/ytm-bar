@@ -16,6 +16,7 @@ public sealed class TaskbarBars : TaskbarChildWindow
     private const double BlockPaddingDip = 10;
     public const double CollapsedWidthDip = 32;
     private const double GlyphDip = 20;
+    private const double GlyphPlatePaddingDip = 3;
     private const double GlyphWidth = 64;
     private const double GlyphHeight = 80;
     private const double PausedOpacity = 0.55;
@@ -37,15 +38,37 @@ public sealed class TaskbarBars : TaskbarChildWindow
         return brush;
     }
 
+    private static readonly Brush PreviewBackdrop = Frozen(new SolidColorBrush(Color.FromRgb(0x1C, 0x1C, 0x1C)));
+    private const double ReactionDip = 30;
+    private const double ReactionRingDip = 24;
+    private static readonly Brush HeartBrush = Frozen(new SolidColorBrush(Color.FromRgb(0xFF, 0x4E, 0x8C)));
+    private static readonly Brush SadBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x9D, 0xB4, 0xD0)));
+
+    private readonly Path _reactionIcon = new() { Width = 960, Height = 960 };
+    private readonly Viewbox _reaction = new() { Width = ReactionDip, Height = ReactionDip, Opacity = 0, RenderTransformOrigin = new Point(0.5, 0.5) };
+    private readonly ScaleTransform _reactionScale = new();
+    private readonly TranslateTransform _reactionMove = new();
+    private readonly System.Windows.Shapes.Ellipse _reactionRing = new()
+    {
+        Width = ReactionRingDip,
+        Height = ReactionRingDip,
+        StrokeThickness = 1.5,
+        Stroke = HeartBrush,
+        Opacity = 0,
+        RenderTransformOrigin = new Point(0.5, 0.5),
+    };
+    private readonly ScaleTransform _reactionRingScale = new();
+    private readonly Border _reactionFlash = new() { Margin = new Thickness(0, 4, 0, 4), Opacity = 0, IsHitTestVisible = false };
     private readonly BarsVisualizer _visualizer = new() { Height = 22, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _block;
     private readonly Canvas _glyph;
     private readonly List<Path> _glyphBars;
     private readonly Canvas _pauseBadge;
-    private readonly Viewbox _collapsedGlyph;
+    private readonly Border _collapsedGlyph;
     private bool _collapsed;
     private bool _playing;
     private AppSettings _settings = new();
+    private AudioSpectrum? _audio;
     private Color _ink = Colors.White;
     private IReadOnlyList<Rgb> _coverColors = [];
     private Brush _blockBrush = Brushes.Transparent;
@@ -58,11 +81,19 @@ public sealed class TaskbarBars : TaskbarChildWindow
         Height = 48;
         (_glyph, _glyphBars) = DrippingBars();
         _pauseBadge = PauseBadge();
-        _collapsedGlyph = new Viewbox
+        // На мягком круглом пятне без края: за блоком плавают цвета обложки, и цветной значок на них почти терялся, а плашка
+        // с краем бросалась в глаза (просьбы владельца 01.11.2026).
+        _collapsedGlyph = new Border
         {
-            Width = GlyphDip,
-            Height = GlyphDip,
-            Child = new Canvas { Width = GlyphWidth, Height = GlyphHeight, Children = { _glyph, _pauseBadge } },
+            Padding = new Thickness(GlyphPlatePaddingDip),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new Viewbox
+            {
+                Width = GlyphDip,
+                Height = GlyphDip,
+                Child = new Canvas { Width = GlyphWidth, Height = GlyphHeight, Children = { _glyph, _pauseBadge } },
+            },
         };
         _block = new Border
         {
@@ -71,7 +102,19 @@ public sealed class TaskbarBars : TaskbarChildWindow
             CornerRadius = new CornerRadius(6),
             Child = _visualizer,
         };
-        Content = _block;
+        _reaction.Child = new Canvas { Width = 960, Height = 960, Children = { _reactionIcon } };
+        _reaction.RenderTransform = new TransformGroup { Children = { _reactionScale, _reactionMove } };
+        _reactionRing.RenderTransform = _reactionRingScale;
+        Content = new Grid
+        {
+            Children =
+            {
+                _block,
+                _reactionFlash,
+                Centered(_reactionRing),
+                Centered(_reaction),
+            },
+        };
         MouseRightButtonUp += (_, e) =>
         {
             e.Handled = true;
@@ -82,6 +125,80 @@ public sealed class TaskbarBars : TaskbarChildWindow
         _block.MouseLeave += (_, _) => _block.Background = _blockBrush;
         UpdatePauseLook();
     }
+
+    private static FrameworkElement Centered(FrameworkElement element)
+    {
+        element.HorizontalAlignment = HorizontalAlignment.Center;
+        element.VerticalAlignment = VerticalAlignment.Center;
+        element.IsHitTestVisible = false;
+        return element;
+    }
+
+    /// <summary>Сердце при «Нравится», грустное лицо при «Не нравится»: появляется по центру блока и исчезает.</summary>
+    public void ShowReaction(LikeStatus status)
+    {
+        var liked = status == LikeStatus.Like;
+        if (!liked && status != LikeStatus.Dislike)
+            return;
+        _reactionIcon.Data = (Geometry)FindResource(liked ? "Icon.Favorite" : "Icon.SentimentSad");
+        _reactionIcon.Fill = liked ? HeartBrush : SadBrush;
+        // Владелец за секунду эффекта не замечал (01.11.2026): дольше, крупнее, блок вспыхивает цветом, сердце бьётся дважды.
+        _reactionFlash.Background = _reactionIcon.Fill;
+        var motion = SystemParameters.ClientAreaAnimation;
+        if (_block.Child is UIElement content)
+            content.BeginAnimation(OpacityProperty, Timeline((0, 1, null), (140, 0.12, EaseOut), (1950, 0.12, null), (2200, 1, EaseIn)));
+        _reactionFlash.BeginAnimation(OpacityProperty, liked
+            ? Timeline((0, 0, null), (120, 0.4, EaseOut), (650, 0.16, EaseIn), (800, 0.34, EaseOut), (1400, 0.1, EaseIn), (2200, 0, EaseIn))
+            : Timeline((0, 0, null), (200, 0.3, EaseOut), (2200, 0, EaseIn)));
+        _reaction.BeginAnimation(OpacityProperty, Timeline((0, 0, null), (120, 1, EaseOut), (1850, 1, null), (2200, 0, EaseIn)));
+        if (!motion)
+            return;
+        var scale = liked
+            ? Timeline((0, 0.3, null), (260, 1.15, Pop), (420, 1, EaseOut), (650, 1, null), (800, 1.18, EaseOut), (1000, 1, EaseIn), (1850, 1, null), (2200, 1.2, EaseIn))
+            : Timeline((0, 0.7, null), (240, 1, Pop));
+        _reactionScale.BeginAnimation(ScaleTransform.ScaleXProperty, scale);
+        _reactionScale.BeginAnimation(ScaleTransform.ScaleYProperty, scale);
+        // Сердце на выходе всплывает. Лицо сначала мотает головой «нет», потом медленно опускается.
+        _reactionMove.BeginAnimation(TranslateTransform.YProperty, liked
+            ? Timeline((0, 0, null), (1850, 0, null), (2200, -5, EaseIn))
+            : Timeline((0, -2, null), (900, -2, null), (2200, 6, EaseIn)));
+        _reactionMove.BeginAnimation(TranslateTransform.XProperty, liked
+            ? Timeline((0, 0, null))
+            : Timeline((0, 0, null), (240, 0, null), (360, -3, EaseOut), (500, 3, EaseOut), (640, -2, EaseOut), (780, 0, EaseOut)));
+        if (!liked)
+            return;
+        _reactionRing.BeginAnimation(OpacityProperty, Timeline((0, 0.8, null), (600, 0, EaseOut), (650, 0.8, null), (1250, 0, EaseOut)));
+        var ring = Timeline((0, 0.5, null), (600, 1.7, EaseOut), (650, 0.5, null), (1250, 1.7, EaseOut));
+        _reactionRingScale.BeginAnimation(ScaleTransform.ScaleXProperty, ring);
+        _reactionRingScale.BeginAnimation(ScaleTransform.ScaleYProperty, ring);
+    }
+
+    private static readonly IEasingFunction EaseOut = Frozen(new CubicEase { EasingMode = EasingMode.EaseOut });
+    private static readonly IEasingFunction EaseIn = Frozen(new CubicEase { EasingMode = EasingMode.EaseIn });
+    private static readonly IEasingFunction Pop = Frozen(new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.8 });
+
+    private static T Frozen<T>(T easing) where T : Freezable, IEasingFunction
+    {
+        easing.Freeze();
+        return easing;
+    }
+
+    // По окончании значение возвращается к обычному: значок снова прозрачен, полоски снова яркие.
+    private static DoubleAnimationUsingKeyFrames Timeline(params (double Ms, double Value, IEasingFunction? Ease)[] frames)
+    {
+        var timeline = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
+        foreach (var (ms, value, ease) in frames)
+            timeline.KeyFrames.Add(new EasingDoubleKeyFrame(value, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms)), ease));
+        return timeline;
+    }
+
+    // Ровное пятно под столбиками, к краю сходит на нет.
+    private static RadialGradientBrush GlyphGlow(Color color) => new(
+    [
+        new GradientStop(color, 0),
+        new GradientStop(color, 0.55),
+        new GradientStop(Color.FromArgb(0, color.R, color.G, color.B), 1),
+    ]);
 
     /// <summary>Ширина блока вместе с отступами.</summary>
     public static double WidthDip(BarsWidth width, bool collapsed) => collapsed ? CollapsedWidthDip : width switch
@@ -103,7 +220,36 @@ public sealed class TaskbarBars : TaskbarChildWindow
 
     public AudioSpectrum? Audio
     {
-        set => _visualizer.Audio = value;
+        set
+        {
+            _audio = value;
+            _visualizer.Audio = value;
+        }
+    }
+
+    /// <summary>Как будет выглядеть блок в другом стиле: для подсказки у пунктов меню. Живой, с тем же звуком и цветами.</summary>
+    public FrameworkElement CreatePreview(BarsMode mode)
+    {
+        var visualizer = new BarsVisualizer { Height = 22, VerticalAlignment = VerticalAlignment.Center, Audio = _audio };
+        Paint(visualizer, mode);
+        visualizer.Playing = true;
+        return new Border
+        {
+            Background = PreviewBackdrop,
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(6, 2, 6, 2),
+            Child = new Border
+            {
+                Width = WidthDip(_settings.BarsWidth, collapsed: false),
+                Height = 40,
+                CornerRadius = _block.CornerRadius,
+                BorderThickness = _block.BorderThickness,
+                BorderBrush = _block.BorderBrush,
+                Background = _blockBrush,
+                Padding = new Thickness(BlockPaddingDip, 0, BlockPaddingDip, 0),
+                Child = visualizer,
+            },
+        };
     }
 
     // Иначе таймер кадров погибшего окна крутился бы вечно и вместе с новым читал общий звук (аудит 31.10.2026).
@@ -113,9 +259,11 @@ public sealed class TaskbarBars : TaskbarChildWindow
     {
         _settings = settings;
         _block.CornerRadius = new CornerRadius(look.Theme.Radius);
+        _reactionFlash.CornerRadius = _block.CornerRadius;
         _block.BorderThickness = new Thickness(look.Edge is null ? 0 : 1);
         _block.BorderBrush = look.Edge;
         _ink = ink;
+        _collapsedGlyph.Background = GlyphGlow(ink == Colors.White ? Color.FromArgb(0x66, 0, 0, 0) : Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF));
         // Почти прозрачный фон блока тоже ловит мышь: прозрачные пиксели прозрачного окна её пропускают.
         _blockBrush = look.Block;
         _hoverBrush = look.BlockHover;
@@ -123,7 +271,7 @@ public sealed class TaskbarBars : TaskbarChildWindow
         _block.Background = _block.IsMouseOver ? look.BlockHover : look.Block;
         _block.Padding = _collapsed ? new Thickness(0) : new Thickness(BlockPaddingDip, 0, BlockPaddingDip, 0);
         _block.Child = _collapsed ? _collapsedGlyph : _visualizer;
-        _block.ToolTip = _collapsed ? "Развернуть полоски" : "Свернуть полоски";
+        _block.ToolTip = _collapsed ? "Вернуть размер визуализатора" : "Уменьшить визуализатор";
         UpdatePauseLook();
         ApplyColors();
     }
@@ -136,9 +284,11 @@ public sealed class TaskbarBars : TaskbarChildWindow
             ApplyColors();
     }
 
-    private void ApplyColors()
+    private void ApplyColors() => Paint(_visualizer, _settings.BarsMode);
+
+    private void Paint(BarsVisualizer visualizer, BarsMode mode)
     {
-        // Обложка серая или ещё не загрузилась — обычный «закат».
+        // Обложка серая или ещё не загрузилась: запасной цвет.
         var colors = _settings.BarsPalette switch
         {
             BarsPalette.Cover => _coverColors,
@@ -147,15 +297,18 @@ public sealed class TaskbarBars : TaskbarChildWindow
         };
         if (colors.Count == 0)
         {
-            var palette = _settings.BarsPalette is BarsPalette.Cover or BarsPalette.Custom ? BarsPalette.Sunset : _settings.BarsPalette;
-            _visualizer.SetLook(CreateBrush(palette, _ink), _settings.BarsMode);
+            visualizer.SetLook(CreateBrush(_settings.BarsPalette, _ink), mode);
             return;
         }
-        var wpf = colors.Select(c => Color.FromRgb(c.R, c.G, c.B)).ToList();
-        var solid = new SolidColorBrush(wpf[0]);
+        var solid = new SolidColorBrush(Wpf(colors[0]));
         solid.Freeze();
-        _visualizer.SetLook(solid, _settings.BarsMode, wpf);
+        var stops = _settings.BarsPalette == BarsPalette.Custom
+            ? ColorSpread.Parse(_settings.BarsCustomColors).Stops().Select(s => (Wpf(s.Color), s.Offset)).ToList()
+            : colors.Select((c, i) => (Wpf(c), colors.Count > 1 ? (double)i / (colors.Count - 1) : 0)).ToList();
+        visualizer.SetLook(solid, mode, stops);
     }
+
+    private static Color Wpf(Rgb c) => Color.FromRgb(c.R, c.G, c.B);
 
     // На паузе столбики серые и тусклее, в углу жёлтый значок паузы — как значок в трее; пока играет — «дышат».
     private void UpdatePauseLook()
@@ -246,9 +399,8 @@ public sealed class TaskbarBars : TaskbarChildWindow
     {
         Brush brush = palette switch
         {
-            BarsPalette.Sunset => new LinearGradientBrush(Color.FromRgb(0xFF, 0x5C, 0x93), Color.FromRgb(0xFF, 0xB3, 0x5C), 90),
-            BarsPalette.YouTubeRed => new LinearGradientBrush(Color.FromRgb(0xFF, 0x00, 0x33), Color.FromRgb(0xFF, 0x6B, 0x6B), 90),
             BarsPalette.Accent => Accent(),
+            BarsPalette.Cover or BarsPalette.Custom => new LinearGradientBrush(Color.FromRgb(0xFF, 0x5C, 0x93), Color.FromRgb(0xFF, 0xB3, 0x5C), 90),
             _ => new SolidColorBrush(ink),
         };
         brush.Freeze();

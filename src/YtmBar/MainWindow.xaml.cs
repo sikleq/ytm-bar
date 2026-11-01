@@ -97,7 +97,8 @@ public partial class MainWindow : Window
             return null;
         _parkedFrom = null;
         return double.IsNaN(from.Left) || double.IsNaN(from.Top)
-            ? ((SystemParameters.WorkArea.Width - Width) / 2, (SystemParameters.WorkArea.Height - Height) / 2, from.State)
+            ? (SystemParameters.WorkArea.Left + Math.Max(0, (SystemParameters.WorkArea.Width - Width) / 2),
+                SystemParameters.WorkArea.Top + Math.Max(0, (SystemParameters.WorkArea.Height - Height) / 2), from.State)
             : from;
     }
 
