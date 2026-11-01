@@ -71,7 +71,7 @@ public sealed class TaskbarHost
         widget.CoverColorsChanged += colors =>
         {
             _coverColors = CoverTint.Next(_coverColors, colors, widget.CoverIsMonochrome, _state.Mini);
-            bars.SetCoverColors(_coverColors);
+            bars.SetCoverColors(CoverColors.ForBars(_coverColors));
             ApplyTint();
         };
         widget.EnsureCreated();
@@ -318,7 +318,7 @@ public sealed class TaskbarHost
         if (_look is null || key != _lookKey)
         {
             _look?.StopMotion();
-            _look = BlockLook.Create(theme, _coverColors, ink, _state.Playing);
+            _look = BlockLook.Create(theme, _coverColors, ink, _state.Playing, _look);
             _lookKey = key;
         }
         var look = _look;

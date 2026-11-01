@@ -21,18 +21,23 @@ public partial class TaskbarWidget : TaskbarChildWindow
     // Уже этого вторые кнопки (микс, лайк, дизлайк, клип) переезжают в блок названия и видны при наведении.
     private const double InlineSecondaryMinWidthDip = 400;
     private const int CoverDecodePixels = 64;
+    // Новое название ждёт свою обложку, чтобы песня менялась одним кадром. Дольше не ждём: на медленной сети название важнее.
+    private static readonly TimeSpan CoverWait = TimeSpan.FromMilliseconds(300);
     private static readonly Duration Fade = new(TimeSpan.FromMilliseconds(120));
 
     private readonly WidgetActions _actions;
     private PlayerBridge? _player;
     private PlayerState _state = PlayerState.Empty;
     private string _coverUrl = "";
+    private bool _coverLoading;
+    private readonly System.Windows.Threading.DispatcherTimer _coverWait = new() { Interval = CoverWait };
     private bool? _compact;
 
     public TaskbarWidget(WidgetActions actions)
     {
         InitializeComponent();
         _actions = actions;
+        _coverWait.Tick += (_, _) => CoverSettled();
         // Подсказка показывается и у неактивной кнопки клипа, чтобы было понятно, почему она серая.
         ToolTipService.SetShowOnDisabled(ClipButton, true);
         SetCompact(true);
@@ -44,10 +49,11 @@ public partial class TaskbarWidget : TaskbarChildWindow
     public void Apply(PlayerState state)
     {
         _state = state;
-        TitleText.Text = state.WidgetTitle;
-        ArtistText.Text = state.WidgetSubtitle;
         ShowPlaying(state.Playing);
+        UpdateMarquee();
         SetCover(state.Artwork);
+        if (!_coverLoading)
+            ShowTexts();
         // Без песни отмечать и включать клип нечему.
         Secondary.IsEnabled = state.HasTrack;
 
@@ -62,6 +68,19 @@ public partial class TaskbarWidget : TaskbarChildWindow
         ClipButton.IsEnabled = state.HasVideo || state.Mini;
         if (!ClipButton.IsEnabled)
             ClipButton.ToolTip = "У этого трека нет клипа";
+    }
+
+    private void ShowTexts()
+    {
+        TitleText.Text = _state.WidgetTitle;
+        ArtistText.Text = _state.WidgetSubtitle;
+    }
+
+    private void CoverSettled()
+    {
+        _coverWait.Stop();
+        _coverLoading = false;
+        ShowTexts();
     }
 
     /// <summary>Узкий или широкий вид: зависит от того, сколько места нашлось на панели.</summary>
@@ -135,10 +154,20 @@ public partial class TaskbarWidget : TaskbarChildWindow
         TextPanel.Opacity = 1;
         Cover.BeginAnimation(OpacityProperty, null);
         Cover.Opacity = 1;
+        UpdateMarquee();
+    }
+
+    // Название бежит, пока играет музыка и его видно: в узком виде при наведении его заменяют кнопки.
+    private void UpdateMarquee()
+    {
+        var running = _state.Playing && !(_compact == true && Info.IsMouseOver);
+        TitleText.Running = running;
+        ArtistText.Running = running;
     }
 
     private void OnInfoMouseEnter(object sender, MouseEventArgs e)
     {
+        UpdateMarquee();
         if (_compact != true)
             return;
         Secondary.Visibility = Visibility.Visible;
@@ -149,6 +178,7 @@ public partial class TaskbarWidget : TaskbarChildWindow
 
     private void OnInfoMouseLeave(object sender, MouseEventArgs e)
     {
+        UpdateMarquee();
         if (_compact != true)
             return;
         Animate(Secondary, 0, () =>
@@ -184,6 +214,7 @@ public partial class TaskbarWidget : TaskbarChildWindow
             CoverBrush.ImageSource = null;
             CoverIsMonochrome = false;
             CoverColorsChanged?.Invoke([]);
+            CoverSettled();
             return;
         }
         var image = new BitmapImage();
@@ -192,29 +223,66 @@ public partial class TaskbarWidget : TaskbarChildWindow
         image.DecodePixelWidth = CoverDecodePixels;
         image.CacheOption = BitmapCacheOption.OnLoad;
         image.EndInit();
-        image.DownloadFailed += (_, e) => Log.Warn($"Обложка не загрузилась: {e.ErrorException.Message}");
-        CoverBrush.ImageSource = image;
+        image.DownloadFailed += (_, e) =>
+        {
+            Log.Warn($"Обложка не загрузилась: {e.ErrorException.Message}");
+            if (url == _coverUrl)
+                CoverSettled();
+        };
+        // Старая обложка остаётся, пока новая не загрузится: иначе блок на миг пустел. При смене песни это случалось до трёх
+        // раз: обложка из очереди, затем обложка самой песни (01.11.2026).
         if (image.IsDownloading)
-            image.DownloadCompleted += (_, _) => ReportCoverColors(image, url);
+        {
+            _coverLoading = true;
+            // Часы не перезапускаются: при частых переключениях название всё равно обновляется.
+            if (!_coverWait.IsEnabled)
+                _coverWait.Start();
+            image.DownloadCompleted += (_, _) => ShowCover(image, url);
+        }
         else
-            ReportCoverColors(image, url);
+        {
+            ShowCover(image, url);
+        }
+    }
+
+    private void ShowCover(BitmapSource image, string url)
+    {
+        if (url != _coverUrl)
+            return; // пока качалась, песня уже сменилась
+        CoverBrush.ImageSource = image;
+        ReportCoverColors(image);
+        CoverSettled();
     }
 
     /// <summary>Яркие цвета загруженной обложки — для полосок «Из обложки».</summary>
     public event Action<IReadOnlyList<Rgb>>? CoverColorsChanged;
 
+    private string _colorsReportedFor = "";
+    private IReadOnlyList<Rgb> _reportedPalette = [];
+
     /// <summary>Последняя загруженная обложка чёрно-белая.</summary>
     public bool CoverIsMonochrome { get; private set; }
 
-    private void ReportCoverColors(BitmapSource image, string url)
+    private void ReportCoverColors(BitmapSource image)
     {
-        if (url != _coverUrl)
-            return; // пока качалась, песня уже сменилась
         var bgra = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
-        var pixels = new byte[bgra.PixelWidth * bgra.PixelHeight * 4];
-        bgra.CopyPixels(pixels, bgra.PixelWidth * 4, 0);
-        CoverIsMonochrome = CoverColors.IsMonochrome(pixels);
-        CoverColorsChanged?.Invoke(CoverColors.Pick(pixels));
+        // Показан только квадрат из середины: края кадра видеоверсии цвет давать не должны.
+        var side = Math.Min(bgra.PixelWidth, bgra.PixelHeight);
+        var visible = new Int32Rect((bgra.PixelWidth - side) / 2, (bgra.PixelHeight - side) / 2, side, side);
+        var pixels = new byte[side * side * 4];
+        bgra.CopyPixels(visible, pixels, side * 4, 0);
+        var palette = CoverColors.Palette(pixels);
+        // Цветов не нашлось: обложка загружена, но вся серая. Прошлый цвет на ней выглядел бы ошибкой.
+        var monochrome = palette.Count == 0 || CoverColors.IsMonochrome(pixels);
+        // Обложка из очереди и обложка самой песни обычно одна картинка в разных размерах: цвет не должен дёрнуться второй раз.
+        // Но у песни первой бывает и другая картинка, серая заглушка или кадр видео: тогда цвет обязан смениться.
+        if (_state.VideoId.Length > 0 && _state.VideoId == _colorsReportedFor && monochrome == CoverIsMonochrome
+            && CoverColors.LookAlike(palette, _reportedPalette))
+            return;
+        _colorsReportedFor = _state.VideoId;
+        _reportedPalette = palette;
+        CoverIsMonochrome = monochrome;
+        CoverColorsChanged?.Invoke(palette);
     }
 
     private void OnInfoClick(object sender, MouseButtonEventArgs e) => _actions.ToggleFlyout();

@@ -14,7 +14,7 @@ public readonly record struct Rgb(byte R, byte G, byte B)
     }
 }
 
-/// <summary>Оттенок блоков: от первого цвета обложки ко второму; обложки нет — без оттенка.</summary>
+/// <summary>Оттенок блоков: от самого заметного цвета обложки ко второму; обложки нет — без оттенка.</summary>
 public static class CoverTint
 {
     public static (Rgb Left, Rgb Right)? Ends(IReadOnlyList<Rgb> colors) => colors.Count switch
@@ -23,13 +23,6 @@ public static class CoverTint
         1 => (colors[0], colors[0]),
         _ => (colors[0], colors[1]),
     };
-
-    /// <summary>
-    /// Где цвет при перетекании туда и обратно: 0 — у своего торца, 1 — у противоположного. Та же кривая, что у анимации
-    /// (SineEase, EaseInOut), поэтому вид, созданный заново на паузе или на новой песне, продолжает с той же точки.
-    /// </summary>
-    public static double DriftFraction(TimeSpan elapsed, TimeSpan oneWay) =>
-        (1 - Math.Cos(Math.PI * elapsed.TotalSeconds / oneWay.TotalSeconds)) / 2;
 
     /// <summary>Холодный серебристый оттенок чёрно-белой обложки.</summary>
     public static readonly IReadOnlyList<Rgb> Silver = [new Rgb(208, 216, 228), new Rgb(150, 158, 172)];
@@ -48,19 +41,31 @@ public static class CoverTint
 }
 
 /// <summary>
-/// Яркие цвета обложки для разноцветных полосок. Пиксели раскладываются по 24 оттенкам, у каждого считается вес
-/// (сколько пикселей и насколько они насыщенные); берутся самые весомые оттенки, не соседние друг с другом.
-/// Цвета делаются насыщеннее и светлее, чтобы полоски были сочными на тёмной панели, и идут по кругу оттенков,
-/// чтобы переход слева направо был плавным. Если оттенок на обложке один, к нему добавляются два соседних.
+/// Цвета обложки. Пиксели группируются по близости цвета в Oklab, а не только по оттенку: тёмно-красный и розовый рядом на круге
+/// оттенков, но глаз видит их разными. Группы идут по заметности: сколько места занимают и насколько цвет насыщенный, поэтому
+/// яркое пятно не теряется рядом с большой тусклой заливкой. Раньше стекло брало первые два цвета по кругу оттенков, и розовый,
+/// последний на круге, почти не попадал (просьба владельца 01.11.2026).
 /// </summary>
 public static class CoverColors
 {
     public const int MaxColors = 6;
     private const int MinColors = 3;
-    private const int HueBuckets = 24;
-    private const double MinSaturation = 0.2;
-    private const double MinValue = 0.2;
-    private const double RareShare = 0.03;
+    private const int ClusterCount = 10;
+    private const int ClusterRounds = 6;
+    // Серое и почти чёрное цветом обложки не считается.
+    private const double MinChroma = 0.035;
+    private const double MinLightness = 0.22;
+    // Меньше 1% обложки — случайные пиксели, а не её цвет.
+    private const double RareShare = 0.01;
+    // Ближе этого, уже после приведения к виду блока, цвета для глаза одинаковые. Яркость весит вдвое меньше оттенка: иначе
+    // жёлтая обложка занимала все места тремя почти одинаковыми жёлтыми.
+    private const double MinDifference = 0.075;
+    private const double LightnessWeight = 0.5;
+    // Цвет лежит на тёмной панели почти прозрачным: тёмный стал бы не виден, белёсый выглядел бы туманом.
+    private const double ShownMinLightness = 0.66;
+    private const double ShownMaxLightness = 0.86;
+    private const double ShownChromaBoost = 1.4;
+    private const double ShownMinChroma = 0.1;
     private const double NeighbourHueShift = 28;
     private const double TargetValue = 1.0;
 
@@ -92,57 +97,128 @@ public static class CoverColors
     private const double MonochromeColoredShare = 0.1;
 
     /// <param name="bgra">Пиксели обложки по 4 байта: B, G, R, A.</param>
-    /// <returns>3..count цветов; пустой список, если обложка серая (тогда полоски берут обычный цвет).</returns>
-    public static IReadOnlyList<Rgb> Pick(ReadOnlySpan<byte> bgra, int count = MaxColors)
+    /// <returns>Настоящие цвета обложки, самый заметный первым; пустой список, если обложка серая.</returns>
+    public static IReadOnlyList<Rgb> Palette(ReadOnlySpan<byte> bgra, int count = MaxColors)
     {
-        var weight = new double[HueBuckets];
-        var hueSum = new double[HueBuckets];
-        var satSum = new double[HueBuckets];
+        var total = bgra.Length / 4;
+        var colored = new List<Oklab>(total);
         for (var i = 0; i + 3 < bgra.Length; i += 4)
         {
-            var (hue, sat, val) = ToHsv(bgra[i + 2], bgra[i + 1], bgra[i]);
-            if (sat < MinSaturation || val < MinValue)
-                continue;
-            var bucket = (int)(hue / 360 * HueBuckets) % HueBuckets;
-            var w = sat * val;
-            weight[bucket] += w;
-            hueSum[bucket] += hue * w;
-            satSum[bucket] += sat * w;
+            var color = Oklab.From(bgra[i + 2], bgra[i + 1], bgra[i]);
+            if (color.Chroma >= MinChroma && color.L >= MinLightness)
+                colored.Add(color);
         }
-
-        var picked = new List<int>();
-        foreach (var bucket in Enumerable.Range(0, HueBuckets).Where(k => weight[k] > 0).OrderByDescending(k => weight[k]))
-        {
-            if (picked.Count == count)
-                break;
-            // Соседний оттенок почти такой же: берём следующий заметно другой.
-            if (picked.Any(p => HueDistance(p, bucket) < 2))
-                continue;
-            // Совсем редкий оттенок — случайные пиксели, а не цвет обложки.
-            if (picked.Count > 0 && weight[bucket] < weight[picked[0]] * RareShare)
-                break;
-            picked.Add(bucket);
-        }
-        if (picked.Count == 0)
+        if (colored.Count == 0)
             return [];
 
-        var hues = picked.Select(k => (Hue: hueSum[k] / weight[k], Sat: satSum[k] / weight[k])).ToList();
-        // Один-два оттенка: добавляем соседние, чтобы полоски всё равно переливались.
+        var picked = new List<Oklab>();
+        foreach (var (center, size) in Clusters(colored).Where(c => c.Size >= total * RareShare)
+            .OrderByDescending(c => Notability(c.Center, c.Size / (double)total)))
+        {
+            var shown = Shown(center);
+            if (picked.All(p => Difference(p, shown) >= MinDifference))
+                picked.Add(shown);
+            if (picked.Count == count)
+                break;
+        }
+        return picked.Select(c => c.ToRgb()).ToList();
+    }
+
+    /// <summary>Цвета для полосок: сочнее и по кругу оттенков, чтобы переход был плавным; один-два цвета дополняются соседними.</summary>
+    public static IReadOnlyList<Rgb> ForBars(IReadOnlyList<Rgb> palette)
+    {
+        var hsv = palette.Select(c => ToHsv(c.R, c.G, c.B)).ToList();
+        // Серебро чёрно-белой обложки остаётся серебром.
+        if (hsv.Count == 0 || hsv.All(c => c.Sat < NearlyGreySaturation))
+            return palette;
+        var hues = hsv.Select(c => (Hue: c.Hue, Sat: c.Sat)).ToList();
         var main = hues[0];
         for (var step = 1; hues.Count < MinColors; step++)
             hues.Add(((main.Hue + NeighbourHueShift * (step % 2 == 1 ? 1 : -1) * ((step + 1) / 2) + 360) % 360, main.Sat));
-
         return hues.OrderBy(h => h.Hue).Select(h => FromHsv(h.Hue, Juicy(h.Sat), TargetValue)).ToList();
+    }
+
+    private const double NearlyGreySaturation = 0.15;
+
+    /// <summary>Одна и та же картинка в другом размере: главные цвета те же, порядок мог поменяться.</summary>
+    public static bool LookAlike(IReadOnlyList<Rgb> a, IReadOnlyList<Rgb> b)
+    {
+        if (a.Count == 0 || b.Count == 0)
+            return a.Count == b.Count;
+        return a.Take(MainColors).All(x => b.Any(y => Close(x, y))) && b.Take(MainColors).All(y => a.Any(x => Close(x, y)));
+    }
+
+    private const int MainColors = 3;
+    private const double SameColorDifference = 0.09;
+
+    private static bool Close(Rgb a, Rgb b) => Difference(Oklab.From(a), Oklab.From(b)) < SameColorDifference;
+
+    /// <summary>Цвета обложки в виде для полосок.</summary>
+    public static IReadOnlyList<Rgb> Pick(ReadOnlySpan<byte> bgra, int count = MaxColors) => ForBars(Palette(bgra, count));
+
+    // Квадратный корень из доли: пятно вчетверо меньше проигрывает только вдвое, если цвет такой же яркий. Насыщенность важнее
+    // места: без степени вторым цветом становилась коричневатая заливка, а не яркое пятно рядом.
+    private static double Notability(Oklab color, double share) => Math.Sqrt(share) * Math.Pow(color.Chroma, 1.5);
+
+    private static double Difference(Oklab a, Oklab b)
+    {
+        var (dl, da, db) = ((a.L - b.L) * LightnessWeight, a.A - b.A, a.B - b.B);
+        return Math.Sqrt(dl * dl + da * da + db * db);
+    }
+
+    private static Oklab Shown(Oklab color) =>
+        (color with { L = Math.Clamp(color.L, ShownMinLightness, ShownMaxLightness) })
+        .WithChroma(Math.Max(color.Chroma * ShownChromaBoost, ShownMinChroma));
+
+    // k-средних. Начальные центры — самые далёкие друг от друга цвета, без случайности: у одной обложки всегда один результат.
+    private static List<(Oklab Center, int Size)> Clusters(List<Oklab> colors)
+    {
+        var centers = new List<Oklab> { colors.MaxBy(c => c.Chroma) };
+        var nearest = colors.Select(c => c.DistanceTo(centers[0])).ToArray();
+        while (centers.Count < ClusterCount)
+        {
+            var far = 0;
+            for (var i = 1; i < nearest.Length; i++)
+            {
+                if (nearest[i] > nearest[far])
+                    far = i;
+            }
+            if (nearest[far] == 0)
+                break; // цветов меньше, чем групп
+            centers.Add(colors[far]);
+            for (var i = 0; i < nearest.Length; i++)
+                nearest[i] = Math.Min(nearest[i], colors[i].DistanceTo(colors[far]));
+        }
+
+        var sizes = new int[centers.Count];
+        for (var round = 0; round < ClusterRounds; round++)
+        {
+            var sums = new (double L, double A, double B)[centers.Count];
+            Array.Clear(sizes);
+            foreach (var color in colors)
+            {
+                var best = 0;
+                var bestDistance = double.MaxValue;
+                for (var k = 0; k < centers.Count; k++)
+                {
+                    var distance = color.DistanceTo(centers[k]);
+                    if (distance < bestDistance)
+                        (best, bestDistance) = (k, distance);
+                }
+                sizes[best]++;
+                sums[best] = (sums[best].L + color.L, sums[best].A + color.A, sums[best].B + color.B);
+            }
+            for (var k = 0; k < centers.Count; k++)
+            {
+                if (sizes[k] > 0)
+                    centers[k] = new Oklab(sums[k].L / sizes[k], sums[k].A / sizes[k], sums[k].B / sizes[k]);
+            }
+        }
+        return centers.Select((c, k) => (c, sizes[k])).ToList();
     }
 
     // Бледные цвета обложки на полосках выглядят серыми: насыщенность поднимается, но не до кислотной.
     private static double Juicy(double sat) => Math.Clamp(0.55 + sat * 0.45, 0, 0.95);
-
-    private static int HueDistance(int a, int b)
-    {
-        var d = Math.Abs(a - b);
-        return Math.Min(d, HueBuckets - d);
-    }
 
     private static (double Hue, double Sat, double Val) ToHsv(byte r, byte g, byte b)
     {

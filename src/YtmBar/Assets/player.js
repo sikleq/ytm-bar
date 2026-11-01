@@ -12,6 +12,7 @@
   const STATE_POLL_MS = 1000;
   const RESTORE_WAIT_MS = 30000;
   const RESTORE_SETTLE_MS = 1500;
+  const RESTORE_QUEUE_WAIT_MS = 8000;
   const MIX_BUTTON_ID = 'ytm-bar-mix';
   const MINI_CLASS = 'ytm-bar-mini';
   const MINI_STYLE_ID = 'ytm-bar-mini-style';
@@ -110,15 +111,14 @@
   const PREVIOUS_RESTARTS_AFTER_S = 3; // после 3 секунд «назад» на сайте перематывает текущую песню в начало
   let pendingTrack = null;
 
-  function queueNeighbour(offset) {
+  function queueNeighbour(offset, fromId) {
     const items = [...document.querySelectorAll('ytmusic-player-queue ytmusic-player-queue-item')];
     // Текущую песню ищем по id, потом по названию: отметка selected иногда остаётся сразу на двух элементах.
     const md = navigator.mediaSession && navigator.mediaSession.metadata;
     const title = (md && md.title) || '';
     const titleOf = (i) => { const el = i.querySelector('.song-title'); return el ? el.textContent.trim() : ''; };
     const selected = items.map((i, n) => (i.hasAttribute('selected') ? n : -1)).filter((n) => n >= 0);
-    const id = currentVideoId();
-    const byId = items.findIndex((i) => i.data && i.data.videoId === id);
+    const byId = items.findIndex((i) => i.data && i.data.videoId === fromId);
     const index = byId >= 0 ? byId : selected.find((n) => titleOf(items[n]) === title)
       ?? items.findIndex((i) => titleOf(i) === title && title !== '');
     if (index < 0) return null;
@@ -126,7 +126,8 @@
     // Без этого пропуска виджет показывал то же название, пока не ответит сайт (замер 01.11.2026: новое название в
     // 1 случае из 5). «Песня (feat. X)» и «Песня» тоже пара, поэтому скобки не считаются.
     const base = (t) => t.replace(/\s*[([].*$/, '').trim().toLowerCase();
-    const current = [base(title), base(titleOf(items[index]))];
+    // Название из плеера отстаёт от песни: на быстрых нажатиях это ещё прошлая песня, и пропускалась бы как раз она.
+    const current = byId >= 0 ? [base(titleOf(items[index]))] : [base(title), base(titleOf(items[index]))];
     let n = index + offset;
     while (items[n] && current.includes(base(titleOf(items[n])))) n += offset;
     const item = items[n];
@@ -142,15 +143,50 @@
     };
   }
 
+  // Пауза сразу после переключения: пока новая песня грузится, кнопка сайта ни на что не влияет, а загрузившись, песня
+  // сама начинает играть (замер 01.11.2026: паузу снимало 8 раз из 8). Поэтому в эти секунды пауза запоминается как
+  // намерение и применяется, когда сайт начнёт играть.
+  const SWITCH_SETTLE_MS = 5000;
+  let switchUntil = 0;
+  let pauseAfterSwitch = false;
+
+  function playPause() {
+    const p = player();
+    if (Date.now() >= switchUntil || !p || !p.pauseVideo || !p.playVideo) {
+      pauseAfterSwitch = false;
+      return click($('#play-pause-button'));
+    }
+    pauseAfterSwitch = !pauseAfterSwitch;
+    if (pauseAfterSwitch) p.pauseVideo();
+    else p.playVideo();
+    pushState();
+    return true;
+  }
+
+  function keepPauseAfterSwitch() {
+    if (!pauseAfterSwitch) return;
+    if (Date.now() >= switchUntil) {
+      pauseAfterSwitch = false;
+      return;
+    }
+    const p = player();
+    if (p && p.pauseVideo) p.pauseVideo();
+  }
+
   function skip(offset) {
+    switchUntil = Date.now() + SWITCH_SETTLE_MS;
+    pauseAfterSwitch = false;
     const p = player();
     const restartOnly = offset < 0 && p && p.getCurrentTime && p.getCurrentTime() > PREVIOUS_RESTARTS_AFTER_S;
-    const target = restartOnly ? null : queueNeighbour(offset);
+    const playerId = currentVideoId();
+    // Прошлое нажатие ещё не дошло до плеера: считаем от обещанной им песни.
+    const fromId = pendingTrack && pendingTrack.from.includes(playerId) ? pendingTrack.videoId : playerId;
+    const target = restartOnly ? null : queueNeighbour(offset, fromId);
     const button = $(offset > 0 ? 'ytmusic-player-bar .next-button' : 'ytmusic-player-bar .previous-button');
     // Название до щелчка: сам щелчок страница обрабатывает 0,3 с и дольше, и виджет ждал бы его (замер 01.11.2026).
     // Без id нельзя: новое название со старым id попало бы в историю как переключённая песня.
     if (button && target && target.title && target.videoId) {
-      pendingTrack = { ...target, fromVideoId: currentVideoId(), until: Date.now() + PENDING_TRACK_MS };
+      pendingTrack = { ...target, from: [playerId, settled ? settled.videoId : playerId], until: Date.now() + PENDING_TRACK_MS };
       pushState();
     }
     const ok = click(button);
@@ -163,12 +199,15 @@
 
   function applyPending(s) {
     if (!pendingTrack) return s;
-    if (Date.now() > pendingTrack.until || s.videoId !== pendingTrack.fromVideoId) {
+    const waiting = pendingTrack.from.includes(s.videoId);
+    // Плеер уже на этой песне, но ещё не начал играть (или, если просили паузу, ещё не встал): обещание держится.
+    const notStarted = s.videoId === pendingTrack.videoId && s.playing === pauseAfterSwitch;
+    if (Date.now() > pendingTrack.until || (!waiting && !notStarted)) {
       pendingTrack = null;
       return s;
     }
     return { ...s, videoId: pendingTrack.videoId, title: pendingTrack.title, artist: pendingTrack.artist,
-      artwork: pendingTrack.artwork || s.artwork, position: 0, playing: true, likeStatus: '' };
+      artwork: pendingTrack.artwork || s.artwork, position: 0, playing: !pauseAfterSwitch, likeStatus: '' };
   }
 
   // Ctrl+Z на странице: отменить последний лайк/дизлайк. e.code, чтобы работало и в русской раскладке.
@@ -183,7 +222,35 @@
 
   // ---------- состояние ----------
   function state() {
-    return applyPending(rawState());
+    return applyPending(settle(rawState()));
+  }
+
+  // При смене песни id плеера меняется сразу, а название и обложка приходят позже, бывает и пустые, и видео на это время стоит.
+  // Виджет получал старое название с новым id и значок паузы (замер 01.11.2026: 0,1–0,5 с при быстрых нажатиях и обычном переходе).
+  // Поэтому показываем прошлую песню целиком, пока не придут данные новой, а загрузка не считается паузой.
+  const METADATA_WAIT_MS = 2000;
+  const LOADING_NOT_PAUSE_MS = 4000;
+  const LOADING_STATES = [-1, 3, 5];
+  let settled = null;
+  let change = null;
+
+  function settle(raw) {
+    if (settled && raw.videoId !== settled.videoId) {
+      if (!change || change.to !== raw.videoId) change = { to: raw.videoId, at: Date.now(), wasPlaying: settled.playing };
+      const stale = !raw.title || (raw.title === settled.title && raw.artwork === settled.artwork);
+      if (stale && Date.now() - change.at < METADATA_WAIT_MS) {
+        return { ...raw, videoId: settled.videoId, title: settled.title, artist: settled.artist, artwork: settled.artwork,
+          position: settled.position, duration: settled.duration, likeStatus: settled.likeStatus, playing: settled.playing };
+      }
+    } else if (settled && !raw.title) {
+      return { ...raw, title: settled.title, artist: settled.artist, artwork: settled.artwork };
+    }
+    const p = player();
+    const loading = change && change.to === raw.videoId && change.wasPlaying && !raw.playing && !pauseAfterSwitch
+      && Date.now() - change.at < LOADING_NOT_PAUSE_MS && p && p.getPlayerState && LOADING_STATES.includes(p.getPlayerState());
+    const s = loading ? { ...raw, playing: true } : raw;
+    settled = s;
+    return s;
   }
 
   function rawState() {
@@ -679,13 +746,30 @@
       }
       restoring = { videoId: session.videoId, position: session.position || 0, wasMuted: p.isMuted && p.isMuted(), seeked: false };
       if (p.mute) p.mute(); // чтобы при старте Windows не прозвучал кусок трека
-      const endpoint = { videoId: session.videoId };
-      if (session.playlistId) endpoint.playlistId = session.playlistId;
-      navigateWatch(endpoint);
       setTimeout(finishRestore, RESTORE_WAIT_MS);
+      openAfterSiteQueue(session, started);
     };
     begin();
     return true;
+  }
+
+  // Сайт сам поднимает прошлую очередь при открытии страницы. Команда, поданная раньше неё, добавлялась в ту же очередь: песен
+  // становилось вдвое больше, а указатель сайта оставался на песне прошлого сеанса. Первое «следующая» уводило на случайную
+  // песню и останавливало её (замер 01.11.2026). Поэтому сначала ждём его очередь, а нужная песня могла уже в ней стоять.
+  function openAfterSiteQueue(session, started) {
+    const queued = $('ytmusic-player-queue ytmusic-player-queue-item');
+    if (!queued && Date.now() - started < RESTORE_QUEUE_WAIT_MS) {
+      setTimeout(() => openAfterSiteQueue(session, started), 250);
+      return;
+    }
+    const selected = $('ytmusic-player-queue ytmusic-player-queue-item[selected]');
+    if (currentVideoId() === session.videoId && selected && selected.data && selected.data.videoId === session.videoId) {
+      handleRestore();
+      return;
+    }
+    const endpoint = { videoId: session.videoId };
+    if (session.playlistId) endpoint.playlistId = session.playlistId;
+    navigateWatch(endpoint);
   }
 
   function handleRestore() {
@@ -772,8 +856,9 @@
   // опрос раз в секунду нужен для позиции и подстраховки.
   // События медиа не всплывают, поэтому слушаем на фазе перехвата.
   for (const name of ['play', 'playing', 'pause', 'ended', 'loadeddata', 'emptied', 'volumechange']) {
-    document.addEventListener(name, () => {
+    document.addEventListener(name, (e) => {
       try {
+        if (e.type === 'play' || e.type === 'playing') keepPauseAfterSwitch();
         handleRestore();
       } catch (err) {
         report('restore', err);
@@ -795,7 +880,7 @@
 
   window.__ytmBar = {
     state,
-    playPause: () => click($('#play-pause-button')),
+    playPause,
     next: () => skip(1),
     previous: () => skip(-1),
     like: () => { const r = likeRenderer(); return click(r && r.querySelectorAll('button')[0]); },

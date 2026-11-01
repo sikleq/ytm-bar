@@ -50,10 +50,10 @@
                     </Border>
                 </Grid>
                 <StackPanel x:Name="TextPanel" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,4,0">
-                    <TextBlock x:Name="TitleText" FontSize="12.5" FontWeight="SemiBold"
-                               Foreground="{DynamicResource Fg}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock x:Name="ArtistText" FontSize="11.5" Margin="0,1,0,0"
-                               Foreground="{DynamicResource FgSubtle}" TextTrimming="CharacterEllipsis" />
+                    <shell:MarqueeText x:Name="TitleText" TextElement.FontSize="12.5" TextElement.FontWeight="SemiBold"
+                                       TextElement.Foreground="{DynamicResource Fg}" />
+                    <shell:MarqueeText x:Name="ArtistText" TextElement.FontSize="11.5" Margin="0,1,0,0"
+                                       TextElement.Foreground="{DynamicResource FgSubtle}" />
                 </StackPanel>
             </Grid>
         </Border>

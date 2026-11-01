@@ -68,6 +68,58 @@ public sealed class CoverColorsTests
         Assert.DoesNotContain(CoverColors.Pick(cover), c => c.G > c.R && c.G > c.B);
     }
 
+    // Было: стекло брало первые два цвета по кругу оттенков, и розовый, последний на круге, не попадал (01.11.2026).
+    [Fact]
+    public void Palette_PutsPinkPatchInFront_WhenRestOfCoverIsDull()
+    {
+        var cover = Pixels((new Rgb(120, 60, 50), 500), (new Rgb(60, 90, 110), 300), (new Rgb(255, 60, 150), 80), (new Rgb(8, 8, 8), 300));
+
+        var colors = CoverColors.Palette(cover);
+
+        Assert.True(IsPink(colors[0]), $"первый цвет {colors[0]}");
+    }
+
+    [Fact]
+    public void Palette_KeepsPink_NextToSimilarDarkRed()
+    {
+        var cover = Pixels((new Rgb(120, 15, 25), 600), (new Rgb(255, 150, 200), 100));
+
+        Assert.Contains(CoverColors.Palette(cover), IsPink);
+    }
+
+    [Fact]
+    public void Palette_AddsNoInventedColors_WhenCoverHasOne()
+    {
+        var cover = Pixels((new Rgb(80, 10, 20), 100), (new Rgb(5, 5, 5), 300));
+
+        Assert.Single(CoverColors.Palette(cover));
+    }
+
+    [Fact]
+    public void Palette_GivesSameResult_ForSameCover()
+    {
+        var cover = Pixels((new Rgb(200, 30, 40), 400), (new Rgb(20, 60, 200), 300), (new Rgb(30, 160, 60), 200));
+
+        Assert.Equal(CoverColors.Palette(cover), CoverColors.Palette(cover));
+    }
+
+    [Fact]
+    public void LookAlike_True_ForSameColorsInOtherOrder() =>
+        Assert.True(CoverColors.LookAlike([new Rgb(255, 60, 40), new Rgb(100, 140, 210)], [new Rgb(100, 142, 208), new Rgb(252, 64, 40)]));
+
+    // Первой у песни бывает серая заглушка или кадр видео: настоящая обложка должна сменить цвет (01.11.2026 оставалось серебро).
+    [Fact]
+    public void LookAlike_False_WhenColorsAppearOrDiffer()
+    {
+        Assert.False(CoverColors.LookAlike([], [new Rgb(255, 60, 40)]));
+        Assert.False(CoverColors.LookAlike([new Rgb(255, 60, 40)], [new Rgb(40, 90, 255)]));
+    }
+
+    [Fact]
+    public void ForBars_LeavesSilverOfMonochromeCoverAlone() => Assert.Equal(CoverTint.Silver, CoverColors.ForBars(CoverTint.Silver));
+
+    private static bool IsPink(Rgb c) => c.R > 200 && c.B > c.G && c.B > 90;
+
     [Fact]
     public void ParseAndFormat_RoundTrip_SkippingBrokenParts()
     {

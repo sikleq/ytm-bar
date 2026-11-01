@@ -186,6 +186,12 @@ public sealed class BlockThemeTests
                 var second = YtmBar.Shell.BlockLook.Create(theme, [], System.Windows.Media.Colors.White, !playing);
                 resources["Block"] = second.Block;
                 second.StopMotion();
+                // Цвет новой песни перетекает из прежнего и на паузе: кисть в ресурсах не должна мешать анимации.
+                var third = YtmBar.Shell.BlockLook.Create(theme, [new Rgb(255, 0, 0)], System.Windows.Media.Colors.White, playing, first);
+                var fourth = YtmBar.Shell.BlockLook.Create(theme, [new Rgb(0, 0, 255)], System.Windows.Media.Colors.White, playing, third);
+                resources["Block"] = fourth.Block;
+                resources["BlockHover"] = fourth.BlockHover;
+                fourth.StopMotion();
             }
             catch (Exception ex)
             {
@@ -270,13 +276,80 @@ public sealed class GlassTests
         }
     }
 
-    [Theory]
-    [InlineData(0, 0)]
-    [InlineData(6.5, 0.5)]
-    [InlineData(13, 1)]
-    [InlineData(26, 0)]
-    public void Drift_GoesThereAndBackWithoutJump(double seconds, double expected) =>
-        Assert.Equal(expected, CoverTint.DriftFraction(TimeSpan.FromSeconds(seconds), TimeSpan.FromSeconds(13)), precision: 6);
+    // Вид создаётся заново на паузе и на новой песне: пятно должно продолжать с той же точки и без рывка на границе круга.
+    [Fact]
+    public void Lava_MovesWithoutJumps()
+    {
+        foreach (var path in LavaLamp.Paths)
+        {
+            var step = TimeSpan.FromSeconds(0.05);
+            var previous = path.At(TimeSpan.Zero);
+            for (var t = step; t < path.Period * 2; t += step)
+            {
+                var now = path.At(t);
+                Assert.True(Math.Abs(now.X - previous.X) < 0.02 && Math.Abs(now.Y - previous.Y) < 0.02, $"рывок на {t}");
+                previous = now;
+            }
+            Assert.Equal(path.Points[0].X, path.At(path.Period).X, precision: 6);
+            Assert.Equal(path.Points[1].Y, path.At(path.Period / path.Points.Count).Y, precision: 6);
+        }
+    }
+
+    [Fact]
+    public void Lava_RepeatsCoverColors_WhenThereAreFewerThanBlobs() =>
+        Assert.Equal([Red, Blue, Red], LavaLamp.Colors([Red, Blue]));
+
+    [Fact]
+    public void Lava_HasNoBlobs_WithoutCover() => Assert.Empty(LavaLamp.Colors([]));
+
+    [Fact]
+    public void Marquee_StandsStill_WhenTextFits()
+    {
+        Assert.Null(Marquee.For(100, 200));
+        Assert.Null(Marquee.For(200.4, 200));
+    }
+
+    [Fact]
+    public void Marquee_LoopEndsExactlyWhereItStarts_WhenTextIsLonger()
+    {
+        var plan = Marquee.For(300.3, 200);
+
+        Assert.NotNull(plan);
+        Assert.Equal(301 + Marquee.Gap, plan.Distance);
+        Assert.True(plan.Total > plan.Hold);
+    }
+
+    // Бегущая строка создаёт анимации во время раскладки и останавливает их: падение здесь вылезло бы окном ошибки на панели.
+    [Fact]
+    public void MarqueeText_SurvivesLayoutPauseAndNewText()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var text = new YtmBar.Shell.MarqueeText { Text = new string('W', 200), Running = true };
+                var size = new System.Windows.Size(100, 20);
+                text.Measure(size);
+                text.Arrange(new System.Windows.Rect(size));
+                Assert.NotNull(text.OpacityMask);
+                text.Running = false;
+                text.Running = true;
+                text.Text = "коротко";
+                text.Measure(size);
+                text.Arrange(new System.Windows.Rect(size));
+                Assert.Null(text.OpacityMask);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        Assert.Null(failure);
+    }
 
     // Было: на всё время мини-клипа оттенок замирал, и при переключении песен не менялся (01.11.2026).
     [Fact]
