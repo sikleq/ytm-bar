@@ -16,6 +16,8 @@
   const MINI_CLASS = 'ytm-bar-mini';
   const MINI_STYLE_ID = 'ytm-bar-mini-style';
   const MINI_CORNER_CLASS = 'ytm-bar-mini-corner';
+  let miniOnTop = true;
+  let miniOnTopButton = null;
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const $ = (sel) => document.querySelector(sel);
@@ -136,10 +138,16 @@
     const p = player();
     const restartOnly = offset < 0 && p && p.getCurrentTime && p.getCurrentTime() > PREVIOUS_RESTARTS_AFTER_S;
     const target = restartOnly ? null : queueNeighbour(offset);
-    const ok = click($(offset > 0 ? 'ytmusic-player-bar .next-button' : 'ytmusic-player-bar .previous-button'));
+    const button = $(offset > 0 ? 'ytmusic-player-bar .next-button' : 'ytmusic-player-bar .previous-button');
+    // Название до щелчка: сам щелчок страница обрабатывает 0,3 с и дольше, и виджет ждал бы его (замер 01.11.2026).
     // Без id нельзя: новое название со старым id попало бы в историю как переключённая песня.
-    if (ok && target && target.title && target.videoId) {
+    if (button && target && target.title && target.videoId) {
       pendingTrack = { ...target, fromVideoId: currentVideoId(), until: Date.now() + PENDING_TRACK_MS };
+      pushState();
+    }
+    const ok = click(button);
+    if (!ok && pendingTrack) {
+      pendingTrack = null;
       pushState();
     }
     return ok;
@@ -318,13 +326,13 @@
     /* Окно мини-экрана перетаскивается за любое место видео (WebView2 non-client region). */
     html.${MINI_CLASS} body, html.${MINI_CLASS} ytmusic-player#player { app-region: drag; -webkit-app-region: drag; cursor: move; }
     /* Верхние углы не перетаскивают: в зоне перетаскивания страница не видит мышь, а здесь кнопки
-       появляются при наведении. Слева «вернуть на место», справа «закрыть». */
+       появляются при наведении. Слева «вернуть на место» и «поверх экрана», справа «закрыть». */
     .${MINI_CORNER_CLASS} { display: none; }
     html.${MINI_CLASS} .${MINI_CORNER_CLASS} {
       display: flex; position: fixed; top: 0; width: 64px; height: 48px; z-index: 2147483647;
       align-items: flex-start; padding: 8px; box-sizing: border-box; app-region: no-drag; -webkit-app-region: no-drag;
     }
-    html.${MINI_CLASS} .${MINI_CORNER_CLASS}.left { left: 0; justify-content: flex-start; }
+    html.${MINI_CLASS} .${MINI_CORNER_CLASS}.left { left: 0; width: 96px; gap: 4px; justify-content: flex-start; }
     html.${MINI_CLASS} .${MINI_CORNER_CLASS}.right { right: 0; justify-content: flex-end; }
     .${MINI_CORNER_CLASS} button {
       width: 28px; height: 28px; border: 0; border-radius: 50%; cursor: pointer; display: flex;
@@ -349,10 +357,15 @@
     return svg;
   }
 
-  function cornerButton(side, icon, label, command) {
-    // innerHTML запрещён политикой Trusted Types на YouTube, поэтому всё собирается из элементов.
+  function cornerZone(side) {
     const zone = document.createElement('div');
     zone.className = `${MINI_CORNER_CLASS} ${side}`;
+    document.body.appendChild(zone);
+    return zone;
+  }
+
+  function cornerButton(zone, icon, label, command) {
+    // innerHTML запрещён политикой Trusted Types на YouTube, поэтому всё собирается из элементов.
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.title = label;
@@ -360,7 +373,21 @@
     btn.appendChild(iconSvg(icon, 18));
     btn.addEventListener('click', (e) => { e.stopPropagation(); post({ type: 'command', name: command }); });
     zone.appendChild(btn);
-    document.body.appendChild(zone);
+    return btn;
+  }
+
+  function paintMiniOnTop() {
+    if (!miniOnTopButton) return;
+    const label = miniOnTop ? 'Поверх экрана: включено' : 'Поверх экрана: выключено';
+    miniOnTopButton.title = label;
+    miniOnTopButton.setAttribute('aria-label', label);
+    miniOnTopButton.replaceChildren(iconSvg(miniOnTop ? 'KeepFilled' : 'Keep', 18));
+  }
+
+  function setMiniOnTop(on) {
+    miniOnTop = !!on;
+    paintMiniOnTop();
+    return true;
   }
 
   function ensureMiniChrome() {
@@ -369,8 +396,11 @@
     style.id = MINI_STYLE_ID;
     style.textContent = MINI_CSS;
     document.head.appendChild(style);
-    cornerButton('left', 'MoveDown', 'Вернуть на место над виджетом', 'resetMini');
-    cornerButton('right', 'Close', 'Закрыть клип', 'exitMini');
+    const left = cornerZone('left');
+    cornerButton(left, 'MoveDown', 'Вернуть на место над виджетом', 'resetMini');
+    miniOnTopButton = cornerButton(left, 'KeepFilled', 'Поверх экрана', 'toggleMiniOnTop');
+    paintMiniOnTop();
+    cornerButton(cornerZone('right'), 'Close', 'Закрыть клип', 'exitMini');
   }
 
   // ---------- оформление сайта в окне приложения ----------
@@ -692,6 +722,7 @@
     startRadio,
     toggleMix,
     setMini,
+    setMiniOnTop,
     restore,
     setLike,
     playTrack,

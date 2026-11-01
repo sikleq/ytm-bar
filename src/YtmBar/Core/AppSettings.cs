@@ -102,10 +102,16 @@ public sealed record AppSettings
 
     public int? MiniTop { get; init; }
 
-    /// <summary>Размер мини-экрана после растягивания (пиксели); null: обычный 320×180.</summary>
+    /// <summary>Размер мини-экрана после растягивания (пиксели); null: обычный 240×135.</summary>
     public int? MiniWidth { get; init; }
 
     public int? MiniHeight { get; init; }
+
+    /// <summary>Окно истории действий не закрывается при щелчке мимо.</summary>
+    public bool HistoryPinned { get; init; }
+
+    /// <summary>Мини-экран поверх всех окон.</summary>
+    public bool MiniOnTop { get; init; } = true;
 
     /// <summary>Куда перетащили всплывающее окно плеера (пиксели экрана); null: над виджетом.</summary>
     public int? FlyoutLeft { get; init; }
@@ -141,6 +147,11 @@ public static class MiniPlacement
     /// </summary>
     public const int MinWidth = 240;
     public const int MaxWidth = 1280;
+
+    /// <summary>Всплывающее окно над виджетом по его центру, не шире края рабочей области.</summary>
+    public static PixelRect Above(PixelRect widget, PixelRect workArea, int width, int height, int gap) =>
+        new(Math.Clamp((widget.Left + widget.Right) / 2 - width / 2, workArea.Left, workArea.Right - width),
+            widget.Top - height - gap, width, height);
 
     public static PixelRect Choose(AppSettings settings, PixelRect aboveWidget, IEnumerable<PixelRect> workAreas)
     {

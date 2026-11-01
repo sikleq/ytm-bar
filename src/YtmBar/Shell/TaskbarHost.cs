@@ -17,8 +17,8 @@ public sealed class TaskbarHost
     // как у полосок до «^» (30.10.2026), поэтому запаса нет: когда открывается программа и «Пуск» сдвигается
     // влево, виджет ужмётся на следующем тике (≤1 с).
     private const double IconShiftReserveDip = 0;
-    private const double MiniWidthDip = 320;
-    private const double MiniHeightDip = 180;
+    private const double MiniWidthDip = 240;
+    private const double MiniHeightDip = 135;
     private const double MiniGapDip = 8;
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(1);
 

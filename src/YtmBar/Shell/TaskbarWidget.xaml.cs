@@ -10,7 +10,7 @@ using YtmBar.Player;
 namespace YtmBar.Shell;
 
 /// <summary>Что виджет просит сделать у приложения.</summary>
-public sealed record WidgetActions(Action ToggleFlyout, Func<Task> ToggleMini, Action ShowMenu);
+public sealed record WidgetActions(Action ToggleFlyout, Func<Task> ToggleMini, Action ShowMenu, Action ToggleHistory);
 
 /// <summary>Плеер на панели задач: обложка, название, кнопки. Размещает его <see cref="TaskbarHost"/>.</summary>
 public partial class TaskbarWidget : TaskbarChildWindow
@@ -228,6 +228,8 @@ public partial class TaskbarWidget : TaskbarChildWindow
     private async void OnDislike(object sender, RoutedEventArgs e) => await Run(p => p.DislikeAsync());
 
     private async void OnClip(object sender, RoutedEventArgs e) => await _actions.ToggleMini();
+
+    private void OnHistory(object sender, RoutedEventArgs e) => _actions.ToggleHistory();
 
     private async Task Run(Func<PlayerBridge, Task<bool>> command)
     {

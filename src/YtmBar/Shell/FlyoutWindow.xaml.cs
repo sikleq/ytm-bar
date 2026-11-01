@@ -106,9 +106,7 @@ public partial class FlyoutWindow : Window
         var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         var w = (int)(ActualWidth * scale);
         var h = (int)(ActualHeight * scale);
-        var left = Math.Clamp((widget.Left + widget.Right) / 2 - w / 2, workArea.Left, workArea.Right - w);
-        var top = widget.Top - h - (int)(GapDip * scale);
-        var place = new PixelRect(left, top, w, h);
+        var place = MiniPlacement.Above(widget, workArea, w, h, (int)(GapDip * scale));
         // Туда, куда окно перетащили в прошлый раз, если это место ещё на экране.
         if (_settings.Current is { FlyoutLeft: { } savedLeft, FlyoutTop: { } savedTop })
         {

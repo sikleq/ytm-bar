@@ -51,6 +51,8 @@ public enum PageCommand
     ShowHistory,
     /// <summary>Кнопка «Настройки YTM Bar» в верхней панели сайта: меню настроек у курсора.</summary>
     ShowSettings,
+    /// <summary>Кнопка мини-экрана «Поверх экрана».</summary>
+    ToggleMiniOnTop,
 }
 
 public static class PageCommands
@@ -67,6 +69,7 @@ public static class PageCommands
             "toggleVolume" => PageCommand.ToggleVolume,
             "showHistory" => PageCommand.ShowHistory,
             "showSettings" => PageCommand.ShowSettings,
+            "toggleMiniOnTop" => PageCommand.ToggleMiniOnTop,
             _ => null,
         };
 }

@@ -13,6 +13,7 @@ namespace YtmBar;
 public partial class MainWindow
 {
     private static readonly IntPtr HwndTopmost = new(-1);
+    private static readonly IntPtr HwndNoTopmost = new(-2);
     private const double NormalMinWidth = 720;
     private const double NormalMinHeight = 480;
     // Рамка вокруг видео, за которую тянут: её пиксели принадлежат окну, а не WebView2.
@@ -44,8 +45,14 @@ public partial class MainWindow
     private double DpiScale => PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
 
     /// <summary>Показать мини-экран в заданном прямоугольнике (пиксели экрана).</summary>
-    internal void EnterMini(PixelRect screen)
+    internal void EnterMini(PixelRect screen, bool onTop)
     {
+        // Окно из трея не возвращается на своё место: иначе оно на миг появилось бы на экране во весь размер.
+        if (TakeParkedPlace() is { } parked)
+        {
+            _mini ??= new MiniRestore(parked.State, new Rect(parked.Left, parked.Top, Width, Height), WasVisible: false);
+            ShowActivated = true;
+        }
         _mini ??= new MiniRestore(WindowState, RestoreBounds.IsEmpty ? new Rect(Left, Top, Width, Height) : RestoreBounds, IsVisible);
         // Минимальный размер обычного окна (720×480) иначе растянул бы мини-экран и вытолкнул его за край экрана.
         MinWidth = 0;
@@ -64,7 +71,7 @@ public partial class MainWindow
             UseAeroCaptionButtons = false,
         });
         ShowInTaskbar = false;
-        Topmost = true;
+        Topmost = onTop;
         Web.Margin = new Thickness(ResizeBorderDip);
         if (!IsVisible)
             Show();
@@ -72,7 +79,8 @@ public partial class MainWindow
         SetToolWindow(hwnd, on: true);
         WindowChrome.ApplyMiniFrame(this, on: true);
         // Положение в пикселях экрана напрямую, чтобы не пересчитывать масштаб монитора.
-        Native.SetWindowPos(hwnd, HwndTopmost, screen.Left, screen.Top, screen.Width, screen.Height, Native.SwpShowWindow);
+        Native.SetWindowPos(hwnd, onTop ? HwndTopmost : HwndNoTopmost, screen.Left, screen.Top, screen.Width, screen.Height,
+            Native.SwpShowWindow);
     }
 
     /// <summary>Переставить уже открытый мини-экран (кнопка «вернуть на место»).</summary>
@@ -80,8 +88,15 @@ public partial class MainWindow
     {
         if (_mini is null)
             return;
-        Native.SetWindowPos(new WindowInteropHelper(this).Handle, HwndTopmost, screen.Left, screen.Top, screen.Width, screen.Height,
-            Native.SwpShowWindow | Native.SwpNoActivate);
+        Native.SetWindowPos(new WindowInteropHelper(this).Handle, Topmost ? HwndTopmost : HwndNoTopmost, screen.Left, screen.Top,
+            screen.Width, screen.Height, Native.SwpShowWindow | Native.SwpNoActivate);
+    }
+
+    /// <summary>Кнопка мини-экрана «Поверх экрана».</summary>
+    internal void SetMiniOnTop(bool onTop)
+    {
+        if (_mini is not null)
+            Topmost = onTop;
     }
 
     /// <summary>Убрать мини-экран. Главное окно возвращается, только если было открыто: иначе приложение остаётся в трее.</summary>
@@ -108,6 +123,8 @@ public partial class MainWindow
         WindowState = restore.State;
         if (restore.WasVisible)
             Show();
+        else
+            Park();
     }
 
     // Окно-инструмент не попадает в Alt+Tab и на панель задач.

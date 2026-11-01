@@ -24,6 +24,7 @@ public partial class App : Application
     private readonly TrackHistory _history = new();
     private PlayerBridge? _player;
     private bool _restored;
+    private bool _resumeMini;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -63,12 +64,12 @@ public partial class App : Application
 
         _window = new MainWindow();
         var menu = new SettingsMenu(_settings, ShowMainWindow, ExitApp, () => BarsColorsWindow.Edit(_settings),
-            () => HistoryWindow.Show(_history, UndoActionAsync));
+            ToggleHistory);
         _tray = new TrayIcon(ShowMainWindow, menu);
         _flyout = new FlyoutWindow(new FlyoutActions(ShowMainWindow, ToggleMiniAsync, UndoAsync), _settings);
         _volumePopup = new VolumePopupWindow();
         _taskbar = new TaskbarHost(new TaskbarParts(
-            () => new TaskbarWidget(new WidgetActions(ToggleFlyout, ToggleMiniAsync, menu.ShowAtCursor)),
+            () => new TaskbarWidget(new WidgetActions(ToggleFlyout, ToggleMiniAsync, menu.ShowAtCursor, ToggleHistory)),
             () => new TaskbarBars(menu.ShowAtCursor, () => _settings.Update(s => s with { BarsCollapsed = !s.BarsCollapsed })),
             () => new TaskbarVolume(new VolumeBlockActions(ShowVolumeOnHover, () => _volumePopup?.HoverLeft(), ToggleVolumePopup))),
             _settings);
@@ -103,10 +104,17 @@ public partial class App : Application
                     menu.ShowHistory();
                 else if (command == PageCommand.ShowSettings)
                     menu.ShowAtCursor();
+                else if (command == PageCommand.ToggleMiniOnTop)
+                    await ToggleMiniOnTopAsync();
             };
         };
         _window.PageLoaded += async (_, _) => await OnPageLoadedAsync();
         _window.MiniCloseRequested += async (_, _) => await ExitMiniAsync();
+        _window.ClosedToTray += async (_, _) =>
+        {
+            if (_resumeMini)
+                await EnterMiniAsync();
+        };
         _window.MiniMoved += (_, rect) => _settings.SaveQuietly(s => s with
         {
             MiniLeft = rect.Left,
@@ -205,6 +213,14 @@ public partial class App : Application
             await ExitMiniAsync();
             return;
         }
+        await EnterMiniAsync();
+    }
+
+    private async Task EnterMiniAsync()
+    {
+        _resumeMini = false;
+        if (_window is null || _player is null || _taskbar is null)
+            return;
         if (_taskbar.MiniScreenRect() is not { } aboveWidget)
         {
             Log.Warn("Мини-экран: виджет ещё не на панели задач");
@@ -215,8 +231,20 @@ public partial class App : Application
             .Select(s => new PixelRect(s.WorkingArea.Left, s.WorkingArea.Top, s.WorkingArea.Width, s.WorkingArea.Height));
         var rect = MiniPlacement.Choose(_settings!.Current, aboveWidget, screens);
         // Страница не готова: без этого окно сжималось до 320×180 с целым сайтом внутри.
+        var onTop = _settings.Current.MiniOnTop;
+        await _player.SetMiniOnTopAsync(onTop);
         if (await _player.SetMiniAsync(true))
-            _window.EnterMini(rect);
+            _window.EnterMini(rect, onTop);
+    }
+
+    private async Task ToggleMiniOnTopAsync()
+    {
+        if (_settings is null || _window is null || _player is null)
+            return;
+        var onTop = !_settings.Current.MiniOnTop;
+        _settings.SaveQuietly(s => s with { MiniOnTop = onTop });
+        _window.SetMiniOnTop(onTop);
+        await _player.SetMiniOnTopAsync(onTop);
     }
 
     // Кнопка в левом верхнем углу мини-экрана: забыть место и размер, вернуть над виджет.
@@ -269,6 +297,12 @@ public partial class App : Application
         _volumePopup.Toggle(placement.Block, placement.WorkArea);
     }
 
+    private void ToggleHistory()
+    {
+        if (_settings is not null)
+            HistoryWindow.Toggle(_history, UndoActionAsync, _settings, _taskbar?.WidgetPlacement());
+    }
+
     private void ToggleFlyout()
     {
         // Без песни плееру нечего показать: щелчок открывает окно, где можно войти или выбрать музыку.
@@ -295,6 +329,9 @@ public partial class App : Application
     // иначе окно молча не открывалось (аудит 31.10.2026).
     private async void ShowMainWindow()
     {
+        // Страница одна на окно: мини-экран и обычное окно не могут быть видны вместе. Мини-экран уступает место
+        // и возвращается, когда окно закроют.
+        _resumeMini = _window?.IsMini == true;
         await ExitMiniAsync();
         _window?.ShowFromTray();
     }

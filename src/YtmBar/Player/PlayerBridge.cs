@@ -105,6 +105,8 @@ public sealed class PlayerBridge
 
     public Task<bool> SetMiniAsync(bool on) => CallAsync($"setMini({Js(on)})");
 
+    public Task<bool> SetMiniOnTopAsync(bool on) => CallAsync($"setMiniOnTop({Js(on)})");
+
     public Task<bool> SetAudioOnlyAsync(bool audioOnly) => CallAsync($"setPrefs({{ audioOnly: {Js(audioOnly)} }})");
 
     /// <summary>Открыть последний трек на паузе с той же секунды.</summary>

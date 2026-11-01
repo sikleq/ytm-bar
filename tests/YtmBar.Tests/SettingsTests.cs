@@ -128,6 +128,44 @@ public sealed class SessionTrackerTests
         Assert.Null(new SessionTracker(null, DateTime.MinValue).Next(PlayerState.Empty, DateTime.Now));
 }
 
+public sealed class PopupPlacementTests
+{
+    private static readonly PixelRect Screen = new(0, 0, 1920, 1040);
+
+    [Fact]
+    public void Above_CentersOverWidget() =>
+        Assert.Equal(new PixelRect(424, 544, 420, 480),
+            MiniPlacement.Above(new PixelRect(474, 1032, 320, 48), Screen, 420, 480, 8));
+
+    [Fact]
+    public void Above_StaysInsideWorkArea() =>
+        Assert.Equal(0, MiniPlacement.Above(new PixelRect(10, 1032, 100, 48), Screen, 420, 480, 8).Left);
+}
+
+public sealed class MiniOnTopSettingTests
+{
+    [Fact]
+    public void HistoryPinned_IsOffByDefault() => Assert.False(new AppSettings().HistoryPinned);
+
+    [Fact]
+    public void MiniOnTop_IsOnByDefault() => Assert.True(new AppSettings().MiniOnTop);
+
+    [Fact]
+    public void MiniOnTop_StaysOn_WhenSettingsFileIsFromOlderVersion()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "ytmbar-ontop-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(file, """{"ShowVideo":false}""");
+            Assert.True(new SettingsStore(file).Load().MiniOnTop);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+}
+
 public sealed class PageCommandTests
 {
     [Theory]
@@ -137,6 +175,7 @@ public sealed class PageCommandTests
     [InlineData("toggleFlyout", PageCommand.ToggleFlyout)]
     [InlineData("showHistory", PageCommand.ShowHistory)]
     [InlineData("showSettings", PageCommand.ShowSettings)]
+    [InlineData("toggleMiniOnTop", PageCommand.ToggleMiniOnTop)]
     [InlineData("undo", PageCommand.Undo)]
     [InlineData("toggleVolume", PageCommand.ToggleVolume)]
     public void TryParse_KnowsAppCommands(string name, PageCommand expected) =>

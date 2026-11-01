@@ -34,17 +34,39 @@ public partial class MainWindow : Window
     /// <summary>Страница YouTube Music загрузилась (в том числе после перезагрузки).</summary>
     public event EventHandler? PageLoaded;
 
-    private (double Left, double Top)? _parkedFrom;
+    // Где было окно до ухода в трей. null: окно открыто или мини-экран.
+    private (double Left, double Top, WindowState State)? _parkedFrom;
 
     /// <summary>
-    /// Запуск в трей. Встроенный браузер запускается только в показанном окне: в спрятанном его запуск может висеть
-    /// бесконечно (WebView2Feedback #911, #1888). При входе в Windows 31.10.2026 так и было — окно спряталось сразу,
-    /// страница не открылась, окно было чёрным. Теперь окно стоит показанным за краем экрана (без значка на панели
-    /// и в Alt+Tab), пока страница не загрузится, и только потом прячется.
+    /// Запуск в трей. Окно сразу уходит за край экрана, см. <see cref="Park"/>.
     /// </summary>
     public void ShowHiddenForStartup()
     {
-        _parkedFrom = (Left, Top);
+        Park();
+        PageLoaded += OnStartupPageLoaded;
+    }
+
+    private void OnStartupPageLoaded(object? sender, EventArgs e)
+    {
+        PageLoaded -= OnStartupPageLoaded;
+        if (_parkedFrom is not null)
+            Log.Info("Страница открыта, окно в трее");
+    }
+
+    /// <summary>
+    /// «В трее» окно не прячется, а стоит показанным за краем экрана (без значка на панели и в Alt+Tab).
+    /// В спрятанном окне запуск браузера может висеть бесконечно (WebView2Feedback #911, #1888; при входе в Windows
+    /// 31.10.2026 окно было чёрным), а работающая страница не рисует кадры и отвечает медленно: «следующий трек» при
+    /// спрятанном окне 1–6 с, за краем экрана 0,5–1,2 с, при открытом 0,3 с (замер 01.11.2026).
+    /// </summary>
+    private void Park()
+    {
+        if (_parkedFrom is not null)
+            return;
+        var state = WindowState;
+        // Развёрнутое окно за край не переставить; его размер и место вернутся вместе с состоянием.
+        WindowState = WindowState.Normal;
+        _parkedFrom = (Left, Top, state);
         WindowStartupLocation = WindowStartupLocation.Manual;
         Left = OffscreenDip;
         Top = OffscreenDip;
@@ -52,38 +74,30 @@ public partial class MainWindow : Window
         ShowActivated = false;
         SetToolWindow(new WindowInteropHelper(this).EnsureHandle(), on: true);
         Show();
-        PageLoaded += OnStartupPageLoaded;
-    }
-
-    private void OnStartupPageLoaded(object? sender, EventArgs e)
-    {
-        PageLoaded -= OnStartupPageLoaded;
-        if (_parkedFrom is null)
-            return;
-        Hide();
-        Unpark();
-        Log.Info("Страница открыта, окно спрятано в трей");
     }
 
     // Вернуть окну обычный вид: значок на панели, Alt+Tab, своё место на экране.
     private void Unpark()
     {
-        if (_parkedFrom is not { } from)
+        if (TakeParkedPlace() is not { } from)
             return;
-        _parkedFrom = null;
         SetToolWindow(new WindowInteropHelper(this).Handle, on: false);
         ShowInTaskbar = true;
         ShowActivated = true;
-        if (double.IsNaN(from.Left) || double.IsNaN(from.Top))
-        {
-            Left = (SystemParameters.WorkArea.Width - Width) / 2;
-            Top = (SystemParameters.WorkArea.Height - Height) / 2;
-        }
-        else
-        {
-            Left = from.Left;
-            Top = from.Top;
-        }
+        Left = from.Left;
+        Top = from.Top;
+        WindowState = from.State;
+    }
+
+    // Запомненное место; у окна, которое ещё ни разу не открывали, его нет: тогда по центру.
+    private (double Left, double Top, WindowState State)? TakeParkedPlace()
+    {
+        if (_parkedFrom is not { } from)
+            return null;
+        _parkedFrom = null;
+        return double.IsNaN(from.Left) || double.IsNaN(from.Top)
+            ? ((SystemParameters.WorkArea.Width - Width) / 2, (SystemParameters.WorkArea.Height - Height) / 2, from.State)
+            : from;
     }
 
     private const int BrowserStartAttempts = 3;
@@ -223,6 +237,9 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>Пользователь закрыл обычное окно: программа осталась в трее.</summary>
+    public event EventHandler? ClosedToTray;
+
     public void ShowFromTray()
     {
         if (IsMini)
@@ -249,7 +266,12 @@ public partial class MainWindow : Window
             if (IsMini)
                 MiniCloseRequested?.Invoke(this, EventArgs.Empty);
             else
+            {
+                // Сначала спрятать: так фокус уходит к другому окну, и окно не остаётся активным за краем экрана.
                 Hide();
+                Park();
+                ClosedToTray?.Invoke(this, EventArgs.Empty);
+            }
         }
         base.OnClosing(e);
     }
