@@ -21,7 +21,7 @@ if (-not $iscc) { throw 'Не найден Inno Setup 6 (ISCC.exe): winget insta
 
 if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
 dotnet publish $project -c Release -r win-x64 --self-contained true -o $app --nologo -v quiet `
-    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
     -p:SatelliteResourceLanguages=ru
 if ($LASTEXITCODE -ne 0) { throw "Сборка не удалась (код $LASTEXITCODE)" }
 # Отладочные символы в релизе не нужны.

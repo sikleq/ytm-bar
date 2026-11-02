@@ -1,4 +1,6 @@
+using System.Runtime.InteropServices;
 using System.Windows.Automation;
+using YtmBar.Core;
 
 namespace YtmBar.Shell;
 
@@ -19,6 +21,27 @@ internal static class TaskbarProbe
     private const string TaskbarClass = "Shell_TrayWnd";
     private const string TrayClass = "TrayNotifyWnd";
 
+    // Все свойства приходят одним ответом, без живых ссылок на элементы. Без этого каждый обход панели оставлял
+    // 20 КБ в программе и 40–50 КБ в Проводнике, которые не отдавала даже сборка мусора: за ночь программа выросла
+    // с 200 МБ до 1 ГБ, а Проводник до 1,7 ГБ (замер 02.11.2026). С кэшем рост почти пропал, и обход быстрее на треть.
+    private static readonly CacheRequest Properties = CreateProperties();
+
+    // Объект панели один на её окно. FromHandle на каждый обход оставлял ещё 2,4 КБ, которые не отдавала сборка мусора:
+    // 12 МБ на 5200 обходов против 1–2 МБ с одним объектом (пробник 02.11.2026). Обходы идут по одному, см. TaskbarHost.
+    private static readonly SameKeyCache<IntPtr, AutomationElement> Roots = new();
+
+    private static CacheRequest CreateProperties()
+    {
+        var request = new CacheRequest { AutomationElementMode = AutomationElementMode.None, TreeScope = TreeScope.Element };
+        request.Add(AutomationElement.BoundingRectangleProperty);
+        request.Add(AutomationElement.ProcessIdProperty);
+        request.Add(AutomationElement.AutomationIdProperty);
+        request.Add(AutomationElement.ClassNameProperty);
+        request.Add(TogglePattern.Pattern);
+        request.Add(TogglePattern.ToggleStateProperty);
+        return request;
+    }
+
     /// <summary>Работает с explorer.exe через UIA: вызывать не из потока интерфейса.</summary>
     public static TaskbarSnapshot? Take(int ownProcessId)
     {
@@ -32,18 +55,32 @@ internal static class TaskbarProbe
         var occupied = new List<Span> { new(trayLeft, bounds.Right) };
         var flyoutOpen = false;
         var startFound = false;
-        foreach (AutomationElement element in AutomationElement.FromHandle(taskbar)
-                     .FindAll(TreeScope.Descendants, Condition.TrueCondition))
+        var root = Roots.Get(taskbar, AutomationElement.FromHandle);
+        try
         {
-            if (ReadSpan(element, ownProcessId, bounds) is { } span)
-                occupied.Add(TaskbarLayout.ClipToTray(span, trayLeft));
-            flyoutOpen |= IsToggledOn(element);
-            startFound |= IsStartButton(element);
+            using (Properties.Activate())
+            {
+                foreach (AutomationElement element in root.FindAll(TreeScope.Descendants, Condition.TrueCondition))
+                {
+                    if (ReadSpan(element, ownProcessId, bounds) is { } span)
+                        occupied.Add(TaskbarLayout.ClipToTray(span, trayLeft));
+                    flyoutOpen |= IsToggledOn(element);
+                    startFound |= IsStartButton(element);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is ElementNotAvailableException or COMException or InvalidOperationException)
+        {
+            Roots.Reset();
+            throw;
         }
 
         // Запись 30.10.2026: в момент открытия «Пуска» Windows на долю секунды отдаёт пустую панель (только трей,
         // даже без кнопки «Пуск»). По такому снимку виджет «видел» свободную панель и уезжал к трею.
         var incomplete = !startFound;
+        // Устаревший объект панели не должен навсегда оставить снимок неполным: следующий обход возьмёт новый.
+        if (incomplete)
+            Roots.Reset();
         return new TaskbarSnapshot(taskbar, bounds, trayLeft, occupied, Native.GetDpiForWindow(taskbar), flyoutOpen || incomplete);
     }
 
@@ -51,7 +88,7 @@ internal static class TaskbarProbe
     {
         try
         {
-            return element.Current.AutomationId == "StartButton";
+            return element.Cached.AutomationId == "StartButton";
         }
         catch (ElementNotAvailableException)
         {
@@ -64,9 +101,8 @@ internal static class TaskbarProbe
     {
         try
         {
-            return element.Current.ClassName == "ToggleButton"
-                && element.TryGetCurrentPattern(TogglePattern.Pattern, out var pattern)
-                && ((TogglePattern)pattern).Current.ToggleState == ToggleState.On;
+            return element.Cached.ClassName == "ToggleButton"
+                && element.GetCachedPropertyValue(TogglePattern.ToggleStateProperty) is ToggleState.On;
         }
         catch (ElementNotAvailableException)
         {
@@ -78,7 +114,7 @@ internal static class TaskbarProbe
     {
         try
         {
-            var info = element.Current;
+            var info = element.Cached;
             var r = info.BoundingRectangle;
             // Наше же окно виджета, большие контейнеры (сама панель) и всплывающее над панелью (подсказки значков трея,
             // окно скрытых значков) не считаем: иначе место у трея «занято», пока мышь у даты, и полоски уезжают.
