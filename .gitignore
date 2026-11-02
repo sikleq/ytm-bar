@@ -9,3 +9,4 @@ tools/dev/*.log
 __pycache__/
 dist/
 tools/dev/*.txt
+tools/dev/*.jsonl
