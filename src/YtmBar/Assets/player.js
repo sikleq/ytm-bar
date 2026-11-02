@@ -194,9 +194,14 @@
     if (p && p.pauseVideo) p.pauseVideo();
   }
 
-  function skip(offset) {
+  function holdPauseThroughSwitch() {
     switchUntil = Date.now() + SWITCH_SETTLE_MS;
-    pauseAfterSwitch = false;
+    pauseAfterSwitch = true;
+  }
+
+  function skip(offset, keepPause = false) {
+    switchUntil = Date.now() + SWITCH_SETTLE_MS;
+    pauseAfterSwitch = keepPause;
     const p = player();
     const restartOnly = offset < 0 && p && p.getCurrentTime && p.getCurrentTime() > PREVIOUS_RESTARTS_AFTER_S;
     const playerId = currentVideoId();
@@ -243,7 +248,36 @@
 
   // ---------- состояние ----------
   function state() {
-    return applyPending(settle(rawState()));
+    return settleLike(applyPending(settle(rawState())));
+  }
+
+  // Кнопка отметки одна на все песни: после смены песни на ней ещё 1,5 с отметка прошлой (замер 02.11.2026). Дизлайк сайт ставит
+  // в тот же миг, когда переключает песню, поэтому он выглядел отметкой новой песни, а её исчезновение снятием отметки. Отмена
+  // такого «снятия» ставила дизлайк новой песне. Пока кнопка не сменилась после смены песни, отметка не подтверждена.
+  const LIKE_SETTLE_MS = 4000;
+  const DISLIKE_CLICK_MS = 5000;
+  let likeSong = null;
+  let likeAtSwitch = null;
+  let likeSwitchAt = 0;
+  // Отметка, которую кнопка сайта ещё не показывает: дизлайк в момент нажатия, новая отметка при возврате к песне.
+  let likeClaim = null;
+
+  function settleLike(s) {
+    const like = likeRenderer();
+    const attr = (like && like.getAttribute('like-status')) || '';
+    if (s.videoId !== likeSong) {
+      likeSong = s.videoId;
+      likeAtSwitch = attr;
+      likeSwitchAt = Date.now();
+    } else if (likeAtSwitch !== null && (attr !== likeAtSwitch || Date.now() - likeSwitchAt >= LIKE_SETTLE_MS)) {
+      likeAtSwitch = null;
+    }
+    if (likeClaim && Date.now() >= likeClaim.until) likeClaim = null;
+    if (likeClaim && s.videoId === likeClaim.videoId) return { ...s, likeStatus: likeClaim.status, likeSettled: true };
+    const likeSettled = likeAtSwitch === null;
+    // Отметка осталась у прошлой песни: у новой её не показываем.
+    if (!likeSettled && likeClaim) return { ...s, likeStatus: '', likeSettled };
+    return { ...s, likeSettled };
   }
 
   // При смене песни id плеера меняется сразу, а название и обложка приходят позже, бывает и пустые, и видео на это время стоит.
@@ -825,6 +859,7 @@
   // Ответ приходит позже: приложение узнаёт об ошибке из журнала, а не из результата вызова.
   function setLike(videoId, status) {
     if (!/^[A-Za-z0-9_-]{11}$/.test(videoId || '') || !LIKE_PATHS[status]) return false;
+    likeClaim = null;
     sendLike(videoId, status)
       .then(() => {
         // Сайт не обновляет кнопки после такого запроса: у играющей песни ставим отметку на кнопку сами,
@@ -836,9 +871,44 @@
     return true;
   }
 
+  // Отмена дизлайка: вернуть песню и поставить отметку. Сайт помнит дизлайк у себя и показывает его при возврате, даже если запрос
+  // уже снял его на сервере (замер 02.11.2026), поэтому меняем отметку его же кнопкой, когда песня вернулась и кнопка обновилась.
+  const LIKE_RETURN_WAIT_MS = 8000;
+  const LIKE_RETURN_POLL_MS = 200;
+  const LIKE_CLAIM_AFTER_CLICK_MS = 1500;
+
+  function returnWithLike(videoId, status, playlistId, keepPause) {
+    if (!/^[A-Za-z0-9_-]{11}$/.test(videoId || '') || !LIKE_PATHS[status]) return false;
+    const started = Date.now();
+    likeClaim = { videoId, status, until: started + LIKE_RETURN_WAIT_MS + LIKE_CLAIM_AFTER_CLICK_MS };
+    if (!playTrack(videoId, playlistId, keepPause)) {
+      likeClaim = null;
+      return false;
+    }
+    const send = () => sendLike(videoId, status).catch((err) => report('setLike', err));
+    const timer = setInterval(() => {
+      state();
+      const like = likeRenderer();
+      const ready = like && currentVideoId() === videoId && likeSong === videoId && likeAtSwitch === null;
+      if (!ready && Date.now() - started < LIKE_RETURN_WAIT_MS) return;
+      clearInterval(timer);
+      const shown = like && like.getAttribute('like-status');
+      if (!ready || shown === status) {
+        // Кнопка уже с нужной отметкой: сайт не помнит дизлайк. Сервер всё равно получает её запросом.
+        send();
+      } else {
+        const [likeButton, dislikeButton] = like.querySelectorAll('button');
+        click(status === 'LIKE' || shown === 'LIKE' ? likeButton : dislikeButton);
+      }
+      if (likeClaim) likeClaim.until = Date.now() + LIKE_CLAIM_AFTER_CLICK_MS;
+    }, LIKE_RETURN_POLL_MS);
+    return true;
+  }
+
   // Снова включить переключённую песню в той же очереди.
-  function playTrack(videoId, playlistId) {
+  function playTrack(videoId, playlistId, keepPause = false) {
     if (!/^[A-Za-z0-9_-]{11}$/.test(videoId || '')) return false;
+    if (keepPause) holdPauseThroughSwitch();
     const endpoint = { videoId };
     if (playlistId) endpoint.playlistId = playlistId;
     return navigateWatch(endpoint);
@@ -1077,6 +1147,15 @@
     if (button === likeButton && status !== 'LIKE') post({ type: 'command', name: 'reactLike' });
     else if (button === dislikeButton && status !== 'DISLIKE') {
       post({ type: 'command', name: 'reactDislike' });
+      const p = player();
+      const video = p ? p.querySelector('video') : null;
+      // Сайт включает следующую песню, даже если стояла пауза: пауза остаётся (просьба владельца 02.11.2026).
+      if (video && video.paused) holdPauseThroughSwitch();
+      // Сначала отметка до нажатия, затем дизлайк этой песни: сайт переключит её раньше, чем обновит кнопку.
+      likeAtSwitch = null;
+      pushState();
+      likeClaim = { videoId: currentVideoId(), status: 'DISLIKE', until: Date.now() + DISLIKE_CLICK_MS };
+      pushState();
       skipIfDislikedSongStays(currentVideoId());
     }
   }, true);
@@ -1088,7 +1167,7 @@
   function skipIfDislikedSongStays(videoId) {
     setTimeout(() => {
       const like = likeRenderer();
-      if (currentVideoId() === videoId && like && like.getAttribute('like-status') === 'DISLIKE') skip(1);
+      if (currentVideoId() === videoId && like && like.getAttribute('like-status') === 'DISLIKE') skip(1, pauseAfterSwitch);
     }, DISLIKE_SKIP_WAIT_MS);
   }
 
@@ -1137,6 +1216,7 @@
     setMiniSize,
     restore,
     setLike,
+    returnWithLike,
     playTrack,
     setPrefs: (p) => {
       // Только при настоящей смене: настройки присылаются при любом их изменении, а нажатие «Трек» на сайте ставит паузу.

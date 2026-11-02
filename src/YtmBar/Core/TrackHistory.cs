@@ -82,7 +82,9 @@ public sealed class TrackHistory
         _last = state;
         if (_undoing is { } stale && now - stale.At > UndoSettle)
             _undoing = null;
-        if (state.Like == LikeStatus.Unknown || state.Like == _like)
+        // После смены песни на кнопке ещё отметка прошлой: её исчезновение попадало в историю как снятие, а отмена ставила
+        // чужую отметку новой песне (02.11.2026).
+        if (!state.LikeSettled || state.Like == LikeStatus.Unknown || state.Like == _like)
             return;
         var before = _like;
         _like = state.Like;

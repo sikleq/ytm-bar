@@ -328,10 +328,11 @@ public partial class App : Application
                 if (button is not null)
                     await (button == LikeButton.Like ? player.LikeAsync() : player.DislikeAsync());
                 break;
+            case SetLikeStep { ReturnToPlaylist: { } playlist } like:
+                await player.ReturnWithLikeAsync(like.VideoId, like.Target, playlist, keepPause: !player.State.Playing);
+                break;
             case SetLikeStep like:
                 await player.SetLikeAsync(like.VideoId, like.Target);
-                if (like.ReturnToPlaylist is { } playlist)
-                    await player.PlayTrackAsync(like.VideoId, playlist);
                 break;
         }
     }

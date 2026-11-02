@@ -91,6 +91,37 @@ public sealed class TrackHistoryTests
         Assert.Empty(h.Items);
     }
 
+    // Запись владельца 02.11.2026: дизлайк, сайт включил следующую песню, на её кнопке ещё 1,5 с виден дизлайк.
+    [Fact]
+    public void DislikeLeftOnNextSong_IsNotRecorded_AndUndoReturnsDislikedSong()
+    {
+        var h = With(
+            S(Song, LikeStatus.Indifferent),
+            S(Song, LikeStatus.Dislike),
+            S(Other, LikeStatus.Unknown) with { LikeSettled = false },
+            S(Other, LikeStatus.Indifferent));
+
+        var action = Assert.Single(h.Items);
+        Assert.Equal(TrackActionKind.Dislike, action.Kind);
+        Assert.Equal(Song, action.VideoId);
+        var step = Assert.IsType<SetLikeStep>(h.UndoLatest(S(Other, LikeStatus.Indifferent)));
+        Assert.Equal(Song, step.VideoId);
+        Assert.Equal(LikeStatus.Indifferent, step.Target);
+    }
+
+    // После «Нравится» и обычного переключения на следующей песне тоже миг виден чужой лайк.
+    [Fact]
+    public void MarkLeftOnNextSong_IsNotBaseline()
+    {
+        var h = With(
+            S(Song, LikeStatus.Like, playing: false),
+            S(Other, LikeStatus.Like, playing: false) with { LikeSettled = false },
+            S(Other, LikeStatus.Indifferent, playing: false));
+
+        Assert.Empty(h.Items);
+        Assert.Null(h.UndoLatest(S(Other, LikeStatus.Indifferent)));
+    }
+
     [Fact]
     public void ChangeMadeByUndo_IsNotRecorded()
     {

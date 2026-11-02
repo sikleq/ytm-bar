@@ -37,7 +37,8 @@ public sealed record PlayerState(
     int Volume = 0,
     bool Muted = false,
     RepeatMode Repeat = RepeatMode.None,
-    IReadOnlyList<MixChip>? Chips = null)
+    IReadOnlyList<MixChip>? Chips = null,
+    bool LikeSettled = true)
 {
     public const int TrayTextLimit = 127;
     private const int MaxChips = 30;
@@ -80,7 +81,8 @@ public sealed record PlayerState(
                 Math.Clamp(Int(root, "volume"), 0, 100),
                 Bool(root, "muted"),
                 Str(root, "repeat") switch { "ALL" => RepeatMode.All, "ONE" => RepeatMode.One, _ => RepeatMode.None },
-                ParseChips(root));
+                ParseChips(root),
+                Bool(root, "likeSettled"));
         }
         catch (JsonException)
         {

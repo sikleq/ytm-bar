@@ -76,17 +76,26 @@ public sealed class PlayerBridge
     /// </summary>
     public Task<bool> SetLikeAsync(string videoId, LikeStatus status)
     {
-        var code = status switch
-        {
-            LikeStatus.Like => "LIKE",
-            LikeStatus.Dislike => "DISLIKE",
-            LikeStatus.Indifferent => "INDIFFERENT",
-            _ => null,
-        };
-        if (code is null || !YtmUrls.IsValidVideoId(videoId))
+        if (LikeCode(status) is not { } code || !YtmUrls.IsValidVideoId(videoId))
             return Task.FromResult(false);
         return CallAsync($"setLike({JsonSerializer.Serialize(videoId)}, '{code}')");
     }
+
+    /// <summary>Вернуться к песне и поставить отметку кнопкой сайта: <paramref name="keepPause"/> оставляет паузу.</summary>
+    public Task<bool> ReturnWithLikeAsync(string videoId, LikeStatus status, string playlistId, bool keepPause)
+    {
+        if (LikeCode(status) is not { } code || !YtmUrls.IsValidVideoId(videoId))
+            return Task.FromResult(false);
+        return CallAsync($"returnWithLike({JsonSerializer.Serialize(videoId)}, '{code}', {JsonSerializer.Serialize(playlistId)}, {Js(keepPause)})");
+    }
+
+    private static string? LikeCode(LikeStatus status) => status switch
+    {
+        LikeStatus.Like => "LIKE",
+        LikeStatus.Dislike => "DISLIKE",
+        LikeStatus.Indifferent => "INDIFFERENT",
+        _ => null,
+    };
 
     /// <summary>Снова включить песню в той же очереди.</summary>
     public Task<bool> PlayTrackAsync(string videoId, string playlistId) =>
