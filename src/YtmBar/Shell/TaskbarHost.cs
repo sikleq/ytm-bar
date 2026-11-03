@@ -8,8 +8,8 @@ using YtmBar.Player;
 namespace YtmBar.Shell;
 
 /// <summary>
-/// Раз в секунду смотрит на панель задач и расставляет виджет и полоски по свободным местам,
-/// подстраивает цвета под светлую или тёмную тему.
+/// Раз в секунду расставляет виджет и полоски по свободным местам панели задач и подстраивает цвета под светлую
+/// или тёмную тему. Сами кнопки панели перечитывает, только когда она изменилась: см. <see cref="TaskbarWalkSchedule"/>.
 /// </summary>
 public sealed class TaskbarHost
 {
@@ -18,6 +18,7 @@ public sealed class TaskbarHost
     private const double MiniHeightDip = 190;
     private const double MiniGapDip = 6;
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan WalkCountPeriod = TimeSpan.FromHours(1);
 
     // Зазор между виджетом и блоком громкости.
     private const double GroupGapDip = 4;
@@ -30,6 +31,9 @@ public sealed class TaskbarHost
     private readonly DispatcherTimer _timer;
     private PlayerState _state = PlayerState.Empty;
     private TaskbarSnapshot? _snapshot;
+    private readonly TaskbarWalkSchedule _walkSchedule = new();
+    private int _walkCount;
+    private DateTime _walkCountSince = DateTime.UtcNow;
     private bool _probing;
     private bool _tickAgain;
     private bool? _lightTheme;
@@ -203,17 +207,28 @@ public sealed class TaskbarHost
             ApplyLook();
             // Блоки видны и без песни: виджет — часть программы, а не только плеера. Раньше без песни они прятались,
             // и при первом запуске, без входа или без сети панель оставалась пустой (01.11.2026).
-            var snapshot = await Task.Run(() => TaskbarProbe.Take(Environment.ProcessId));
-            if (snapshot is null)
+            if (TaskbarProbe.ReadShape() is not { } shape)
             {
-                Problem("Панель задач не найдена");
-                HideAll();
+                TaskbarMissing();
                 return;
             }
-            // Открыт «Пуск» (или поиск, виджеты): кнопки панели в снимке на неверных местах — ничего не двигаем.
-            if (snapshot.ShellFlyoutOpen)
-                return;
-            _snapshot = snapshot;
+            // Панель не менялась: прежний снимок верен, а раскладка для настроек и трея обхода не требует.
+            var snapshot = _snapshot;
+            if (_walkSchedule.ShouldWalk(shape, DateTime.UtcNow) || snapshot is null)
+            {
+                snapshot = await Task.Run(() => TaskbarProbe.Take(Environment.ProcessId));
+                CountWalk();
+                if (snapshot is null)
+                {
+                    TaskbarMissing();
+                    return;
+                }
+                // Открыт «Пуск» (или поиск, виджеты): кнопки панели в снимке на неверных местах — ничего не двигаем.
+                if (snapshot.ShellFlyoutOpen)
+                    return;
+                _walkSchedule.Walked(DateTime.UtcNow);
+                _snapshot = snapshot;
+            }
             // Те же настройки, по которым выбран вид: иначе вид и ширина могли взяться из разных щелчков.
             Layout(snapshot, _lookFor ?? _settings.Current);
         }
@@ -232,6 +247,23 @@ public sealed class TaskbarHost
                 _ = TickSafelyAsync();
             }
         }
+    }
+
+    private void TaskbarMissing()
+    {
+        Problem("Панель задач не найдена");
+        HideAll();
+    }
+
+    // Сколько обходов на деле, по журналу: от этого зависит рост памяти в Проводнике.
+    private void CountWalk()
+    {
+        _walkCount++;
+        if (DateTime.UtcNow - _walkCountSince < WalkCountPeriod)
+            return;
+        Log.Info($"Обходов панели за час: {_walkCount}");
+        _walkCount = 0;
+        _walkCountSince = DateTime.UtcNow;
     }
 
     private void Layout(TaskbarSnapshot snapshot, AppSettings settings)

@@ -42,15 +42,39 @@ internal static class TaskbarProbe
         return request;
     }
 
+    private static bool Locate(out IntPtr taskbar, out Native.Rect bounds, out int trayLeft)
+    {
+        trayLeft = 0;
+        bounds = default;
+        taskbar = Native.FindWindow(TaskbarClass, null);
+        if (taskbar == IntPtr.Zero || !Native.GetWindowRect(taskbar, out bounds))
+            return false;
+        var tray = Native.FindWindowEx(taskbar, IntPtr.Zero, TrayClass, null);
+        trayLeft = tray != IntPtr.Zero && Native.GetWindowRect(tray, out var trayRect) ? trayRect.Left : bounds.Right;
+        return true;
+    }
+
+    /// <summary>Проверка раз в секунду: только вызовы Win32 без UI Automation, обход панели (<see cref="Take"/>) идёт лишь при изменении.</summary>
+    public static TaskbarShape? ReadShape()
+    {
+        if (!Locate(out var taskbar, out var bounds, out var trayLeft))
+            return null;
+        long windows = 0;
+        Native.EnumWindows((hwnd, _) =>
+        {
+            var exStyle = (long)Native.GetWindowLongPtr(hwnd, Native.GwlExStyle);
+            if (TaskbarWindows.HasButton(Native.IsWindowVisible(hwnd), exStyle, Native.GetWindow(hwnd, Native.GwOwner) != IntPtr.Zero))
+                windows = unchecked(windows + TaskbarWindows.Term(hwnd, Native.IsCloaked(hwnd)));
+            return true;
+        }, IntPtr.Zero);
+        return new TaskbarShape(taskbar, bounds.Left, bounds.Top, bounds.Right, bounds.Bottom, trayLeft, Native.GetDpiForWindow(taskbar), windows);
+    }
+
     /// <summary>Работает с explorer.exe через UIA: вызывать не из потока интерфейса.</summary>
     public static TaskbarSnapshot? Take(int ownProcessId)
     {
-        var taskbar = Native.FindWindow(TaskbarClass, null);
-        if (taskbar == IntPtr.Zero || !Native.GetWindowRect(taskbar, out var bounds))
+        if (!Locate(out var taskbar, out var bounds, out var trayLeft))
             return null;
-
-        var tray = Native.FindWindowEx(taskbar, IntPtr.Zero, TrayClass, null);
-        var trayLeft = tray != IntPtr.Zero && Native.GetWindowRect(tray, out var trayRect) ? trayRect.Left : bounds.Right;
 
         var occupied = new List<Span> { new(trayLeft, bounds.Right) };
         var flyoutOpen = false;
