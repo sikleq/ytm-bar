@@ -618,6 +618,12 @@
     ${BAR} #play-pause-button:hover { transform: scale(1.06); }
     ${BAR} #play-pause-button yt-icon, ${BAR} #play-pause-button svg, ${BAR} #play-pause-button path { fill: #000 !important; color: #000 !important; }
     ${BAR} #play-pause-button yt-icon { width: 28px !important; height: 28px !important; }
+    /* На каждое снятие с паузы сайт на ~260 мс объявляет загрузку, хотя всё скачано (замер 04.11.2026), и подменяет кнопку значком.
+       Кнопка остаётся на месте; значок на ней мерцает, только если загрузка настоящая и дольше 600 мс. */
+    ${BAR} #play-pause-button[hidden] { display: inline-block !important; }
+    ${BAR} .spinner-container { display: none !important; }
+    ${BAR} #play-pause-button[hidden] yt-icon { animation: ytm-bar-wait 900ms ease-in-out 600ms infinite; }
+    @keyframes ytm-bar-wait { 50% { opacity: 0.25; } }
     /* В узком окне сайт прячет эти кнопки под стрелку. Здесь они остаются на месте, стрелка не нужна. */
     ${BAR} .left-controls-buttons .shuffle, ${BAR} .left-controls-buttons .repeat, ${BAR} .right-controls-buttons .volume { display: inline-flex !important; }
     ${BAR} .expand-button { display: none !important; }
