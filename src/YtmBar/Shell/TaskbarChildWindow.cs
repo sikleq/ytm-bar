@@ -97,7 +97,12 @@ public class TaskbarChildWindow : Window
     /// <summary>Где окно стоит сейчас, в экранных пикселях; null, если скрыто.</summary>
     public Span? ScreenSpan { get; private set; }
 
-    public void EnsureCreated() => Hwnd = new WindowInteropHelper(this).EnsureHandle();
+    public void EnsureCreated()
+    {
+        Hwnd = new WindowInteropHelper(this).EnsureHandle();
+        // Встроенные окна попадали в Alt+Tab отдельными программами, с белым окном вместо снимка (просьба владельца 04.11.2026).
+        Native.MakeToolWindow(Hwnd);
+    }
 
     /// <returns>false, если встроить не удалось (причина в журнале).</returns>
     public bool EnsureParent(IntPtr taskbar)
