@@ -120,7 +120,18 @@ public class TaskbarChildWindow : Window
         _parent = taskbar;
         ScreenSpan = null;
         Log.Info($"{Title}: встроено в панель задач");
+        DetachInputFrom(taskbar);
         return true;
+    }
+
+    // Дочернее окно чужого потока объединяет очередь ввода этого потока с потоком родителя. Главное окно живёт в том же
+    // потоке, и панель задач переставала отличать его от себя: щелчок по кнопке открытого окна часто его не сворачивал
+    // (запись 04.11.2026: сработало 2 раза из 6, активное окно у панели и программы совпадало).
+    private void DetachInputFrom(IntPtr taskbar)
+    {
+        var taskbarThread = Native.GetWindowThreadProcessId(taskbar, IntPtr.Zero);
+        if (!Native.AttachThreadInput(Native.GetCurrentThreadId(), taskbarThread, false))
+            Log.Warn($"{Title}: очередь ввода не отсоединена от панели, код {Marshal.GetLastPInvokeError()}");
     }
 
     internal void PlaceAt(TaskbarSnapshot snapshot, Span slot)
