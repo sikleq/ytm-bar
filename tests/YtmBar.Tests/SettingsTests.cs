@@ -139,6 +139,33 @@ public sealed class SessionTrackerTests
         Assert.Null(tracker.Next(Playing("4NRXx6U8ABQ", 0), started.AddSeconds(2)));
     }
 
+    // 03.11.2026: сайт сам открыл прошлую песню, и она сразу затёрла сохранённую, хотя восстановление ещё шло.
+    [Fact]
+    public void Next_KeepsSavedTrack_WhileSiteShowsItsOwnSongDuringRestore()
+    {
+        var started = new DateTime(2026, 11, 4, 9, 0, 0);
+        var tracker = new SessionTracker(new LastSession("4NRXx6U8ABQ", "", 47), started);
+
+        Assert.Null(tracker.Next(Playing("JGwWNGJdvx8", 0) with { Restoring = true }, started.AddSeconds(3)));
+    }
+
+    [Fact]
+    public void Next_SavesAgain_WhenRestoreIsOver()
+    {
+        var started = new DateTime(2026, 11, 4, 9, 0, 0);
+        var tracker = new SessionTracker(new LastSession("4NRXx6U8ABQ", "", 47), started);
+        tracker.Next(Playing("JGwWNGJdvx8", 0) with { Restoring = true }, started.AddSeconds(3));
+
+        Assert.Equal("JGwWNGJdvx8", tracker.Next(Playing("JGwWNGJdvx8", 0), started.AddSeconds(31))!.VideoId);
+    }
+
+    [Fact]
+    public void Parse_ReadsRestoringFlag()
+    {
+        Assert.True(PlayerState.Parse("""{"type":"state","restoring":true}""")!.Restoring);
+        Assert.False(PlayerState.Parse("""{"type":"state"}""")!.Restoring);
+    }
+
     [Fact]
     public void Next_IgnoresStateWithoutTrack() =>
         Assert.Null(new SessionTracker(null, DateTime.MinValue).Next(PlayerState.Empty, DateTime.Now));

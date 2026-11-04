@@ -1,5 +1,5 @@
 ﻿# Собирает релиз YTM Bar для GitHub Releases в папку dist:
-#   YtmBar-<версия>-Setup.exe     установщик (Inno Setup): ставит в %LOCALAPPDATA%\Programs\YtmBar, ярлык в «Пуск»
+#   YtmBar-<версия>-Setup.exe     установщик (Inno Setup): с правами администратора, папка на выбор, по умолчанию C:\Program Files\YTM Bar, ярлык в «Пуск»
 #   YtmBar-<версия>-portable.zip  папка YtmBar с portable.txt: всё (вход, настройки, журнал) хранится рядом, в Data
 # Сборка автономная (.NET внутри): работает на Windows 10 2004+ / 11 без установленного .NET.
 # Всё собрано в один YtmBar.exe (вместо ~485 файлов .NET и WPF); языки .NET — только русский.

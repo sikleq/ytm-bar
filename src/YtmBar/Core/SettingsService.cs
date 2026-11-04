@@ -52,7 +52,8 @@ public sealed class SessionTracker
     /// <returns>Что сохранить, или null, если сохранять пока нечего.</returns>
     public LastSession? Next(PlayerState state, DateTime now)
     {
-        if (!state.HasTrack)
+        // Пока идёт восстановление, сайт показывает свою прошлую песню: она не должна затереть сохранённую.
+        if (!state.HasTrack || state.Restoring)
             return null;
         var candidate = new LastSession(state.VideoId, state.PlaylistId, state.Position);
         if (!candidate.IsValid || candidate == _saved)

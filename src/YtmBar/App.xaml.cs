@@ -24,6 +24,7 @@ public partial class App : Application
     private readonly TrackHistory _history = new();
     private PlayerBridge? _player;
     private bool _restored;
+    private bool _restoreAsked;
     private bool _resumeMini;
     private string[] _startArgs = [];
     private bool _autostartApplied;
@@ -44,6 +45,8 @@ public partial class App : Application
         }
 
         _startArgs = e.Args;
+        // Чтобы при автозапуске отделить запуск самой программы от запуска браузера: 04.11.2026 между заданием и первой записью прошло 63 с.
+        Log.Info($"Программа стартует, процесс создан в {System.Diagnostics.Process.GetCurrentProcess().StartTime:HH:mm:ss}");
         DispatcherUnhandledException += OnUnhandledException;
         // Падения вне окна (фоновые потоки, забытые задачи) тоже в журнал: иначе программа исчезала бы без следа.
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
@@ -146,12 +149,10 @@ public partial class App : Application
         Log.Info($"Запуск: {StartupInfo.Describe(e.Args)}");
     }
 
-    // Установщик спросил о теме и записал ответ рядом с exe. Файл одноразовый: дальше тему меняют в меню настроек.
+    // Установщик спросил о теме и записал ответ в папку данных. Файл одноразовый: дальше тему меняют в меню настроек.
     private static void ApplyInstallerTheme(SettingsStore store)
     {
-        if (Environment.ProcessPath is not { } exe)
-            return;
-        var file = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(exe)!, InstallTheme.FileName);
+        var file = System.IO.Path.Combine(AppPaths.DataRoot, InstallTheme.FileName);
         try
         {
             if (!System.IO.File.Exists(file))
@@ -230,11 +231,13 @@ public partial class App : Application
             await _player.RestoreAsync(last, _startArgs.Contains(ResumePlayingArgument), _startArgs.Contains(ResumeMutedArgument));
         }
         _restored = true;
+        _restoreAsked = true;
     }
 
     private void RememberSession(PlayerState state)
     {
-        if (_session?.Next(state, DateTime.Now) is { } next)
+        // До команды странице флага восстановления ещё нет, а песня сайта уже может прийти.
+        if (_restoreAsked && _session?.Next(state, DateTime.Now) is { } next)
             _settings?.SaveSession(next);
     }
 
@@ -412,7 +415,7 @@ public partial class App : Application
     // Точная секунда на выходе и при выключении Windows, а не та, что была сохранена до 15 секунд назад.
     private void SaveExactSession()
     {
-        if (_player?.State is not { HasTrack: true } state)
+        if (!_restoreAsked || _player?.State is not { HasTrack: true, Restoring: false } state)
             return;
         var last = new LastSession(state.VideoId, state.PlaylistId, state.Position);
         if (last.IsValid)
@@ -439,7 +442,8 @@ public partial class App : Application
         {
             Log.Warn("Отрисовка окон сломалась (упал dwm или видеодрайвер): перезапускаю программу");
             e.Handled = true;
-            Restart(_window is null || _window.IsParked || _window.IsMini, _player?.State.Playing == true, _player?.State.Muted == true);
+            Restart(_window is null || _window.IsParked || _window.IsMini, _player?.State.Playing == true,
+                _player?.State is { Muted: true, Restoring: false }); // на время восстановления звук выключает сама программа
             return;
         }
         // Окно одно за запуск: повторяющаяся ошибка открывала их стопкой, в том числе поверх игры (01.11.2026).

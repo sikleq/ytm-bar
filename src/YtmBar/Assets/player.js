@@ -16,6 +16,8 @@
   const RESTORE_SEEK_RETRIES = 3;
   const RESUME_CHECK_MS = 700;
   const RESTORE_QUEUE_WAIT_MS = 8000;
+  const RESTORE_NAVIGATE_RETRY_MS = 5000;
+  const RESTORE_NAVIGATE_RETRIES = 3;
   const MIX_BUTTON_ID = 'ytm-bar-mix';
   const MINI_CLASS = 'ytm-bar-mini';
   const MINI_STYLE_ID = 'ytm-bar-mini-style';
@@ -338,6 +340,7 @@
         : Math.floor(p && p.getCurrentTime ? p.getCurrentTime() : 0),
       duration: Math.floor(p && p.getDuration ? p.getDuration() : 0),
       playlistId: currentPlaylistId(),
+      restoring: restoreRequested,
       likeStatus: (like && like.getAttribute('like-status')) || '',
       hasVideo: !!(toggle && toggle.hasAttribute('selected-item-has-video')),
       videoMode: !!(toggle && toggle.getAttribute('is-video-playback-mode-selected') === 'true'),
@@ -928,19 +931,28 @@
 
   // ---------- восстановление последнего трека (на паузе, с той же секунды) ----------
   let restoring = null;
+  // От команды приложения до конца восстановления: всё это время песню сайта нельзя записывать как последнюю.
+  let restoreRequested = false;
 
   function restore(session) {
     if (!session || !session.videoId) return false;
     const started = Date.now();
+    restoreRequested = true;
     const begin = () => {
       const p = player();
       if (!$('ytmusic-app') || !p) {
-        if (Date.now() - started < RESTORE_WAIT_MS) setTimeout(begin, 500);
+        if (Date.now() - started < RESTORE_WAIT_MS) {
+          setTimeout(begin, 500);
+          return;
+        }
+        restoreRequested = false;
+        report('restore', `плеер не появился за ${RESTORE_WAIT_MS / 1000} с`);
+        pushState();
         return;
       }
       restoring = { videoId: session.videoId, position: session.position || 0, wasMuted: (p.isMuted && p.isMuted()) || !!session.muted, seeked: false, seekRetries: 0, resume: !!session.resume };
-      if (p.mute) p.mute(); // чтобы при старте Windows не прозвучал кусок трека
       setTimeout(finishRestore, RESTORE_WAIT_MS);
+      if (p.mute) p.mute(); // чтобы при старте Windows не прозвучал кусок трека
       openAfterSiteQueue(session, started);
     };
     begin();
@@ -959,11 +971,34 @@
     const selected = $('ytmusic-player-queue ytmusic-player-queue-item[selected]');
     if (currentVideoId() === session.videoId && selected && selected.data && selected.data.videoId === session.videoId) {
       handleRestore();
+      setTimeout(seekWithoutLoading, RESTORE_NAVIGATE_RETRY_MS);
       return;
     }
+    if (!queued) report('restore', `очередь сайта не появилась за ${RESTORE_QUEUE_WAIT_MS / 1000} с`);
     const endpoint = { videoId: session.videoId };
     if (session.playlistId) endpoint.playlistId = session.playlistId;
+    navigateToRestored(endpoint, 0);
+  }
+
+  // Сайт молча теряет переход, поданный в неудачный момент: 03.11.2026 осталась его прошлая песня на 0:00. Повторяем, пока не откроется.
+  function navigateToRestored(endpoint, retries) {
     navigateWatch(endpoint);
+    setTimeout(() => {
+      if (!restoring) return;
+      if (currentVideoId() === restoring.videoId) seekWithoutLoading();
+      else if (retries < RESTORE_NAVIGATE_RETRIES) navigateToRestored(endpoint, retries + 1);
+    }, RESTORE_NAVIGATE_RETRY_MS);
+  }
+
+  // Плеер на паузе не грузит открытую песню: loadeddata не приходит, и секунда терялась (замер 04.11.2026). Плеер запоминает
+  // перемотку и начнёт с неё, поэтому ждать загрузку незачем: иначе песня ещё до 30 с оставалась бы без звука.
+  function seekWithoutLoading() {
+    const p = player();
+    if (!restoring || restoring.seeked || !p || currentVideoId() !== restoring.videoId) return;
+    p.seekTo(restoring.position, true);
+    p.pauseVideo();
+    restoring.seeked = true;
+    settleRestoreLater();
   }
 
   function handleRestore() {
@@ -1001,22 +1036,34 @@
 
   function finishRestore() {
     if (!restoring) return;
-    const p = player();
-    // Сайт мог вернуть песню в начало после перемотки: повторяем, пока не встанет, но не вечно.
-    if (p && restoring.seeked && restoring.position > RESTORE_MIN_POSITION_S && restoring.seekRetries < RESTORE_SEEK_RETRIES
-        && Math.abs(p.getCurrentTime() - restoring.position) > RESTORE_MIN_POSITION_S) {
-      restoring.seekRetries += 1;
-      p.seekTo(restoring.position, true);
-      p.pauseVideo();
-      settleRestoreLater();
-      return;
-    }
-    if (p) {
-      if (restoring.resume) resumeAfterRestore(p);
-      else p.pauseVideo();
-      if (!restoring.wasMuted && p.unMute) p.unMute();
+    // Ошибка здесь не должна оставить страницу без звука, а сохранение песни выключенным.
+    try {
+      const p = player();
+      // Песня открылась поздно, и перемотки ещё не было.
+      if (!restoring.seeked && currentVideoId() === restoring.videoId) {
+        seekWithoutLoading();
+        if (restoring.seeked) return;
+      }
+      // Сайт мог вернуть песню в начало после перемотки: повторяем, пока не встанет, но не вечно.
+      if (p && restoring.seeked && restoring.position > RESTORE_MIN_POSITION_S && restoring.seekRetries < RESTORE_SEEK_RETRIES
+          && Math.abs(p.getCurrentTime() - restoring.position) > RESTORE_MIN_POSITION_S) {
+        restoring.seekRetries += 1;
+        p.seekTo(restoring.position, true);
+        p.pauseVideo();
+        settleRestoreLater();
+        return;
+      }
+      if (currentVideoId() !== restoring.videoId) report('restore', `песня ${restoring.videoId} не открылась, на месте ${currentVideoId()}`);
+      if (p) {
+        if (restoring.resume) resumeAfterRestore(p);
+        else p.pauseVideo();
+        if (!restoring.wasMuted && p.unMute) p.unMute();
+      }
+    } catch (err) {
+      report('restore', err);
     }
     restoring = null;
+    restoreRequested = false;
     pushState();
   }
 

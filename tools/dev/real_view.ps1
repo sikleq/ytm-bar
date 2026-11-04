@@ -13,7 +13,10 @@ $data = Join-Path $env:LOCALAPPDATA 'YtmBar'
     "--- cookies file"
     Get-Item (Join-Path $data 'WebView2\EBWebView\Default\Network\Cookies') -ErrorAction SilentlyContinue | Select-Object Length, CreationTime, LastWriteTime | Format-List | Out-String
     "--- install"
-    Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs\YtmBar') -Force -ErrorAction SilentlyContinue | Select-Object Name, Length, LastWriteTime | Format-Table -AutoSize | Out-String -Width 200
+    $installed = (Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6F0E9C2A-4B7D-4E1A-9C3F-2D8B5A71E4C6}_is1' -ErrorAction SilentlyContinue).'Inno Setup: App Path'
+    "folder: $installed"
+    if ($installed) { Get-ChildItem $installed -Force -ErrorAction SilentlyContinue | Select-Object Name, Length, LastWriteTime | Format-Table -AutoSize | Out-String -Width 200 }
+    "old folder exists: $(Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\YtmBar'))"
     "--- startup folder"
     Get-ChildItem ([Environment]::GetFolderPath('Startup')) -ErrorAction SilentlyContinue | Select-Object Name, LastWriteTime | Format-Table -AutoSize | Out-String -Width 200
     "--- scheduler task"
