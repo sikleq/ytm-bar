@@ -27,6 +27,8 @@ public sealed class SettingsView : UserControl
     private readonly StackPanel _content = new() { HorizontalAlignment = HorizontalAlignment.Center };
     private readonly ScrollViewer _scroll;
     private string? _section;
+    private string? _part;
+    private bool _capturing;
 
     /// <summary>Кнопка «К музыке» или Esc.</summary>
     public event EventHandler? CloseRequested;
@@ -68,7 +70,8 @@ public sealed class SettingsView : UserControl
         Content = grid;
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape)
+            // Пока ловится сочетание клавиш, Esc отменяет его, а не закрывает вкладку.
+            if (e.Key == Key.Escape && !_capturing)
                 CloseRequested?.Invoke(this, EventArgs.Empty);
         };
     }
@@ -87,8 +90,8 @@ public sealed class SettingsView : UserControl
                 VerticalAlignment = VerticalAlignment.Center,
                 Children =
                 {
-                    new TextBlock { Text = "YTM Bar", FontSize = 15, FontWeight = FontWeights.SemiBold },
-                    new TextBlock { Text = "Настройки", FontSize = 12, Foreground = (Brush)FindResource("MenuTextSubtle") },
+                    new TextBlock { Text = "YTM Bar", FontSize = UiScale.Body, FontWeight = FontWeights.SemiBold },
+                    new TextBlock { Text = "Настройки", FontSize = UiScale.Small, Foreground = (Brush)FindResource("MenuTextSubtle") },
                 },
             },
         },
@@ -109,6 +112,7 @@ public sealed class SettingsView : UserControl
     {
         if (_menu is null || !IsVisible)
             return;
+        EndCapture();
         var offset = _scroll.VerticalOffset;
         var sections = _menu.Sections();
         var current = sections.FirstOrDefault(s => s.Title == _section) ?? sections[0];
@@ -132,7 +136,7 @@ public sealed class SettingsView : UserControl
         var selected = title == _section;
         var item = new ToggleButton
         {
-            Content = Labeled(section.Icon, title, 18, selected ? "MenuAccent" : "MenuTextSubtle", 14),
+            Content = Labeled(section.Icon, title, 18, selected ? "MenuAccent" : "MenuTextSubtle", UiScale.Body),
             IsChecked = selected,
             Style = (Style)FindResource("SettingsNav"),
         };
@@ -153,45 +157,55 @@ public sealed class SettingsView : UserControl
         Children =
         {
             Badge(section.Icon, 36, 20),
-            new TextBlock { Text = section.Title, FontSize = 26, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 2) },
+            new TextBlock { Text = section.Title, FontSize = UiScale.Display, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 2) },
         },
     };
 
-    // Части раздела: сверху кнопки перехода, ниже каждая часть своей карточкой с заголовком и значком.
+    // Части раздела — вкладки: видна одна часть, без длинной страницы с переходами (просьба владельца 09.11.2026).
     private void AddParts(IReadOnlyList<SettingsSection> parts)
     {
-        var jumps = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
-        _content.Children.Add(jumps);
+        var current = parts.FirstOrDefault(p => p.Title == _part) ?? parts[0];
+        _part = current.Title;
+        var tabs = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (var part in parts)
         {
-            var body = new StackPanel();
-            body.Children.Add(new StackPanel
+            var title = part.Title;
+            var selected = title == _part;
+            var tab = new ToggleButton
             {
-                Orientation = Orientation.Horizontal,
-                Margin = new Thickness(0, 0, 0, 16),
-                Children =
-                {
-                    Badge(part.Icon, 32, 18),
-                    new TextBlock { Text = part.Title, FontSize = 18, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 1) },
-                },
-            });
-            AddSection(body, part, "SettingsInner");
-            var card = new Border
-            {
-                Background = (Brush)FindResource("SettingsCardFill"),
-                BorderBrush = (Brush)FindResource("SettingsCardRim"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(14),
-                Padding = new Thickness(CardPadding, 18, CardPadding, 8),
-                Margin = new Thickness(0, 0, 0, 18),
-                Child = body,
+                Content = Labeled(part.Icon, title, 16, selected ? "MenuAccent" : "MenuTextSubtle", UiScale.Body),
+                IsChecked = selected,
+                Style = (Style)FindResource("SettingsTab"),
             };
-            _content.Children.Add(card);
-            var jump = new Button { Content = Labeled(part.Icon, part.Title, 16, "MenuAccent", 13), Style = (Style)FindResource("SettingsJump") };
-            System.Windows.Automation.AutomationProperties.SetName(jump, part.Title);
-            jump.Click += (_, _) => _scroll.ScrollToVerticalOffset(card.TranslatePoint(new Point(0, 0), _content).Y);
-            jumps.Children.Add(jump);
+            System.Windows.Automation.AutomationProperties.SetName(tab, title);
+            OnToggled(tab, () =>
+            {
+                _part = title;
+                Refresh();
+                _scroll.ScrollToTop();
+            });
+            tabs.Children.Add(tab);
         }
+        // Черта под вкладками во всю ширину: вкладки читаются как одна полоса.
+        _content.Children.Add(new Border
+        {
+            BorderBrush = (Brush)FindResource("SettingsCardRim"),
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Margin = new Thickness(0, -6, 0, 16),
+            Child = tabs,
+        });
+        var body = new StackPanel();
+        AddSection(body, current, "SettingsInner");
+        _content.Children.Add(new Border
+        {
+            Background = (Brush)FindResource("SettingsCardFill"),
+            BorderBrush = (Brush)FindResource("SettingsCardRim"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = UiScale.Card,
+            Padding = new Thickness(CardPadding, 18, CardPadding, 8),
+            Margin = new Thickness(0, 0, 0, 18),
+            Child = body,
+        });
     }
 
     private void AddSection(Panel target, SettingsSection section, string cardBrush)
@@ -269,6 +283,12 @@ public sealed class SettingsView : UserControl
                 tiles.Add(Tile(entry.Text, Segmented(options)));
                 continue;
             }
+            if (entry.IsHotkey)
+            {
+                run = null;
+                tiles.Add(Tile(entry.Text, HotkeyButton(entry)));
+                continue;
+            }
             var kind = entry.Checked is null ? 2 : 1;
             if (run is null || runKind != kind)
             {
@@ -285,7 +305,7 @@ public sealed class SettingsView : UserControl
     {
         var tile = new StackPanel { Margin = new Thickness(0, 0, 28, 10), VerticalAlignment = VerticalAlignment.Top };
         if (title is not null)
-            tile.Children.Add(new TextBlock { Text = title, FontSize = 12.5, Foreground = (Brush)FindResource("MenuTextSubtle"), Margin = new Thickness(2, 0, 0, 7) });
+            tile.Children.Add(new TextBlock { Text = title, FontSize = UiScale.Small, Foreground = (Brush)FindResource("MenuTextSubtle"), Margin = new Thickness(2, 0, 0, 7) });
         tile.Children.Add(body);
         return tile;
     }
@@ -298,7 +318,7 @@ public sealed class SettingsView : UserControl
             body.Children.Add(new TextBlock
             {
                 Text = title,
-                FontSize = 14.5,
+                FontSize = UiScale.Body,
                 FontWeight = FontWeights.SemiBold,
                 Margin = new Thickness(0, 0, 0, 12),
             });
@@ -313,7 +333,7 @@ public sealed class SettingsView : UserControl
             Background = (Brush)TryFindResource("SettingsCardFill") ?? (Brush)FindResource(cardBrush),
             BorderBrush = (Brush)FindResource("SettingsCardRim"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
+            CornerRadius = UiScale.Card,
             Padding = new Thickness(18, 16, 6, 8),
             Child = body,
         };
@@ -380,7 +400,7 @@ public sealed class SettingsView : UserControl
             Background = (Brush)FindResource("SegmentTrack"),
             BorderBrush = (Brush)FindResource("SegmentTrackEdge"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(11),
+            CornerRadius = UiScale.Card,
             Padding = new Thickness(3),
             HorizontalAlignment = HorizontalAlignment.Left,
             Child = row,
@@ -403,6 +423,78 @@ public sealed class SettingsView : UserControl
         button.Click += (_, _) => Invoke(entry);
         return button;
     }
+
+    private const string HotkeyEmpty = "Не задано";
+    private const string HotkeyPrompt = "Нажмите сочетание";
+    private const string HotkeyWeak = "Нужен Ctrl, Alt или Win";
+
+    // Сочетание клавиш: щелчок по кнопке, затем само сочетание. Esc — отмена, Backspace или Delete — убрать.
+    private Button HotkeyButton(SettingsEntry entry)
+    {
+        var button = new Button
+        {
+            Content = string.IsNullOrEmpty(entry.Value) ? HotkeyEmpty : entry.Value,
+            Style = (Style)FindResource("DarkButton"),
+            IsEnabled = entry.Enabled,
+            MinWidth = 150,
+            Margin = new Thickness(0, 0, 6, 6),
+            ToolTip = "Щёлкните и нажмите новое сочетание. Backspace убирает его, Esc отменяет",
+        };
+        System.Windows.Automation.AutomationProperties.SetName(button, entry.Text);
+        button.Click += (_, _) =>
+        {
+            _capturing = true;
+            _menu?.SuspendHotkeys(true);
+            button.Content = HotkeyPrompt;
+            button.Focus();
+        };
+        button.LostKeyboardFocus += (_, _) =>
+        {
+            if (_capturing)
+                Dispatcher.BeginInvoke(Refresh);
+        };
+        button.PreviewKeyDown += (_, e) =>
+        {
+            if (!_capturing)
+                return;
+            e.Handled = true;
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            if (key == Key.Escape)
+            {
+                Refresh();
+                return;
+            }
+            if (key is Key.Back or Key.Delete)
+            {
+                Capture(entry, "");
+                return;
+            }
+            if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin or Key.ImeProcessed)
+                return;
+            var hotkey = new Hotkey((HotkeyModifiers)(int)Keyboard.Modifiers, KeyInterop.VirtualKeyFromKey(key));
+            if (hotkey.IsUsable)
+                Capture(entry, hotkey.Format());
+            else
+                button.Content = HotkeyWeak;
+        };
+        return button;
+    }
+
+    private void Capture(SettingsEntry entry, string value)
+    {
+        EndCapture();
+        entry.Capture?.Invoke(value);
+        Dispatcher.BeginInvoke(Refresh);
+    }
+
+    private void EndCapture()
+    {
+        if (!_capturing)
+            return;
+        _capturing = false;
+        _menu?.SuspendHotkeys(false);
+    }
+
     // Не Click: его нет у переключения со стороны (экранный диктор, UI Automation). Страница строится заново после действия,
     // поэтому повторный щелчок по уже выбранному варианту вернёт его отметку. BeginInvoke: кнопку нельзя убирать из её события.
     private void OnToggled(ToggleButton toggle, Action action)
@@ -422,7 +514,7 @@ public sealed class SettingsView : UserControl
     private TextBlock Hint(string text) => new()
     {
         Text = text,
-        FontSize = 12.5,
+        FontSize = UiScale.Small,
         Foreground = (Brush)FindResource("MenuTextSubtle"),
         TextWrapping = TextWrapping.Wrap,
         Margin = new Thickness(2, 4, 0, 0),

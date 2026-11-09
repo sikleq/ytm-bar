@@ -142,7 +142,7 @@ public sealed class HistoryWindow : Window
             Background = (Brush)FindResource("MenuSurface"),
             BorderBrush = (Brush)FindResource("MenuEdge"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = UiScale.Card,
             Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 18, ShadowDepth = 4, Opacity = 0.45, Color = Colors.Black },
             Child = panel,
         });
@@ -215,7 +215,7 @@ public sealed class HistoryWindow : Window
         text.Children.Add(new TextBlock
         {
             Text = $"{action.At:HH:mm}  {Describe(action.Kind)}  {action.Artist}",
-            FontSize = 11.5,
+            FontSize = UiScale.Small,
             Foreground = (Brush)FindResource("MenuTextSubtle"),
             TextTrimming = TextTrimming.CharacterEllipsis,
         });

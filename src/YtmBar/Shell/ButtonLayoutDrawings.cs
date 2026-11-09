@@ -162,7 +162,7 @@ public static class ButtonLayoutDrawings
     private static TextBlock StateCaption(string text, bool top) => new()
     {
         Text = text,
-        FontSize = 12,
+        FontSize = UiScale.Small,
         Foreground = (Brush)Application.Current.FindResource("MenuTextSubtle"),
         HorizontalAlignment = HorizontalAlignment.Center,
         Margin = new Thickness(0, top ? 16 : 0, 0, 8),
@@ -195,7 +195,7 @@ public static class ButtonLayoutDrawings
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.Children.Add(CoverBox(state, 32, theme.CoverRadius, 18, "CoverBack", new Thickness(0, 0, 9, 0)));
-        var text = SongText(state, 12.5, 11.5, 1);
+        var text = SongText(state, UiScale.Small, UiScale.Small, 1);
         text.Margin = new Thickness(0, 0, theme.ContentInset * 2, 0);
         Grid.SetColumn(text, 1);
         grid.Children.Add(text);
@@ -385,7 +385,7 @@ public static class ButtonLayoutDrawings
         var card = new Border
         {
             Width = FlyoutCardWidth,
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = UiScale.Card,
             BorderThickness = new Thickness(1),
             Padding = padding,
             Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 4, Opacity = 0.45, Color = Colors.Black },
@@ -446,7 +446,7 @@ public static class ButtonLayoutDrawings
                 }
                 return Grab(cover);
             case FlyoutButtons.Title:
-                return Grab(SongText(state, 14.5, 12.5, 2));
+                return Grab(SongText(state, UiScale.Body, UiScale.Small, 2));
             case FlyoutButtons.Seek:
                 return Grab(SeekRow(state));
             case FlyoutButtons.Chips:
@@ -487,7 +487,7 @@ public static class ButtonLayoutDrawings
             return FlyoutFace(e, id, state, bigCover: false);
         var glyph = new Path { Data = (Geometry)Application.Current.FindResource(e.IconKeyOf(id)) };
         glyph.SetResourceReference(Shape.FillProperty, "Fg");
-        var text = new TextBlock { Text = id == ButtonLayout.Spacer ? "Растяжка" : FlyoutLooks[id].Name, FontSize = 12.5, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var text = new TextBlock { Text = id == ButtonLayout.Spacer ? "Растяжка" : FlyoutLooks[id].Name, FontSize = UiScale.Small, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         text.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
         var chip = new Border
         {
@@ -812,7 +812,7 @@ public static class ButtonLayoutDrawings
 
     private static TextBlock Small(string text, HorizontalAlignment align)
     {
-        var block = new TextBlock { Text = text, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = align };
+        var block = new TextBlock { Text = text, FontSize = UiScale.Small, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = align };
         block.SetResourceReference(TextBlock.ForegroundProperty, "FgSubtle");
         return block;
     }

@@ -150,3 +150,19 @@ public sealed class WaveformTests
         Waveform.Triggered(new float[] { -1, 1, -1, 1 }, 1024, points);
     }
 }
+
+// Кадры визуализатора останавливаются на паузе (09.11.2026: после смены стиля с осциллографа таймер не засыпал).
+public sealed class BarsSleepTests
+{
+    [Fact]
+    public void Paused_OtherStyle_SleepsEvenIfScopeWasLive() =>
+        Assert.True(YtmBar.Shell.BarsVisualizer.CanSleep(playing: false, settled: true, BarsMode.BarsBottom, scopeLive: true));
+
+    [Fact]
+    public void Paused_Scope_WaitsForTheLineToSettle() =>
+        Assert.False(YtmBar.Shell.BarsVisualizer.CanSleep(playing: false, settled: true, BarsMode.Scope, scopeLive: true));
+
+    [Fact]
+    public void Playing_NeverSleeps() =>
+        Assert.False(YtmBar.Shell.BarsVisualizer.CanSleep(playing: true, settled: true, BarsMode.BarsBottom, scopeLive: false));
+}

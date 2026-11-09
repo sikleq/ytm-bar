@@ -58,6 +58,7 @@ public sealed class TaskbarBars : TaskbarChildWindow
         RenderTransformOrigin = new Point(0.5, 0.5),
     };
     private readonly ScaleTransform _reactionRingScale = new();
+    private ReactionFlightWindow? _flight;
     private readonly Border _reactionFlash = new() { Margin = new Thickness(0, 4, 0, 4), Opacity = 0, IsHitTestVisible = false };
     private readonly BarsVisualizer _visualizer = new() { Height = 22, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _block;
@@ -150,9 +151,18 @@ public sealed class TaskbarBars : TaskbarChildWindow
         _reactionFlash.BeginAnimation(OpacityProperty, liked
             ? Timeline((0, 0, null), (120, 0.4, EaseOut), (650, 0.16, EaseIn), (800, 0.34, EaseOut), (1400, 0.1, EaseIn), (2200, 0, EaseIn))
             : Timeline((0, 0, null), (200, 0.3, EaseOut), (2200, 0, EaseIn)));
-        _reaction.BeginAnimation(OpacityProperty, Timeline((0, 0, null), (120, 1, EaseOut), (1850, 1, null), (2200, 0, EaseIn)));
+        // С анимациями Windows значок улетает вверх за край блока: его рисует окно поверх панели.
+        var flying = motion && Fly(liked);
+        if (!flying)
+            _reaction.BeginAnimation(OpacityProperty, Timeline((0, 0, null), (120, 1, EaseOut), (1850, 1, null), (2200, 0, EaseIn)));
         if (!motion)
             return;
+        if (flying)
+        {
+            if (liked)
+                Rings();
+            return;
+        }
         var scale = liked
             ? Timeline((0, 0.3, null), (260, 1.15, Pop), (420, 1, EaseOut), (650, 1, null), (800, 1.18, EaseOut), (1000, 1, EaseIn), (1850, 1, null), (2200, 1.2, EaseIn))
             : Timeline((0, 0.7, null), (240, 1, Pop));
@@ -165,12 +175,36 @@ public sealed class TaskbarBars : TaskbarChildWindow
         _reactionMove.BeginAnimation(TranslateTransform.XProperty, liked
             ? Timeline((0, 0, null))
             : Timeline((0, 0, null), (240, 0, null), (360, -3, EaseOut), (500, 3, EaseOut), (640, -2, EaseOut), (780, 0, EaseOut)));
-        if (!liked)
-            return;
+        if (liked)
+            Rings();
+    }
+
+    private void Rings()
+    {
         _reactionRing.BeginAnimation(OpacityProperty, Timeline((0, 0.8, null), (600, 0, EaseOut), (650, 0.8, null), (1250, 0, EaseOut)));
         var ring = Timeline((0, 0.5, null), (600, 1.7, EaseOut), (650, 0.5, null), (1250, 1.7, EaseOut));
         _reactionRingScale.BeginAnimation(ScaleTransform.ScaleXProperty, ring);
         _reactionRingScale.BeginAnimation(ScaleTransform.ScaleYProperty, ring);
+    }
+
+    private bool Fly(bool liked)
+    {
+        if (Hwnd == IntPtr.Zero || !IsVisible)
+            return false;
+        try
+        {
+            if (_flight is null)
+            {
+                _flight = new ReactionFlightWindow();
+                Closed += (_, _) => _flight?.Close();
+            }
+            return _flight.Fly(Hwnd, _reactionIcon.Data, _reactionIcon.Fill, liked);
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            Log.Info($"Полёт значка отметки не показан: {e.Message}");
+            return false;
+        }
     }
 
     private static readonly IEasingFunction EaseOut = Frozen(new CubicEase { EasingMode = EasingMode.EaseOut });

@@ -81,7 +81,7 @@ public sealed class BarsEditor : UserControl
     private TextBlock Caption(string text) => new()
     {
         Text = text,
-        FontSize = 14,
+        FontSize = UiScale.Body,
         Foreground = (Brush)FindResource("MenuTextSubtle"),
         Margin = new Thickness(2, 4, 0, 8),
     };
@@ -99,7 +99,7 @@ public sealed class BarsEditor : UserControl
             Width = TileWidth,
             Margin = new Thickness(0, 0, 10, 10),
             Padding = new Thickness(8, 10, 8, 8),
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = UiScale.Card,
             BorderThickness = new Thickness(selected ? 2 : 1),
             BorderBrush = (Brush)FindResource(selected ? "MenuAccent" : "SettingsCardRim"),
             Background = Rest(selected),
@@ -112,7 +112,7 @@ public sealed class BarsEditor : UserControl
                     new TextBlock
                     {
                         Text = text,
-                        FontSize = 13,
+                        FontSize = UiScale.Body,
                         HorizontalAlignment = HorizontalAlignment.Center,
                         Margin = new Thickness(0, 8, 0, 0),
                         Foreground = (Brush)FindResource(selected ? "MenuText" : "MenuTextSubtle"),

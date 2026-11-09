@@ -321,7 +321,7 @@ public sealed class BarsColorsWindow : Window
             Child = new TextBlock
             {
                 Text = "+",
-                FontSize = 22,
+                FontSize = UiScale.Title,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
             },

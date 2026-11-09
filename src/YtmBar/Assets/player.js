@@ -186,6 +186,17 @@
     return true;
   }
 
+  // Только пауза (таймер сна): кнопка-переключатель включила бы музыку, если та уже стоит.
+  function pause() {
+    const p = player();
+    if (!p || !p.pauseVideo) return false;
+    switchUntil = Date.now() + SWITCH_SETTLE_MS;
+    pauseAfterSwitch = true;
+    p.pauseVideo();
+    pushState();
+    return true;
+  }
+
   function keepPauseAfterSwitch() {
     if (!pauseAfterSwitch) return;
     if (Date.now() >= switchUntil) {
@@ -660,6 +671,15 @@
       transition: background 120ms ease-out, color 120ms ease-out;
     }
     .ytm-bar-bar-button:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+    /* Иконка подрастает при наведении, как у кнопок виджета и плеера (IconButton в Controls.xaml) */
+    .ytm-bar-bar-button svg, .ytm-bar-nav-button svg { transition: transform 120ms ease-out; }
+    .ytm-bar-bar-button:hover:not(:disabled) svg, .ytm-bar-nav-button:hover svg { transform: scale(1.12); }
+    .ytm-bar-bar-button:active:not(:disabled) svg, .ytm-bar-nav-button:active svg { transform: scale(1); opacity: 0.8; }
+    .ytm-bar-bar-button:focus-visible, .ytm-bar-nav-button:focus-visible { outline: 2px solid #8b8cf8; outline-offset: 1px; }
+    @media (prefers-reduced-motion: reduce) {
+      .ytm-bar-bar-button svg, .ytm-bar-nav-button svg { transition: none; }
+      .ytm-bar-bar-button:hover:not(:disabled) svg, .ytm-bar-nav-button:hover svg { transform: none; }
+    }
     .ytm-bar-bar-button.active { color: #ff4e8c; }
     .ytm-bar-bar-button:disabled { opacity: 0.35; cursor: default; background: transparent; }
     .ytm-bar-bar-divider { width: 1px; height: 22px; flex: none; margin: 0 6px; background: rgba(255, 255, 255, 0.14); }
@@ -714,6 +734,17 @@
       background: rgba(255, 255, 255, 0.13) !important; border-color: rgba(255, 255, 255, 0.32) !important;
     }
     ytmusic-search-box input { text-overflow: ellipsis; }
+    /* Значки справа от поиска: к правому краю окна, одной высоты и по одной линии. Раньше они липли к поиску,
+       а аватар (26px среди кнопок по 40px) стоял ниже остальных (владелец, 09.11.2026). */
+    ytmusic-nav-bar .right-content {
+      margin-left: auto !important; flex: 0 0 auto !important; align-items: center !important;
+      gap: 4px; padding: 0 24px 0 0 !important; box-sizing: border-box;
+    }
+    ytmusic-nav-bar .right-content > * { margin: 0 !important; align-self: center !important; }
+    ytmusic-nav-bar .right-content > ytmusic-settings-button,
+    ytmusic-nav-bar .right-content > ytmusic-cast-button {
+      width: 40px; height: 40px; display: flex !important; align-items: center; justify-content: center;
+    }
     ytmusic-chip-cloud-renderer #chips::-webkit-scrollbar, ytmusic-carousel #items::-webkit-scrollbar { display: none !important; }
     ytmusic-chip-cloud-chip-renderer { transition: transform 140ms ease-out; }
     ytmusic-chip-cloud-chip-renderer:hover { transform: translateY(-1px); }
@@ -736,7 +767,7 @@
       ytmusic-two-row-item-renderer:hover ytmusic-thumbnail-renderer.image, ytmusic-chip-cloud-chip-renderer:hover { transform: none; }
     }
     .ytm-bar-nav-button {
-      width: 40px; height: 40px; padding: 8px; margin: 0 4px; border: 0; border-radius: 50%;
+      width: 40px; height: 40px; padding: 8px; margin: 0; border: 0; border-radius: 50%;
       background: transparent; color: rgba(255,255,255,0.85); cursor: pointer;
       display: inline-flex; align-items: center; justify-content: center;
     }
@@ -1249,7 +1280,9 @@
     const used = new Set(zones.flat());
     for (const id of PAGE_BUTTON_IDS) {
       const el = pageButton(id);
-      if (el) el.style.display = used.has(id) ? '' : 'none';
+      // С «important»: правило выше держит «Перемешать» и «Повтор» видимыми в узком окне и сильнее обычного display.
+      if (el && used.has(id)) el.style.removeProperty('display');
+      else if (el) el.style.setProperty('display', 'none', 'important');
     }
     for (const z of [0, 1]) {
       zones[z].forEach((id, index) => {
@@ -1387,6 +1420,7 @@
   window.__ytmBar = {
     state,
     playPause,
+    pause,
     next: () => skip(1),
     previous: () => skip(-1),
     like: () => { const r = likeRenderer(); return click(r && r.querySelectorAll('button')[0]); },

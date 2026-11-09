@@ -18,12 +18,12 @@
     <!-- Отступ под тень -->
     <Grid Margin="10">
         <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1"
-                CornerRadius="10" Padding="6,10,6,6">
+                CornerRadius="8" Padding="6,10,6,6">
             <Border.Effect>
                 <DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.45" Color="Black" />
             </Border.Effect>
             <StackPanel>
-                <TextBlock x:Name="ValueText" FontSize="11" Foreground="{DynamicResource FgSubtle}" HorizontalAlignment="Center" />
+                <TextBlock x:Name="ValueText" FontSize="12" Foreground="{DynamicResource FgSubtle}" HorizontalAlignment="Center" />
                 <Slider x:Name="Slider" Style="{StaticResource ThinSliderVertical}" Height="140" Margin="0,8,0,6"
                         Minimum="0" Maximum="100" AutomationProperties.Name="Громкость"
                         ValueChanged="OnValueChanged" MouseWheel="OnWheel" />

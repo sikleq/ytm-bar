@@ -216,9 +216,16 @@ public sealed class BarsVisualizer : FrameworkElement
         if (_playing)
             _phase += WavePhasePerSecond * seconds * (WaveCalmSpeed + WaveLoudSpeed * Average(_motion.Levels));
         InvalidateVisual();
-        if (!_playing && settled && !_scopeLive)
+        if (CanSleep(_playing, settled, _mode, _scopeLive))
             _timer.Stop();
     }
+
+    /// <summary>
+    /// Можно ли остановить кадры. Линия осциллографа держит кадры, только пока он выбран: после смены стиля на паузе
+    /// её отметка оставалась бы «живой», и таймер крутился бы 60 раз в секунду без звука.
+    /// </summary>
+    public static bool CanSleep(bool playing, bool settled, BarsMode mode, bool scopeLive) =>
+        !playing && settled && (mode != BarsMode.Scope || !scopeLive);
 
     private void FillTargets(double seconds)
     {

@@ -33,7 +33,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bg" Background="{StaticResource HitTest}" CornerRadius="5">
+                    <Border x:Name="Bg" Background="{StaticResource HitTest}" CornerRadius="4">
                         <Viewbox x:Name="Glyph" RenderTransformOrigin="0.5,0.5"
                                  Width="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
                                  Height="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}">
@@ -103,8 +103,11 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Bg" Background="{StaticResource HitTest}" CornerRadius="20">
-                        <Viewbox Width="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
+                        <Viewbox RenderTransformOrigin="0.5,0.5" Width="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
                                  Height="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}">
+                            <Viewbox.RenderTransform>
+                                <ScaleTransform x:Name="GlyphScale" ScaleX="1" ScaleY="1" />
+                            </Viewbox.RenderTransform>
                             <Canvas Width="960" Height="960">
                                 <Path x:Name="Glyph" Data="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
                                       Fill="{TemplateBinding Foreground}" />
@@ -115,6 +118,37 @@
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Hover}" />
                             <Setter TargetName="Glyph" Property="Fill" Value="{DynamicResource Fg}" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="GlyphScale" Storyboard.TargetProperty="ScaleX" To="1.12" Duration="0:0:0.12">
+                                            <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="GlyphScale" Storyboard.TargetProperty="ScaleY" To="1.12" Duration="0:0:0.12">
+                                            <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="GlyphScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.09">
+                                            <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseIn" /></DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="GlyphScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.09">
+                                            <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseIn" /></DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Pressed}" />
+                            <Setter TargetName="Glyph" Property="Opacity" Value="0.8" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Bg" Property="Opacity" Value="0.35" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -321,7 +355,7 @@
         <Setter Property="Focusable" Value="False" />
         <Setter Property="Margin" Value="0,0,6,0" />
         <Setter Property="Padding" Value="10,3" />
-        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="FontSize" Value="12" />
         <Setter Property="Foreground" Value="{DynamicResource Fg}" />
         <Setter Property="Template">
             <Setter.Value>

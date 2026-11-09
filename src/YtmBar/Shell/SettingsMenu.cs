@@ -11,8 +11,12 @@ namespace YtmBar.Shell;
 /// даже когда приложение не активно). Те же пункты показывает вкладка настроек в окне (<see cref="SettingsView"/>).
 /// </summary>
 public sealed class SettingsMenu(SettingsService settings, Action showWindow, Action exitApp, Action editBarsColors,
-    Action showHistory, Action showSettings, Action openDataFolder, Func<BarsMode, FrameworkElement?> barsPreview, EditorScene scene)
+    Action showHistory, Action showSettings, Action openDataFolder, Func<BarsMode, FrameworkElement?> barsPreview, EditorScene scene,
+    SleepControl? sleep = null)
 {
+    /// <summary>Вкладка ловит новое сочетание клавиш: на это время прежние сочетания выключаются.</summary>
+    public Action<bool> SuspendHotkeys { get; set; } = _ => { };
+
     /// <summary>Раздел вкладки, под которым показана версия программы.</summary>
     public string AboutSectionTitle => "Программа";
 
@@ -35,25 +39,27 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         var current = settings.Current;
         return
         [
-            // Тема блоков: под выбором показаны настройки только выбранной темы (в меню по правому щелчку — обеих).
-            new SettingsSection("Оформление",
-            [
-                new Entry("Тема блоков на панели задач", Choice: true, Children:
-                [
-                    new Entry("Стеклянная", current.GlassWidgets, () => settings.Update(s => s with { GlassWidgets = true })),
-                    new Entry("Стандартная", !current.GlassWidgets, () => settings.Update(s => s with { GlassWidgets = false })),
-                ]),
-                current.GlassWidgets
-                    ? new Entry("Стеклянная тема", Children: GlassEntries(current))
-                    : new Entry("Стандартная тема", Children: StandardEntries(current)),
-            ], Icon: "Icon.Palette"),
             // Вся настройка вида одним разделом (просьба владельца 09.11.2026): у каждого места свой рисунок и свои пункты.
+            // Отдельного раздела «Оформление» нет: тема блоков настраивается у виджета, под его рисунком (просьба 09.11.2026).
             new SettingsSection(LookSectionTitle, [], Icon: "Icon.DashboardCustomize", Parts:
             [
                 // Блок громкости, перемотка и фильтры микса убираются перетаскиванием на полку, как кнопки (просьба владельца 09.11.2026).
-                new SettingsSection("Виджет", [], () => ButtonLayoutDrawings.Widget(settings, scene), Icon: "Icon.CallToAction"),
+                // Под выбором темы показаны настройки только выбранной (в меню по правому щелчку — обеих).
+                new SettingsSection("Виджет",
+                [
+                    new Entry(ThemeChoiceTitle, Choice: true, Children:
+                    [
+                        new Entry("Стеклянная", current.GlassWidgets, () => settings.Update(s => s with { GlassWidgets = true })),
+                        new Entry("Стандартная", !current.GlassWidgets, () => settings.Update(s => s with { GlassWidgets = false })),
+                    ]),
+                    current.GlassWidgets
+                        ? new Entry("Стеклянная тема", Children: GlassBlockEntries(current))
+                        : new Entry("Стандартная тема", Children: StandardEntries(current)),
+                ], () => ButtonLayoutDrawings.Widget(settings, scene), Icon: "Icon.CallToAction"),
                 new SettingsSection("Всплывающий плеер", [], () => ButtonLayoutDrawings.Flyout(settings, scene), Icon: "Icon.PictureInPictureAlt"),
-                new SettingsSection("Окно программы", [], () => ButtonLayoutDrawings.Page(settings, scene), Icon: "Icon.Web"),
+                // Стекло окна работает только со стеклянной темой: со стандартной пункта нет.
+                new SettingsSection("Окно программы", current.GlassWidgets ? [GlassPageEntry(current)] : [],
+                    () => ButtonLayoutDrawings.Page(settings, scene), Icon: "Icon.Web"),
                 // Стиль выбирают плитки над пунктами: тот же выбор кнопками ниже был бы повтором.
                 new SettingsSection("Визуализатор", BarsViewEntries(current), () => new BarsEditor(settings, barsPreview), Icon: "Icon.GraphicEq"),
             ]),
@@ -61,6 +67,14 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
             [
                 Toggle("Включать клип, а не трек", current.ShowVideo, s => s with { ShowVideo = !s.ShowVideo }),
                 Toggle("Мини-экран поверх всех окон", current.MiniOnTop, s => s with { MiniOnTop = !s.MiniOnTop }),
+                .. SleepEntries(),
+                new Entry(HotkeysTitle, Children:
+                [
+                    Toggle("Работают в любой программе", current.HotkeysEnabled, s => s with { HotkeysEnabled = !s.HotkeysEnabled }),
+                    .. HotkeyMap.Actions.Select(a => new Entry(a.Text, Enabled: current.HotkeysEnabled,
+                        Value: HotkeyMap.Get(current, a.Action),
+                        Capture: value => settings.Update(s => HotkeyMap.Set(s, a.Action, value)))),
+                ]),
             ], Icon: "Icon.PlayCircle"),
             new SettingsSection(AboutSectionTitle,
             [
@@ -113,7 +127,32 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         yield return ThemeGroup(current);
         yield return Toggle("Блок громкости на панели", current.ShowVolumeBlock, s => s with { ShowVolumeBlock = !s.ShowVolumeBlock });
         yield return Toggle("Включать клип, а не трек", current.ShowVideo, s => s with { ShowVideo = !s.ShowVideo });
+        foreach (var entry in SleepEntries())
+            yield return entry;
         yield return AutostartEntry(current);
+    }
+
+    public const string ThemeChoiceTitle = "Тема блоков на панели задач";
+    public const string HotkeysTitle = "Горячие клавиши";
+    public const string SleepTitle = "Таймер сна";
+
+    // Таймер живёт до выхода из программы, в настройках не хранится.
+    private IEnumerable<Entry> SleepEntries()
+    {
+        if (sleep is null)
+            yield break;
+        var choice = sleep.Timer.Choice;
+        var left = sleep.Timer.Remaining(DateTime.Now) is { } remaining ? $", осталось {Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes))} мин" : "";
+        yield return new Entry(SleepTitle + left, Choice: true, Children: new (SleepChoice Value, string Text)[]
+            {
+                (SleepChoice.Off, "Выключен"),
+                (SleepChoice.Minutes15, "15 минут"),
+                (SleepChoice.Minutes30, "30 минут"),
+                (SleepChoice.Minutes60, "1 час"),
+                (SleepChoice.EndOfTrack, "До конца песни"),
+            }
+            .Select(o => new Entry(o.Text, choice == o.Value, () => sleep.Timer.Set(o.Value, DateTime.Now, sleep.VideoId())))
+            .ToList());
     }
 
     private IReadOnlyList<SettingsEntry> BarsEntries(AppSettings current) =>
@@ -207,7 +246,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         new Entry("Настроить стандартную", Children: StandardEntries(current)),
     ]);
 
-    private IReadOnlyList<SettingsEntry> GlassEntries(AppSettings current) =>
+    private IReadOnlyList<SettingsEntry> GlassBlockEntries(AppSettings current) =>
     [
         TintGroup(current.GlassTint, (s, v) => s with { GlassTint = v }),
         Group("Толщина стекла", current.GlassFill, (s, v) => s with { GlassFill = v },
@@ -218,8 +257,13 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         Toggle("Блик", current.GlassSheen, s => s with { GlassSheen = !s.GlassSheen }),
         Toggle("Светлый контур", current.GlassEdge, s => s with { GlassEdge = !s.GlassEdge }),
         Toggle("Цвет перетекает, пока играет музыка", current.GlassMotion, s => s with { GlassMotion = !s.GlassMotion }),
-        Toggle("Стекло в окне программы", current.GlassPage, s => s with { GlassPage = !s.GlassPage }),
     ];
+
+    // Меню по правому щелчку: всё про стекло одним списком.
+    private IReadOnlyList<SettingsEntry> GlassEntries(AppSettings current) => [.. GlassBlockEntries(current), GlassPageEntry(current)];
+
+    private Entry GlassPageEntry(AppSettings current) =>
+        Toggle("Стекло в окне программы", current.GlassPage, s => s with { GlassPage = !s.GlassPage });
 
     private IReadOnlyList<SettingsEntry> StandardEntries(AppSettings current) =>
     [
@@ -304,8 +348,12 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
 
 /// <summary>Пункт настроек. С <c>Choice</c> — выбор одного из вариантов; с <c>Checked</c> — переключатель; иначе действие.</summary>
 public sealed record SettingsEntry(string Text, bool? Checked = null, Action? Click = null, IReadOnlyList<SettingsEntry>? Children = null,
-    bool Enabled = true, bool Choice = false, Func<FrameworkElement?>? Preview = null)
+    bool Enabled = true, bool Choice = false, Func<FrameworkElement?>? Preview = null,
+    string? Value = null, Action<string>? Capture = null)
 {
+    /// <summary>Пункт-сочетание клавиш: <c>Value</c> — текущее («» — нет), <c>Capture</c> — записать новое.</summary>
+    public bool IsHotkey => Capture is not null;
+
     public static readonly SettingsEntry Separator = new("-");
     public bool IsSeparator => Text == "-";
 }
@@ -320,6 +368,9 @@ public sealed record SettingsSection(string Title, IReadOnlyList<SettingsEntry> 
     /// <summary>Пункты раздела вместе с пунктами его частей.</summary>
     public IEnumerable<SettingsEntry> AllEntries => Entries.Concat((Parts ?? []).SelectMany(p => p.AllEntries));
 }
+
+/// <summary>Таймер сна для меню: сам таймер и песня, которая играет сейчас.</summary>
+public sealed record SleepControl(SleepTimer Timer, Func<string> VideoId);
 
 /// <summary>Пункт верхней части меню трея; текст «-» — разделитель.</summary>
 public sealed record TrayItem(string Text, Action? Click = null, bool Enabled = true);

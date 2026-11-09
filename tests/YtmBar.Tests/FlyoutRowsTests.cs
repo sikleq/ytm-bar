@@ -89,4 +89,39 @@ public sealed class FlyoutRowsTests
     [InlineData("~,cover,~", true)]
     [InlineData("cover,title", false)]
     public void BigCover_OnlyWhenAlone(string row, bool big) => Assert.Equal(big, FlyoutButtons.IsBigCover(row.Split(',')));
+
+    [Fact]
+    public void EverythingOnTheShelf_StaysHiddenAfterSaveAndLoad()
+    {
+        // Arrange: один ряд с одной кнопкой, её уносят на полку.
+        var empty = FlyoutButtons.Parse("play").Move("play", 0, 0, Hidden, 0);
+
+        // Act: сохранить в настройки и прочитать, как при следующем запуске.
+        var saved = empty.Format();
+        var loaded = FlyoutButtons.From(new AppSettings { FlyoutRows = saved, FlyoutButtons = "like;play;;open" });
+
+        // Assert
+        Assert.Equal(EmptyRow, saved);
+        Assert.Equal([[]], loaded.Zones);
+        Assert.Equal(FlyoutButtons.Set.All.Count, loaded.HiddenButtons.Count);
+    }
+
+    [Theory]
+    [InlineData("a;b")]
+    [InlineData("cover;nonsense")]
+    public void Parse_ForeignRow_GivesDefault(string text) =>
+        Assert.Equal(FlyoutButtons.DefaultText, FlyoutButtons.Parse(text).Format());
+
+    [Fact]
+    public void Parse_EmptyRowsBetweenParts_AreKept() =>
+        Assert.Equal("cover;;play", FlyoutButtons.Parse("cover;;play").Format());
+
+    [Fact]
+    public void AddRow_AtMax_DoesNothing()
+    {
+        var full = FlyoutButtons.Parse(string.Join(';', Enumerable.Repeat("", MaxRows)));
+
+        Assert.Same(full, full.AddRow());
+        Assert.Same(full, full.RemoveRow(MaxRows));
+    }
 }

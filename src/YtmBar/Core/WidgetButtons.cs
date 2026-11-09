@@ -16,6 +16,8 @@ public sealed class ButtonLayout
     /// <summary>Растяжка: занимает свободное место ряда, раздвигая соседей. Только в рядах, сколько угодно.</summary>
     public const string Spacer = "~";
     public const int MaxRows = 8;
+    /// <summary>Метка единственного пустого ряда (всё убрано на полку).</summary>
+    public const string EmptyRow = "-";
     /// <summary>Номер «части» для убранных кнопок.</summary>
     public const int Hidden = -1;
 
@@ -36,13 +38,20 @@ public sealed class ButtonLayout
     /// <summary>Неизвестные кнопки и повторы отбрасываются; пустая или битая строка даёт обычную раскладку.</summary>
     public static ButtonLayout Parse(ButtonSet set, string? text)
     {
-        if (string.IsNullOrWhiteSpace(text) || !CountFits(set, text.Count(c => c == ';') + 1))
+        if (string.IsNullOrWhiteSpace(text) || !CountFits(set, text.Count(c => c == ';') + 1) || set.Rows && HasForeignRow(set, text))
             text = set.DefaultText;
         var seen = new HashSet<string>();
         // Повтор остаётся там, где кнопка встретилась первой (строка читается слева направо).
         var zones = text.Split(';').Select(part => (IReadOnlyList<string>)Clean(set, part, seen)).ToList();
         return new ButtonLayout(set, zones);
     }
+
+    // Ряд, где нет ни одной знакомой части, — битая строка, а не пустой ряд: пустой ряд записан пустым или меткой.
+    private static bool HasForeignRow(ButtonSet set, string text) => text.Split(';').Any(part =>
+    {
+        var ids = part.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return ids.Length > 0 && !ids.Any(id => id is EmptyRow or Separator or Spacer || set.All.Contains(id));
+    });
 
     private static bool CountFits(ButtonSet set, int zones) => set.Rows ? zones is >= 1 and <= MaxRows : zones == set.ZoneCount;
 
@@ -90,7 +99,12 @@ public sealed class ButtonLayout
         ? this
         : new ButtonLayout(Set, Zones.Where((_, i) => i != row).ToList());
 
-    public string Format() => string.Join(';', Zones.Select(z => string.Join(',', z)));
+    /// <summary>Один пустой ряд пишется <see cref="EmptyRow"/>: пустая строка значит «не настроено» и дала бы обычную раскладку.</summary>
+    public string Format()
+    {
+        var text = string.Join(';', Zones.Select(z => string.Join(',', z)));
+        return Set.Rows && text.Length == 0 ? EmptyRow : text;
+    }
 
     /// <summary>
     /// Перенести кнопку: <paramref name="fromIndex"/> — её место в части <paramref name="from"/>, <paramref name="toIndex"/> — место вставки

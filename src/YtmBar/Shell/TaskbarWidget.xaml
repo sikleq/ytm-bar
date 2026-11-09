@@ -10,8 +10,8 @@
     <Window.Resources>
         <SolidColorBrush x:Key="Fg" Color="#FFFFFFFF" />
         <SolidColorBrush x:Key="FgSubtle" Color="#B3FFFFFF" />
-        <SolidColorBrush x:Key="Block" Color="#12FFFFFF" />
-        <SolidColorBrush x:Key="BlockHover" Color="#1CFFFFFF" />
+        <SolidColorBrush x:Key="Block" Color="#14FFFFFF" />
+        <SolidColorBrush x:Key="BlockHover" Color="#1FFFFFFF" />
         <SolidColorBrush x:Key="Hover" Color="#1FFFFFFF" />
         <SolidColorBrush x:Key="Pressed" Color="#12FFFFFF" />
         <SolidColorBrush x:Key="CoverBack" Color="#33FFFFFF" />
@@ -66,9 +66,9 @@
                         MouseEnter="OnSeekEnter" MouseLeave="OnSeekLeave" MouseMove="OnSeekMove"
                         MouseLeftButtonDown="OnSeekDown" MouseLeftButtonUp="OnSeekUp" LostMouseCapture="OnSeekCaptureLost" />
                 <StackPanel x:Name="TextPanel" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,4,0">
-                    <shell:MarqueeText x:Name="TitleText" TextElement.FontSize="12.5" TextElement.FontWeight="SemiBold"
+                    <shell:MarqueeText x:Name="TitleText" TextElement.FontSize="12" TextElement.FontWeight="SemiBold"
                                        TextElement.Foreground="{DynamicResource Fg}" />
-                    <shell:MarqueeText x:Name="ArtistText" TextElement.FontSize="11.5" Margin="0,1,0,0"
+                    <shell:MarqueeText x:Name="ArtistText" TextElement.FontSize="12" Margin="0,1,0,0"
                                        TextElement.Foreground="{DynamicResource FgSubtle}" />
                 </StackPanel>
             </Grid>

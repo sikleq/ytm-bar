@@ -227,8 +227,30 @@ public sealed class SettingsSectionsTests
         Assert.Equal(["Виджет", "Всплывающий плеер", "Окно программы", "Визуализатор"], look.Parts!.Select(p => p.Title));
         Assert.All(look.Parts!, p => Assert.NotNull(p.Editor));
         Assert.DoesNotContain(sections, s => look.Parts!.Any(p => p.Title == s.Title));
-        // Виджет, плеер и окно настраиваются только рисунком: блок громкости, перемотка и фильтры убираются на полку.
-        Assert.All(look.Parts!.Take(3), p => Assert.Empty(p.Entries));
+        // Плеер настраивается только рисунком; у виджета под рисунком тема блоков, у окна — его стекло (просьба 09.11.2026).
+        Assert.Empty(look.Parts![1].Entries);
+        Assert.Equal(YtmBar.Shell.SettingsMenu.ThemeChoiceTitle, look.Parts![0].Entries[0].Text);
+        Assert.Equal(["Стекло в окне программы"], look.Parts![2].Entries.Select(e => e.Text));
+        Assert.DoesNotContain(sections, s => s.Title == "Оформление");
+    }
+
+    // Раздел «Воспроизведение» был почти пустым (09.11.2026): в нём горячие клавиши, у каждого действия своё сочетание.
+    [Fact]
+    public void Playback_HasHotkeyForEveryAction()
+    {
+        var playback = Menu(new AppSettings()).Sections().Single(s => s.Title == "Воспроизведение");
+        var hotkeys = playback.Entries.Single(e => e.Text == YtmBar.Shell.SettingsMenu.HotkeysTitle).Children!.Where(e => e.IsHotkey).ToList();
+
+        Assert.Equal(HotkeyMap.Actions.Select(a => a.Text), hotkeys.Select(e => e.Text));
+        Assert.Equal("Ctrl+Alt+Space", hotkeys[0].Value);
+    }
+
+    [Fact]
+    public void WindowGlass_IsHiddenWithStandardTheme()
+    {
+        var look = Menu(new AppSettings { GlassWidgets = false }).Sections().Single(s => s.Title == YtmBar.Shell.SettingsMenu.LookSectionTitle);
+
+        Assert.Empty(look.Parts![2].Entries);
     }
 
     [Theory]
@@ -248,7 +270,8 @@ public sealed class SettingsSectionsTests
     [Fact]
     public void Choice_MarksCurrentOption()
     {
-        var themes = Menu(new AppSettings { GlassWidgets = false }).Sections()[0].Entries[0];
+        var look = Menu(new AppSettings { GlassWidgets = false }).Sections().Single(s => s.Title == YtmBar.Shell.SettingsMenu.LookSectionTitle);
+        var themes = look.Parts![0].Entries[0];
 
         Assert.True(themes.Choice);
         Assert.Equal([false, true], themes.Children!.Select(c => c.Checked == true));

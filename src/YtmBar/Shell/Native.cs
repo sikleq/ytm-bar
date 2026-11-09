@@ -123,6 +123,19 @@ internal static partial class Native
     [LibraryImport("kernel32.dll")]
     public static partial uint GetCurrentThreadId();
 
+    public const int WmHotkey = 0x0312;
+    public const long WsExTransparent = 0x00000020;
+    public const long WsExNoActivate = 0x08000000;
+    public static readonly IntPtr HwndMessage = new(-3);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint key);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool UnregisterHotKey(IntPtr hwnd, int id);
+
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool AttachThreadInput(uint attach, uint attachTo, [MarshalAs(UnmanagedType.Bool)] bool on);

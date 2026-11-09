@@ -208,6 +208,19 @@ public sealed record AppSettings
 
     /// <summary>Булавка: окно плеера не закрывается при клике мимо.</summary>
     public bool FlyoutPinned { get; init; }
+
+    /// <summary>Сочетания клавиш на всю систему (<see cref="HotkeyMap"/>); пустая строка — сочетания нет.</summary>
+    public bool HotkeysEnabled { get; init; } = true;
+
+    public string HotkeyPlayPause { get; init; } = "Ctrl+Alt+Space";
+
+    public string HotkeyNext { get; init; } = "Ctrl+Alt+Right";
+
+    public string HotkeyPrevious { get; init; } = "Ctrl+Alt+Left";
+
+    public string HotkeyVolumeUp { get; init; } = "Ctrl+Alt+Up";
+
+    public string HotkeyVolumeDown { get; init; } = "Ctrl+Alt+Down";
 }
 
 /// <summary>Сохранённые наборы своих цветов визуализатора.</summary>

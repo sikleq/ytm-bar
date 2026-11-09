@@ -45,6 +45,9 @@ public sealed class PlayerBridge
 
     public Task<bool> PlayPauseAsync() => CallAsync("playPause()");
 
+    /// <summary>Поставить на паузу (не переключатель): для таймера сна.</summary>
+    public Task<bool> PauseAsync() => CallAsync("pause()");
+
     public Task<bool> NextAsync() => CallAsync("next()");
 
     public Task<bool> PreviousAsync() => CallAsync("previous()");

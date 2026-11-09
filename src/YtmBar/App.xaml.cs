@@ -23,6 +23,9 @@ public partial class App : Application
     private VolumePopupWindow? _volumePopup;
     private readonly TrackHistory _history = new();
     private PlayerBridge? _player;
+    private GlobalHotkeys? _hotkeys;
+    private readonly SleepTimer _sleep = new();
+    private DispatcherTimer? _sleepTick;
     private bool _restored;
     private bool _restoreAsked;
     private bool _resumeMini;
@@ -74,7 +77,15 @@ public partial class App : Application
         _window = new MainWindow();
         var menu = new SettingsMenu(_settings, ShowMainWindow, ExitApp, () => BarsColorsWindow.Edit(_settings),
             ToggleHistory, ShowSettingsPage, OpenDataFolder, mode => _taskbar?.BarsPreview(mode),
-            new EditorScene(() => _player?.State ?? PlayerState.Empty, () => _taskbar?.CurrentLook, () => _taskbar?.WidgetCompact ?? true));
+            new EditorScene(() => _player?.State ?? PlayerState.Empty, () => _taskbar?.CurrentLook, () => _taskbar?.WidgetCompact ?? true),
+            new SleepControl(_sleep, () => _player?.State.VideoId ?? ""));
+        _hotkeys = new GlobalHotkeys();
+        _hotkeys.Pressed += OnHotkey;
+        _hotkeys.Apply(_settings.Current);
+        menu.SuspendHotkeys = suspended => _hotkeys.Suspended = suspended;
+        _sleepTick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _sleepTick.Tick += (_, _) => CheckSleep();
+        _sleep.Changed += (_, _) => _sleepTick.IsEnabled = _sleep.Choice != SleepChoice.Off;
         _window.AttachSettings(menu, _settings);
         _tray = new TrayIcon(ShowMainWindow, menu);
         _flyout = new FlyoutWindow(new FlyoutActions(ShowMainWindow, ToggleMiniAsync, UndoAsync), _settings);
@@ -96,6 +107,7 @@ public partial class App : Application
             {
                 RememberSession(state);
                 _history.Observe(state, DateTime.Now);
+                CheckSleep();
             };
             player.CommandReceived += async (_, command) =>
             {
@@ -210,6 +222,9 @@ public partial class App : Application
         if (resumeMuted)
             args += $" {ResumeMutedArgument}";
         SaveExactSession();
+        _hotkeys?.Dispose();
+        _hotkeys = null;
+        _sleepTick?.Stop();
         _tray?.Dispose();
         _tray = null;
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, args) { UseShellExecute = false });
@@ -243,8 +258,55 @@ public partial class App : Application
             _settings?.SaveSession(next);
     }
 
+    private async void OnHotkey(HotkeyAction action)
+    {
+        if (_player is not { } player)
+            return;
+        try
+        {
+            switch (action)
+            {
+                case HotkeyAction.PlayPause:
+                    await player.PlayPauseAsync();
+                    break;
+                case HotkeyAction.Next:
+                    await player.NextAsync();
+                    break;
+                case HotkeyAction.Previous:
+                    await player.PreviousAsync();
+                    break;
+                case HotkeyAction.VolumeUp:
+                    await player.SetVolumeAsync(player.State.Volume + HotkeyMap.VolumeStep);
+                    break;
+                case HotkeyAction.VolumeDown:
+                    await player.SetVolumeAsync(player.State.Volume - HotkeyMap.VolumeStep);
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Сочетание клавиш «{action}» не выполнено", ex);
+        }
+    }
+
+    private async void CheckSleep()
+    {
+        if (_player is not { } player || !_sleep.Due(DateTime.Now, player.State.VideoId))
+            return;
+        try
+        {
+            Log.Info("Таймер сна: пауза");
+            await player.PauseAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Таймер сна не поставил паузу", ex);
+        }
+    }
+
     private async void OnSettingsChanged(object? sender, AppSettings settings)
     {
+        _hotkeys?.Apply(settings);
         if (settings.StartWithWindows != _autostartApplied)
         {
             _autostartApplied = settings.StartWithWindows;
@@ -428,6 +490,9 @@ public partial class App : Application
     private void ExitApp()
     {
         SaveExactSession();
+        _hotkeys?.Dispose();
+        _hotkeys = null;
+        _sleepTick?.Stop();
         _tray?.Dispose();
         _tray = null;
         _taskbar?.Close();

@@ -25,7 +25,7 @@
     <!-- Отступ под тень. Пустые места карточки — ручка перетаскивания окна. -->
     <Grid Margin="12">
         <Border x:Name="Card" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1"
-                CornerRadius="10" Padding="14,12,14,10" MouseLeftButtonDown="OnCardMouseDown">
+                CornerRadius="8" Padding="14,12,14,10" MouseLeftButtonDown="OnCardMouseDown">
             <Border.Effect>
                 <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.45" Color="Black" />
             </Border.Effect>
@@ -45,9 +45,9 @@
                         </Border>
                     </Border>
                     <StackPanel x:Name="TitleBlock" Margin="12,0,6,0" VerticalAlignment="Center">
-                        <TextBlock x:Name="TitleText" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource Fg}"
+                        <TextBlock x:Name="TitleText" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Fg}"
                                    TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxHeight="40" />
-                        <TextBlock x:Name="ArtistText" FontSize="12.5" Margin="0,2,0,0" Foreground="{DynamicResource FgSubtle}"
+                        <TextBlock x:Name="ArtistText" FontSize="12" Margin="0,2,0,0" Foreground="{DynamicResource FgSubtle}"
                                    TextTrimming="CharacterEllipsis" />
                     </StackPanel>
 
@@ -58,7 +58,7 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="38" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="PositionText" FontSize="11" Foreground="{DynamicResource FgSubtle}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="PositionText" FontSize="12" Foreground="{DynamicResource FgSubtle}" VerticalAlignment="Center" />
                         <Grid Grid.Column="1">
                             <!-- Куда попадёт щелчок: дорожка светлее до курсора -->
                             <Border x:Name="SeekHoverFill" Height="6" CornerRadius="3" HorizontalAlignment="Left" Width="0" Opacity="0"
@@ -71,13 +71,13 @@
                                     ValueChanged="OnSeekValueChanged" />
                             <!-- Время под курсором -->
                             <Canvas IsHitTestVisible="False">
-                                <Border x:Name="SeekBubble" Canvas.Top="-20" Opacity="0" CornerRadius="5" Padding="6,1"
+                                <Border x:Name="SeekBubble" Canvas.Top="-20" Opacity="0" CornerRadius="4" Padding="6,1"
                                         Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1">
-                                    <TextBlock x:Name="SeekBubbleText" FontSize="11" Foreground="{DynamicResource Fg}" />
+                                    <TextBlock x:Name="SeekBubbleText" FontSize="12" Foreground="{DynamicResource Fg}" />
                                 </Border>
                             </Canvas>
                         </Grid>
-                        <TextBlock x:Name="DurationText" Grid.Column="2" FontSize="11" Foreground="{DynamicResource FgSubtle}"
+                        <TextBlock x:Name="DurationText" Grid.Column="2" FontSize="12" Foreground="{DynamicResource FgSubtle}"
                                    HorizontalAlignment="Right" VerticalAlignment="Center" />
                     </Grid>
 
@@ -141,7 +141,7 @@
                             Content="{StaticResource Icon.VolumeUp}" Click="OnMute" Margin="-6,0,4,0" />
                     <Slider x:Name="VolumeSlider" Grid.Column="1" Style="{StaticResource ThinSlider}" Minimum="0" Maximum="100"
                             AutomationProperties.Name="Громкость" ValueChanged="OnVolumeChanged" MouseWheel="OnVolumeWheel" />
-                    <TextBlock x:Name="VolumeText" Grid.Column="2" FontSize="11" Foreground="{DynamicResource FgSubtle}"
+                    <TextBlock x:Name="VolumeText" Grid.Column="2" FontSize="12" Foreground="{DynamicResource FgSubtle}"
                                HorizontalAlignment="Right" VerticalAlignment="Center" />
                 </Grid>
             </Border>

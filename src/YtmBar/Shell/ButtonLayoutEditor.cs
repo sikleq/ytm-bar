@@ -63,7 +63,7 @@ public sealed class ButtonLayoutEditor : UserControl
             Background = StageBrush,
             BorderBrush = StageEdge,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12),
+            CornerRadius = UiScale.Card,
             Padding = new Thickness(20, 22, 20, 22),
             Margin = new Thickness(0, 0, 0, 14),
             Child = content,
@@ -93,7 +93,7 @@ public sealed class ButtonLayoutEditor : UserControl
             Background = StageBrush,
             BorderBrush = StageEdge,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12),
+            CornerRadius = UiScale.Card,
             Padding = new Thickness(20, 18, 18, 18),
             Child = grid,
         };
@@ -123,7 +123,7 @@ public sealed class ButtonLayoutEditor : UserControl
         header.Children.Add(new TextBlock
         {
             Text = "Убрано",
-            FontSize = 13.5,
+            FontSize = UiScale.Body,
             FontWeight = FontWeights.SemiBold,
             Foreground = (Brush)FindResource("MenuTextSubtle"),
             VerticalAlignment = VerticalAlignment.Center,
@@ -136,14 +136,14 @@ public sealed class ButtonLayoutEditor : UserControl
         if (shelf.Child is Panel row)
             row.VerticalAlignment = VerticalAlignment.Top;
         var frame = new Grid { MinHeight = 96, ClipToBounds = true };
-        frame.Children.Add(new Border { Background = background, CornerRadius = new CornerRadius(12) });
+        frame.Children.Add(new Border { Background = background, CornerRadius = UiScale.Card });
         frame.Children.Add(new Rectangle { RadiusX = 12, RadiusY = 12, StrokeThickness = 1, StrokeDashArray = [4, 3], Stroke = StageEdgeStrong, IsHitTestVisible = false });
         if (!_layout.HiddenButtons.Any() && _pieces.All(p => p.Shown))
         {
             frame.Children.Add(new TextBlock
             {
                 Text = _pieces.Count > 0 ? "Перетащите сюда кнопку или блок, чтобы убрать" : "Перетащите сюда кнопку, чтобы убрать её",
-                FontSize = 12.5,
+                FontSize = UiScale.Small,
                 TextWrapping = TextWrapping.Wrap,
                 TextAlignment = TextAlignment.Center,
                 Margin = new Thickness(24, 30, 24, 12),
@@ -210,7 +210,7 @@ public sealed class ButtonLayoutEditor : UserControl
             glyph.SetResourceReference(Shape.FillProperty, "Fg");
             mark = new Viewbox { Width = 16, Height = 16, Child = new Canvas { Width = 960, Height = 960, Children = { glyph } } };
         }
-        var text = new TextBlock { Text = id == ButtonLayout.Separator ? "Разделитель" : "Растяжка", FontSize = 12.5, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var text = new TextBlock { Text = id == ButtonLayout.Separator ? "Разделитель" : "Растяжка", FontSize = UiScale.Small, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         text.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
         var chip = new Border
         {
@@ -229,7 +229,7 @@ public sealed class ButtonLayoutEditor : UserControl
     {
         var glyph = new Path { Data = (Geometry)FindResource(piece.Icon) };
         glyph.SetResourceReference(Shape.FillProperty, "Fg");
-        var text = new TextBlock { Text = piece.Name, FontSize = 12.5, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var text = new TextBlock { Text = piece.Name, FontSize = UiScale.Small, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         text.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
         var chip = new Border
         {
@@ -278,7 +278,7 @@ public sealed class ButtonLayoutEditor : UserControl
     public TextBlock Caption(string text) => new()
     {
         Text = text,
-        FontSize = 14,
+        FontSize = UiScale.Body,
         Foreground = (Brush)FindResource("MenuTextSubtle"),
         Margin = new Thickness(2, 4, 0, 8),
     };
@@ -344,7 +344,7 @@ public sealed class ButtonLayoutEditor : UserControl
         }
         if (items.Count == 0)
             row.Children.Add(EmptyMark(emptyWidth));
-        var frame = new Border { Child = row, AllowDrop = true, Background = Brushes.Transparent, CornerRadius = new CornerRadius(6) };
+        var frame = new Border { Child = row, AllowDrop = true, Background = Brushes.Transparent, CornerRadius = UiScale.Button };
         frame.DragOver += (_, e) =>
         {
             // Часть места убирается только на полку: в ряд кнопок её не бросить.

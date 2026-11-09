@@ -12,6 +12,31 @@
     <PathGeometry x:Key="MenuCheck" Figures="M2,7 L6,11 L14,3" />
     <PathGeometry x:Key="MenuArrow" Figures="M5,3 L10,8 L5,13" />
 
+    <!-- Общая шкала: скругление 4 у кнопок и 8 у карточек и окон («таблетки» и круглые кнопки остаются круглыми) -->
+    <CornerRadius x:Key="RadiusButton">4</CornerRadius>
+    <CornerRadius x:Key="RadiusCard">8</CornerRadius>
+    <!-- Нажатая кнопка слегка сжимается -->
+    <ScaleTransform x:Key="PressScale" ScaleX="0.98" ScaleY="0.98" />
+    <!-- Рамка фокуса: видна только при переходе клавишей Tab, мышь её не показывает -->
+    <Style x:Key="FocusRing">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <Border BorderBrush="{StaticResource MenuAccent}" BorderThickness="2" CornerRadius="6" Margin="-2" SnapsToDevicePixels="True" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="FocusRingPill">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <Border BorderBrush="{StaticResource MenuAccent}" BorderThickness="2" CornerRadius="19" Margin="-2" SnapsToDevicePixels="True" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="DarkMenuBorder" TargetType="Border">
         <Setter Property="Background" Value="{StaticResource MenuSurface}" />
         <Setter Property="BorderBrush" Value="{StaticResource MenuEdge}" />
@@ -28,7 +53,7 @@
     <Style x:Key="DarkContextMenu" TargetType="ContextMenu">
         <Setter Property="HasDropShadow" Value="False" />
         <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
-        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontSize" Value="14" />
         <Setter Property="Foreground" Value="{StaticResource MenuText}" />
         <Setter Property="Template">
             <Setter.Value>
@@ -60,7 +85,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="MenuItem">
                     <Grid>
-                        <Border x:Name="Bg" Background="Transparent" CornerRadius="5" Padding="6,6,8,6">
+                        <Border x:Name="Bg" Background="Transparent" CornerRadius="{StaticResource RadiusButton}" Padding="6,6,8,6">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="22" />
@@ -127,13 +152,13 @@
     <SolidColorBrush x:Key="SegmentTrackEdge" Color="#1CFFFFFF" />
     <Style x:Key="SettingsSegment" TargetType="ToggleButton">
         <Setter Property="Foreground" Value="{StaticResource MenuTextSubtle}" />
-        <Setter Property="FontSize" Value="13" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
-                    <Border x:Name="Box" Background="Transparent" CornerRadius="8" Padding="13,6">
+                    <Border x:Name="Box" RenderTransformOrigin="0.5,0.5" Background="Transparent" CornerRadius="{StaticResource RadiusButton}" Padding="13,6">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
@@ -145,6 +170,13 @@
                             <Setter TargetName="Box" Property="Background" Value="{StaticResource SegmentChecked}" />
                             <Setter Property="Foreground" Value="White" />
                         </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Box" Property="RenderTransform" Value="{StaticResource PressScale}" />
+                            <Setter TargetName="Box" Property="Opacity" Value="0.82" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Box" Property="Opacity" Value="0.45" />
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -154,14 +186,14 @@
     <!-- Вкл/выкл — «таблетка» с кружком: выключена — пустой контур, включена — фиолетовая заливка и кружок с галочкой -->
     <Style x:Key="SettingsToggleChip" TargetType="ToggleButton">
         <Setter Property="Foreground" Value="{StaticResource MenuText}" />
-        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontSize" Value="14" />
         <Setter Property="Margin" Value="0,0,8,8" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingPill}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
-                    <Border x:Name="Box" Background="#0DFFFFFF" BorderBrush="#2EFFFFFF" BorderThickness="1" CornerRadius="17" Padding="8,6,14,6">
+                    <Border x:Name="Box" RenderTransformOrigin="0.5,0.5" Background="#0DFFFFFF" BorderBrush="#2EFFFFFF" BorderThickness="1" CornerRadius="17" Padding="8,6,14,6">
                         <StackPanel Orientation="Horizontal">
                             <Grid Width="18" Height="18" Margin="0,0,8,0" VerticalAlignment="Center">
                                 <Ellipse x:Name="Dot" Stroke="#66FFFFFF" StrokeThickness="1.5" />
@@ -185,6 +217,10 @@
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="Box" Property="Opacity" Value="0.45" />
                         </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Box" Property="RenderTransform" Value="{StaticResource PressScale}" />
+                            <Setter TargetName="Box" Property="Opacity" Value="0.82" />
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -206,12 +242,12 @@
     <Style x:Key="StageButton" TargetType="Button">
         <Setter Property="Foreground" Value="{StaticResource MenuTextSubtle}" />
         <Setter Property="FontSize" Value="12" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Box" Background="#14FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="8" Padding="9,4,11,4">
+                    <Border x:Name="Box" RenderTransformOrigin="0.5,0.5" Background="#14FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="{StaticResource RadiusButton}" Padding="9,4,11,4">
                         <ContentPresenter VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
@@ -221,7 +257,11 @@
                             <Setter Property="Foreground" Value="{StaticResource MenuText}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Box" Property="RenderTransform" Value="{StaticResource PressScale}" />
                             <Setter TargetName="Box" Property="Background" Value="#1AFFFFFF" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Box" Property="Opacity" Value="0.45" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -229,24 +269,38 @@
         </Setter>
     </Style>
 
-    <!-- Переход к части раздела: «таблетка» со значком -->
-    <Style x:Key="SettingsJump" TargetType="Button">
-        <Setter Property="Foreground" Value="{StaticResource MenuText}" />
-        <Setter Property="FontSize" Value="13" />
-        <Setter Property="Margin" Value="0,0,8,8" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <!-- Вкладка части раздела: подпись со значком, у выбранной черта акцентом снизу -->
+    <Style x:Key="SettingsTab" TargetType="ToggleButton">
+        <Setter Property="Foreground" Value="{StaticResource MenuTextSubtle}" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="Margin" Value="0,0,4,0" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="Button">
-                    <Border x:Name="Box" Background="{StaticResource SettingsCard}" BorderBrush="{StaticResource SettingsCardEdge}"
-                            BorderThickness="1" CornerRadius="17" Padding="12,7,14,7">
-                        <ContentPresenter VerticalAlignment="Center" />
-                    </Border>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Grid>
+                        <Border x:Name="Box" RenderTransformOrigin="0.5,0.5" Background="Transparent" CornerRadius="{StaticResource RadiusButton}" Padding="14,9,16,12">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <Border x:Name="Mark" Height="3" CornerRadius="2" VerticalAlignment="Bottom" Margin="14,0,16,0"
+                                Background="{StaticResource MenuAccent}" Visibility="Collapsed" />
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Box" Property="Background" Value="#FF2A2A30" />
-                            <Setter TargetName="Box" Property="BorderBrush" Value="#808B8CF8" />
+                            <Setter TargetName="Box" Property="Background" Value="#FF2A2A2E" />
+                            <Setter Property="Foreground" Value="{StaticResource MenuText}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+                            <Setter Property="Foreground" Value="{StaticResource MenuText}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Box" Property="RenderTransform" Value="{StaticResource PressScale}" />
+                            <Setter TargetName="Box" Property="Opacity" Value="0.82" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Box" Property="Opacity" Value="0.45" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -286,20 +340,27 @@
 
     <Style x:Key="SettingsBack" TargetType="Button">
         <Setter Property="Foreground" Value="{StaticResource MenuTextSubtle}" />
-        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontSize" Value="14" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Box" Background="Transparent" CornerRadius="7" Padding="12,8">
+                    <Border x:Name="Box" RenderTransformOrigin="0.5,0.5" Background="Transparent" CornerRadius="{StaticResource RadiusButton}" Padding="12,8">
                         <ContentPresenter HorizontalAlignment="Left" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Box" Property="Background" Value="{StaticResource MenuHover}" />
                             <Setter Property="Foreground" Value="{StaticResource MenuText}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Box" Property="RenderTransform" Value="{StaticResource PressScale}" />
+                            <Setter TargetName="Box" Property="Opacity" Value="0.82" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Box" Property="Opacity" Value="0.45" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -311,13 +372,13 @@
         <Setter Property="Foreground" Value="{StaticResource MenuText}" />
         <Setter Property="FontSize" Value="14" />
         <Setter Property="Margin" Value="0,0,0,2" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
                     <Grid>
-                        <Border x:Name="Box" Background="Transparent" CornerRadius="7" Padding="12,9">
+                        <Border x:Name="Box" RenderTransformOrigin="0.5,0.5" Background="Transparent" CornerRadius="{StaticResource RadiusButton}" Padding="12,9">
                             <ContentPresenter HorizontalAlignment="Left" />
                         </Border>
                         <Border x:Name="Mark" Width="3" Height="16" CornerRadius="2" HorizontalAlignment="Left" Margin="1,0,0,0"
@@ -330,6 +391,13 @@
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Box" Property="Background" Value="#FF2F2F34" />
                             <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Box" Property="RenderTransform" Value="{StaticResource PressScale}" />
+                            <Setter TargetName="Box" Property="Opacity" Value="0.82" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Box" Property="Opacity" Value="0.45" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -345,12 +413,12 @@
         <Setter Property="MinWidth" Value="88" />
         <Setter Property="Height" Value="30" />
         <Setter Property="Padding" Value="14,0" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Box" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="1" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                    <Border x:Name="Box" RenderTransformOrigin="0.5,0.5" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="1" CornerRadius="{StaticResource RadiusButton}" Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
@@ -358,10 +426,14 @@
                             <Setter TargetName="Box" Property="Background" Value="#FF474747" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Box" Property="RenderTransform" Value="{StaticResource PressScale}" />
                             <Setter TargetName="Box" Property="Background" Value="#FF333333" />
                         </Trigger>
                         <Trigger Property="IsDefault" Value="True">
                             <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource MenuAccent}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Box" Property="Opacity" Value="0.45" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

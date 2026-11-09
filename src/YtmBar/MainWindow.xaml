@@ -10,7 +10,7 @@
     <Grid>
         <wv2:WebView2 x:Name="Web" DefaultBackgroundColor="#030303" />
         <TextBlock x:Name="Status" Text="Загрузка YouTube Music…"
-                   Foreground="#AAAAAA" FontSize="16"
+                   Foreground="#AAAAAA" FontSize="14"
                    HorizontalAlignment="Center" VerticalAlignment="Center" />
         <shell:SettingsView x:Name="SettingsPage" Visibility="Collapsed" />
     </Grid>
