@@ -35,7 +35,8 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <Grid x:Name="Cover" Width="32" Height="32" Margin="0,0,9,0">
+                <Grid x:Name="Cover" Width="32" Height="32" Margin="0,0,9,0" Background="{StaticResource HitTest}" ToolTip="Открыть плеер"
+                      MouseEnter="OnCoverMouseEnter" MouseLeave="OnCoverMouseLeave">
                     <Border x:Name="CoverBackBlock" CornerRadius="5" Background="{DynamicResource CoverBack}">
                         <Viewbox Width="18" Height="18">
                             <Canvas Width="960" Height="960">
@@ -48,7 +49,22 @@
                             <ImageBrush x:Name="CoverBrush" Stretch="UniformToFill" />
                         </Border.Background>
                     </Border>
+                    <!-- Обложка — постоянное место для щелчка «открыть плеер»: кнопки при наведении её не закрывают
+                         (просьба владельца 09.11.2026: раньше приходилось целиться в уголки блока) -->
+                    <Border x:Name="CoverOpen" CornerRadius="5" Background="#8C000000" Opacity="0" IsHitTestVisible="False">
+                        <Viewbox Width="16" Height="16">
+                            <Canvas Width="960" Height="960">
+                                <Path Data="{StaticResource Icon.OpenInFull}" Fill="White" />
+                            </Canvas>
+                        </Viewbox>
+                    </Border>
                 </Grid>
+                <!-- Полоса перемотки по нижнему краю блока: при наведении линия прогресса толще, рядом время под курсором.
+                     Внутри блока, чтобы наведение на неё не снимало наведение с блока. Кнопки лежат поверх (добавляются позже) -->
+                <Border x:Name="SeekStrip" Grid.ColumnSpan="2" Height="7" VerticalAlignment="Bottom" Margin="-4,0,-4,0"
+                        Background="{StaticResource HitTest}"
+                        MouseEnter="OnSeekEnter" MouseLeave="OnSeekLeave" MouseMove="OnSeekMove"
+                        MouseLeftButtonDown="OnSeekDown" MouseLeftButtonUp="OnSeekUp" LostMouseCapture="OnSeekCaptureLost" />
                 <StackPanel x:Name="TextPanel" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,4,0">
                     <shell:MarqueeText x:Name="TitleText" TextElement.FontSize="12.5" TextElement.FontWeight="SemiBold"
                                        TextElement.Foreground="{DynamicResource Fg}" />
@@ -60,6 +76,7 @@
 
         <!-- Прогресс песни: линия по нижнему краю блока 1, скруглённые углы её обрезают -->
         <Grid x:Name="ProgressLayer" IsHitTestVisible="False">
+            <Border x:Name="ProgressTrack" Height="4" VerticalAlignment="Bottom" Background="{DynamicResource FgSubtle}" Opacity="0" />
             <Border x:Name="ProgressLine" Height="2" VerticalAlignment="Bottom" Background="{DynamicResource Fg}" Opacity="0.85"
                     RenderTransformOrigin="0,0.5">
                 <Border.RenderTransform>

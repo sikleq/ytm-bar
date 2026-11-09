@@ -7,7 +7,8 @@
     <SolidColorBrush x:Key="MenuHover" Color="#FF3A3A3A" />
     <SolidColorBrush x:Key="MenuText" Color="#FFF2F2F2" />
     <SolidColorBrush x:Key="MenuTextSubtle" Color="#FFA8A8A8" />
-    <SolidColorBrush x:Key="MenuAccent" Color="#FFFF4E8C" />
+    <!-- Акцент — фиолетовый с неба иконки программы (просьба владельца 09.11.2026: розовый не из её цветов) -->
+    <SolidColorBrush x:Key="MenuAccent" Color="#FF8B8CF8" />
     <PathGeometry x:Key="MenuCheck" Figures="M2,7 L6,11 L14,3" />
     <PathGeometry x:Key="MenuArrow" Figures="M5,3 L10,8 L5,13" />
 
@@ -109,8 +110,65 @@
     </Style>
 
     <!-- Вкладка настроек -->
-    <SolidColorBrush x:Key="SettingsPage" Color="#FF141416" />
-    <SolidColorBrush x:Key="SettingsSide" Color="#FF1B1B1E" />
+    <SolidColorBrush x:Key="SettingsPage" Color="#FF121217" />
+    <SolidColorBrush x:Key="SettingsSide" Color="#FF18181F" />
+    <!-- Карточка части раздела (виджет, плеер, окно, визуализатор) и пункты внутри неё: на ступень светлее страницы -->
+    <SolidColorBrush x:Key="SettingsCard" Color="#FF1A1A22" />
+    <SolidColorBrush x:Key="SettingsCardEdge" Color="#FF2A2A36" />
+    <SolidColorBrush x:Key="SettingsInner" Color="#FF22222C" />
+    <SolidColorBrush x:Key="SettingsBadge" Color="#2E8B8CF8" />
+
+    <!-- Тихая кнопка в углу сцены с рисунком («Как было»): полупрозрачная, ярче при наведении -->
+    <Style x:Key="StageButton" TargetType="Button">
+        <Setter Property="Foreground" Value="{StaticResource MenuTextSubtle}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Box" Background="#14FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="8" Padding="9,4,11,4">
+                        <ContentPresenter VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Box" Property="Background" Value="#26FFFFFF" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="#808B8CF8" />
+                            <Setter Property="Foreground" Value="{StaticResource MenuText}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Box" Property="Background" Value="#1AFFFFFF" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Переход к части раздела: «таблетка» со значком -->
+    <Style x:Key="SettingsJump" TargetType="Button">
+        <Setter Property="Foreground" Value="{StaticResource MenuText}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Margin" Value="0,0,8,8" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Box" Background="{StaticResource SettingsCard}" BorderBrush="{StaticResource SettingsCardEdge}"
+                            BorderThickness="1" CornerRadius="17" Padding="12,7,14,7">
+                        <ContentPresenter VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Box" Property="Background" Value="#FF2A2A30" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="#808B8CF8" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 
     <!-- Полоса прокрутки видна только при наведении -->
     <Style x:Key="SettingsScrollBar" TargetType="ScrollBar">
@@ -212,7 +270,7 @@
                             <Setter TargetName="Box" Property="Background" Value="#FF414146" />
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Box" Property="Background" Value="#33FF4E8C" />
+                            <Setter TargetName="Box" Property="Background" Value="#338B8CF8" />
                             <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource MenuAccent}" />
                         </Trigger>
                     </ControlTemplate.Triggers>

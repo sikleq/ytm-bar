@@ -53,7 +53,7 @@
                         <TextBlock x:Name="ArtistText" FontSize="12.5" Margin="0,2,0,0" Foreground="{DynamicResource FgSubtle}"
                                    TextTrimming="CharacterEllipsis" />
                     </StackPanel>
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
+                    <StackPanel x:Name="TopButtons" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
                         <Button x:Name="LikeButton" Style="{StaticResource SmallIconButton}" AutomationProperties.Name="Нравится"
                                 Content="{StaticResource Icon.ThumbUp}" Click="OnLike" />
                         <Border Width="1" Height="14" Margin="2,0" Background="{DynamicResource FgSubtle}" Opacity="0.45" VerticalAlignment="Center" />
@@ -66,7 +66,7 @@
                 </Grid>
 
                 <!-- Перемотка -->
-                <Grid Margin="0,10,0,0">
+                <Grid x:Name="SeekRow" Margin="0,10,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="38" />
                         <ColumnDefinition Width="*" />
@@ -102,15 +102,15 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
+                    <StackPanel x:Name="LeftButtons" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
                         <Button x:Name="VolumeButton" Style="{StaticResource SmallIconButton}" AutomationProperties.Name="Громкость"
                                 Content="{StaticResource Icon.VolumeUp}" Click="OnVolumeButton" MouseWheel="OnVolumeWheel" />
                         <Button x:Name="MixButton" Style="{StaticResource SmallIconButton}" AutomationProperties.Name="Микс"
                                 Content="{StaticResource Icon.Sensors}" Click="OnMix" />
                     </StackPanel>
                     <!-- Основные кнопки отдельным блоком-«таблеткой» -->
-                    <Border Grid.Column="1" Style="{StaticResource BlockArea}" CornerRadius="24" Padding="4,2" VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border x:Name="CenterBlock" Grid.Column="1" Style="{StaticResource BlockArea}" CornerRadius="24" Padding="4,2" VerticalAlignment="Center">
+                    <StackPanel x:Name="CenterButtons" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button x:Name="ShuffleButton" Style="{StaticResource SmallIconButton}" AutomationProperties.Name="Перемешать"
                                 ToolTip="Перемешать очередь" Content="{StaticResource Icon.Shuffle}" Click="OnShuffle" />
                         <Button x:Name="PreviousButton" Style="{StaticResource IconButton}" Width="36" Height="36" Tag="22" AutomationProperties.Name="Предыдущий"
@@ -123,13 +123,13 @@
                                 Content="{StaticResource Icon.Repeat}" Click="OnRepeat" />
                     </StackPanel>
                     </Border>
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <StackPanel x:Name="RightButtons" Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <Button x:Name="CopyButton" Style="{StaticResource SmallIconButton}" AutomationProperties.Name="Скопировать ссылку на трек"
                                 ToolTip="Скопировать ссылку на трек" Content="{StaticResource Icon.ContentCopy}" Click="OnCopyLink" />
                         <Button x:Name="ClipButton" Style="{StaticResource SmallIconButton}" AutomationProperties.Name="Клип"
                                 Content="{StaticResource Icon.SmartDisplay}" Click="OnClip" />
                         <!-- Глиф open_in_new выше соседей (720 против 640 единиц): размер 18 выравнивает верх и низ -->
-                        <Button Style="{StaticResource SmallIconButton}" Tag="18" AutomationProperties.Name="Открыть YouTube Music"
+                        <Button x:Name="OpenButton" Style="{StaticResource SmallIconButton}" Tag="18" AutomationProperties.Name="Открыть YouTube Music"
                                 ToolTip="Открыть YouTube Music" Content="{StaticResource Icon.OpenInNew}" Click="OnOpenApp" />
                     </StackPanel>
                 </Grid>

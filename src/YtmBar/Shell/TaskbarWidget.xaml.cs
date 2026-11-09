@@ -20,6 +20,9 @@ public partial class TaskbarWidget : TaskbarChildWindow
     public const double MinWidthDip = 210;
     // Уже этого вторые кнопки (микс, лайк, дизлайк, клип) переезжают в блок названия и видны при наведении.
     private const double InlineSecondaryMinWidthDip = 400;
+    // В узком виде кнопки встают рядом с обложкой, а не поверх неё, и чуть уже обычных.
+    private const double InlineButtonWidthDip = 24;
+    private const double InlineSeparatorDip = 7;
     private const int CoverDecodePixels = 64;
     // Новое название ждёт свою обложку, чтобы песня менялась одним кадром. Дольше не ждём: на медленной сети название важнее.
     private static readonly TimeSpan CoverWait = TimeSpan.FromMilliseconds(300);
@@ -47,6 +50,7 @@ public partial class TaskbarWidget : TaskbarChildWindow
         // Подсказка показывается и у неактивной кнопки клипа, чтобы было понятно, почему она серая.
         ToolTipService.SetShowOnDisabled(ClipButton, true);
         SetCompact(true);
+        InfoGrid.SizeChanged += (_, _) => FitInlineButtons();
         Apply(_state);
     }
 
@@ -93,6 +97,9 @@ public partial class TaskbarWidget : TaskbarChildWindow
     /// <summary>Узкий или широкий вид: зависит от того, сколько места нашлось на панели.</summary>
     public void SetWidthDip(double widthDip) => SetCompact(widthDip < InlineSecondaryMinWidthDip);
 
+    /// <summary>Узкий вид: вторые кнопки поверх названия при наведении (для рисунка в настройках).</summary>
+    public bool IsCompact => _compact != false;
+
     public void ApplyInk(Color ink)
     {
         SolidColorBrush Tint(byte alpha) => new(Color.FromArgb(alpha, ink.R, ink.G, ink.B));
@@ -115,6 +122,9 @@ public partial class TaskbarWidget : TaskbarChildWindow
     // Позиция приходит раз в секунду: линия доезжает до неё плавно. Перемотка и новая песня ставят сразу.
     private void ShowProgress(PlayerState state)
     {
+        // Пока тянут линию и сразу после перемотки старая позиция с сайта не должна отбрасывать её назад.
+        if (_seeking || DateTime.UtcNow < _seekHeldUntil)
+            return;
         var to = SeekPosition.Fraction(state.Position, state.Duration);
         var from = ProgressScale.ScaleX;
         if (state.Playing && to >= from && to - from < ProgressMaxGlide)
@@ -164,9 +174,10 @@ public partial class TaskbarWidget : TaskbarChildWindow
             parent.Children.Remove(Secondary);
         if (compact)
         {
-            // Поверх названия, ровно по центру всего блока (обе колонки: обложка и текст); видны при наведении.
-            Grid.SetColumn(Secondary, 0);
-            Grid.SetColumnSpan(Secondary, 2);
+            // Поверх названия, по центру колонки текста; обложка остаётся видна и открывает плеер. Раньше кнопки закрывали
+            // весь блок, и плеер открывался только щелчком в уголок (жалоба владельца 09.11.2026).
+            Grid.SetColumn(Secondary, 1);
+            Grid.SetColumnSpan(Secondary, 1);
             Secondary.HorizontalAlignment = HorizontalAlignment.Center;
             InfoGrid.Children.Add(Secondary);
             Secondary.Visibility = Visibility.Hidden;
@@ -174,7 +185,7 @@ public partial class TaskbarWidget : TaskbarChildWindow
         }
         else
         {
-            Grid.SetColumnSpan(Secondary, 1);
+            Grid.SetColumn(Secondary, 0);
             Secondary.HorizontalAlignment = HorizontalAlignment.Left;
             ControlsPanel.Children.Insert(0, Secondary);
             Secondary.BeginAnimation(OpacityProperty, null);
@@ -183,9 +194,80 @@ public partial class TaskbarWidget : TaskbarChildWindow
         }
         TextPanel.BeginAnimation(OpacityProperty, null);
         TextPanel.Opacity = 1;
-        Cover.BeginAnimation(OpacityProperty, null);
-        Cover.Opacity = 1;
+        ApplyInlineWidths();
+        FitInlineButtons();
         UpdateMarquee();
+    }
+
+    private void ApplyInlineWidths()
+    {
+        foreach (var button in ButtonsById().Values)
+        {
+            if (_compact == true && ReferenceEquals(button.Parent, Secondary))
+                button.Width = InlineButtonWidthDip;
+            else
+                button.ClearValue(WidthProperty);
+        }
+    }
+
+    private Dictionary<string, Button> ButtonsById() => new()
+    {
+        [WidgetButtons.Like] = LikeButton,
+        [WidgetButtons.Mix] = MixButton,
+        [WidgetButtons.Clip] = ClipButton,
+        [WidgetButtons.Copy] = CopyButton,
+        [WidgetButtons.History] = HistoryButton,
+        [WidgetButtons.Dislike] = DislikeButton,
+        [WidgetButtons.Previous] = PreviousButton,
+        [WidgetButtons.Play] = PlayPauseButton,
+        [WidgetButtons.Next] = NextButton,
+    };
+
+    private string? _buttonsText;
+
+    /// <summary>Какие кнопки где стоят: из редактора во вкладке настроек.</summary>
+    public void ApplyButtons(ButtonLayout layout)
+    {
+        var text = layout.Format();
+        if (text == _buttonsText)
+            return;
+        _buttonsText = text;
+        var buttons = ButtonsById();
+        foreach (var button in buttons.Values)
+            if (button.Parent is Panel panel)
+                panel.Children.Remove(button);
+        Secondary.Children.Clear();
+        foreach (var id in layout.In(WidgetButtons.HoverZone))
+            Secondary.Children.Add(id == ButtonLayout.Separator ? NewSeparator() : buttons[id]);
+        ControlsPanel.Children.Clear();
+        if (_compact == false)
+            ControlsPanel.Children.Add(Secondary);
+        foreach (var id in layout.In(WidgetButtons.MainZone))
+            ControlsPanel.Children.Add(id == ButtonLayout.Separator ? NewSeparator() : buttons[id]);
+        // Все кнопки убраны из блока кнопок: пустой блок не нужен.
+        ControlsBlock.Visibility = ControlsPanel.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ApplyInlineWidths();
+        FitInlineButtons();
+    }
+
+    private Border NewSeparator()
+    {
+        var separator = new Border { Width = 1, Height = 14, Margin = new Thickness(3, 0, 3, 0), Opacity = 0.45 };
+        separator.SetResourceReference(Border.BackgroundProperty, "FgSubtle");
+        return separator;
+    }
+
+    // Узкий виджет: если все кнопки рядом с обложкой не помещаются, прячутся «Скопировать ссылку» и «История»
+    // (обе есть и в других местах: всплывающее окно плеера, меню по правому щелчку).
+    private void FitInlineButtons()
+    {
+        var room = InfoGrid.ActualWidth - Cover.ActualWidth - Cover.Margin.Right;
+        var buttons = Secondary.Children.OfType<Button>().Count();
+        var separators = Secondary.Children.Count - buttons;
+        var needed = buttons * InlineButtonWidthDip + separators * InlineSeparatorDip;
+        var hide = _compact == true && room > 0 && needed > room;
+        foreach (var button in new[] { CopyButton, HistoryButton })
+            button.Visibility = hide && ReferenceEquals(button.Parent, Secondary) ? Visibility.Collapsed : Visibility.Visible;
     }
 
     // Название бежит, пока играет музыка и его видно: в узком виде при наведении его заменяют кнопки.
@@ -199,12 +281,12 @@ public partial class TaskbarWidget : TaskbarChildWindow
     private void OnInfoMouseEnter(object sender, MouseEventArgs e)
     {
         UpdateMarquee();
-        if (_compact != true)
+        // Все кнопки «при наведении» убраны: название остаётся на месте.
+        if (_compact != true || Secondary.Children.Count == 0)
             return;
         Secondary.Visibility = Visibility.Visible;
         Animate(Secondary, 1);
         Animate(TextPanel, 0);
-        Animate(Cover, 0);
     }
 
     private void OnInfoMouseLeave(object sender, MouseEventArgs e)
@@ -218,8 +300,11 @@ public partial class TaskbarWidget : TaskbarChildWindow
                 Secondary.Visibility = Visibility.Hidden;
         });
         Animate(TextPanel, 1);
-        Animate(Cover, 1);
     }
+
+    private void OnCoverMouseEnter(object sender, MouseEventArgs e) => Animate(CoverOpen, 1);
+
+    private void OnCoverMouseLeave(object sender, MouseEventArgs e) => Animate(CoverOpen, 0);
 
     private static void Animate(UIElement element, double to, Action? done = null)
     {
@@ -317,6 +402,105 @@ public partial class TaskbarWidget : TaskbarChildWindow
     }
 
     private void OnInfoClick(object sender, MouseButtonEventArgs e) => _actions.ToggleFlyout();
+
+    // Перемотка по линии прогресса (просьба владельца 09.11.2026): щелчок или протягивание по нижнему краю блока.
+    private static readonly TimeSpan SeekHold = TimeSpan.FromSeconds(1.5);
+    private const double ProgressLineDip = 2;
+    private const double ProgressLineHoverDip = 4;
+    private const double SeekTrackOpacity = 0.35;
+    private bool _seeking;
+    private DateTime _seekHeldUntil;
+    private ToolTip? _seekTip;
+
+    private bool CanSeek => _state.HasTrack && _state.Duration > 0;
+
+    private int SecondAt(MouseEventArgs e) =>
+        SeekPosition.SecondAt(e.GetPosition(ProgressLayer).X, ProgressLayer.ActualWidth, _state.Duration);
+
+    private void OnSeekEnter(object sender, MouseEventArgs e)
+    {
+        if (!CanSeek)
+            return;
+        ProgressLine.Height = ProgressLineHoverDip;
+        ProgressTrack.Opacity = SeekTrackOpacity;
+        ShowSeekTip(e);
+    }
+
+    private void OnSeekLeave(object sender, MouseEventArgs e)
+    {
+        if (_seeking)
+            return;
+        ProgressLine.Height = ProgressLineDip;
+        ProgressTrack.Opacity = 0;
+        if (_seekTip is not null)
+            _seekTip.IsOpen = false;
+        _seekTip = null;
+    }
+
+    private void OnSeekMove(object sender, MouseEventArgs e)
+    {
+        if (!CanSeek)
+            return;
+        if (ProgressTrack.Opacity == 0)
+            OnSeekEnter(sender, e);
+        ShowSeekTip(e);
+        if (_seeking)
+            ShowSeekAt(SecondAt(e));
+    }
+
+    private void OnSeekDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!CanSeek)
+            return;
+        e.Handled = true;
+        _seeking = true;
+        SeekStrip.CaptureMouse();
+        ShowSeekAt(SecondAt(e));
+    }
+
+    private async void OnSeekUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_seeking)
+            return;
+        // Иначе отпускание дошло бы до блока и открыло всплывающее окно плеера.
+        e.Handled = true;
+        var second = SecondAt(e);
+        _seeking = false;
+        SeekStrip.ReleaseMouseCapture();
+        ShowSeekAt(second);
+        _seekHeldUntil = DateTime.UtcNow + SeekHold;
+        if (!SeekStrip.IsMouseOver)
+            OnSeekLeave(sender, e);
+        _state = _state with { Position = second };
+        await Run(p => p.SeekAsync(second));
+    }
+
+    private void OnSeekCaptureLost(object sender, MouseEventArgs e)
+    {
+        _seeking = false;
+        if (!SeekStrip.IsMouseOver)
+            OnSeekLeave(sender, e);
+    }
+
+    private void ShowSeekAt(int second)
+    {
+        ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        ProgressScale.ScaleX = SeekPosition.Fraction(second, _state.Duration);
+    }
+
+    // Время под курсором — над линией, едет вслед за мышью.
+    private void ShowSeekTip(MouseEventArgs e)
+    {
+        var text = $"{TimeText.Format(SecondAt(e))} / {TimeText.Format(_state.Duration)}";
+        _seekTip ??= new ToolTip
+        {
+            PlacementTarget = ProgressLayer,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Top,
+            IsOpen = true,
+        };
+        _seekTip.Content = text;
+        _seekTip.HorizontalOffset = e.GetPosition(ProgressLayer).X - ProgressLayer.ActualWidth / 2;
+    }
 
     // Колесо мыши над виджетом: громкость по 5 делений ползунка сайта.
     private async void OnWheel(object sender, MouseWheelEventArgs e)

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using NAudio.CoreAudioApi;
@@ -50,6 +51,14 @@ public sealed class AudioSpectrum(Func<uint?> targetProcessId) : IDisposable
         EnsureCapture();
         if (!HasSignal || levels.Length == 0)
             return false;
+        // Полоски рисуются 60 раз в секунду, а сдвиги шкал в BandContrast и NextReference рассчитаны на 30 замеров в секунду.
+        // Чаще замерять незачем (окно FFT ~46 мс), а образец стиля в меню читает тот же звук: он получает тот же замер.
+        var now = Stopwatch.GetTimestamp();
+        if (_cached.Length == levels.Length && Stopwatch.GetElapsedTime(_cachedAt, now) < MeasureEvery)
+        {
+            _cached.CopyTo(levels);
+            return true;
+        }
         lock (_gate)
         {
             for (var i = 0; i < FftSize; i++)
@@ -69,8 +78,38 @@ public sealed class AudioSpectrum(Func<uint?> targetProcessId) : IDisposable
             loudest = Math.Max(loudest, db);
         _referenceDb = SpectrumMath.NextReference(_referenceDb, loudest);
         _contrast.Apply(bandsDb, _referenceDb, levels);
+        if (_cached.Length != levels.Length)
+            _cached = new double[levels.Length];
+        levels.CopyTo(_cached);
+        _cachedAt = now;
         return true;
     }
+
+    private static readonly TimeSpan MeasureEvery = TimeSpan.FromMilliseconds(30);
+    private double[] _cached = [];
+    private long _cachedAt;
+
+    /// <summary>
+    /// Форма звука для осциллографа: <see cref="ScopeWindow"/> отсчётов (~23 мс) от подъёма через ноль, сжатые в точки.
+    /// Возвращает самый большой размах; false — звука нет.
+    /// </summary>
+    public bool TryGetWaveform(Span<double> points, out double peak)
+    {
+        peak = 0;
+        EnsureCapture();
+        if (!HasSignal || points.Length == 0)
+            return false;
+        lock (_gate)
+        {
+            for (var i = 0; i < FftSize; i++)
+                _ordered[i] = _ring[(_ringPos + i) % FftSize];
+        }
+        peak = Waveform.Triggered(_ordered, ScopeWindow, points);
+        return true;
+    }
+
+    private const int ScopeWindow = 1024;
+    private readonly float[] _ordered = new float[FftSize];
 
     private void EnsureCapture()
     {

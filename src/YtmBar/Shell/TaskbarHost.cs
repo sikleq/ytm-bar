@@ -163,6 +163,11 @@ public sealed class TaskbarHost
 
     internal System.Windows.FrameworkElement BarsPreview(BarsMode mode) => _bars.CreatePreview(mode);
 
+    /// <summary>Вид блоков сейчас: для рисунков в настройках. Пока вид не применён — null.</summary>
+    internal BlockLook? CurrentLook => _look;
+
+    internal bool WidgetCompact => _widget.IsCompact;
+
     private void OnState(PlayerState state)
     {
         var hadTrack = _state.HasTrack;
@@ -359,6 +364,7 @@ public sealed class TaskbarHost
         _lookFor = settings;
         var ink = light ? Color.FromRgb(0x1A, 0x1A, 0x1A) : Colors.White;
         _widget.ApplyInk(ink);
+        _widget.ApplyButtons(WidgetButtons.Parse(settings.WidgetButtons));
         ApplyBlocks(settings, ink);
         UpdateAudio(settings);
     }

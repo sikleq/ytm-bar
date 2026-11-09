@@ -111,6 +111,10 @@ public sealed class PlayerBridge
 
     public Task<bool> SetGlassPageAsync(bool on) => CallAsync($"setPrefs({{ glassPage: {Js(on)} }})");
 
+    /// <summary>Расстановка кнопок программы на сайте (<see cref="PageButtons"/>), уже проверенная.</summary>
+    public Task<bool> SetPageButtonsAsync(string layout) =>
+        CallAsync($"setPrefs({{ buttons: {JsonSerializer.Serialize(PageButtons.Parse(layout).Format())} }})");
+
     /// <summary>Цвет прогресса в панели плеера, «RRGGBB»; пустая строка — обычный белый.</summary>
     public Task<bool> SetAccentAsync(string hex) => CallAsync($"setPrefs({{ accent: '#{(hex.Length == 0 ? "fff" : hex)}' }})");
 

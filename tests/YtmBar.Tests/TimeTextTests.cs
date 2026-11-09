@@ -12,4 +12,14 @@ public sealed class TimeTextTests
     [InlineData(-5, "0:00")]
     public void Format_LooksLikeTheSite(int seconds, string expected) =>
         Assert.Equal(expected, TimeText.Format(seconds));
+
+    [Theory]
+    [InlineData(0, 200, 180, 0)]
+    [InlineData(100, 200, 180, 90)]
+    [InlineData(200, 200, 180, 180)]
+    [InlineData(-10, 200, 180, 0)]
+    [InlineData(250, 200, 180, 180)]
+    [InlineData(100, 200, 0, 0)]
+    public void SecondAt_MapsWidgetProgressLineToSong(double x, double width, int duration, int expected) =>
+        Assert.Equal(expected, SeekPosition.SecondAt(x, width, duration));
 }

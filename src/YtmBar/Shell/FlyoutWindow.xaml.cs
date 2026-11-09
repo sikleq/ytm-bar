@@ -86,6 +86,54 @@ public partial class FlyoutWindow : Window
         };
         ToolTipService.SetShowOnDisabled(ClipButton, true);
         ShowPin();
+        ApplyLayout(settings.Current);
+        settings.Changed += (_, s) => Dispatcher.BeginInvoke(() => ApplyLayout(s));
+    }
+
+    private string? _layoutText;
+    private int _chipCount;
+
+    // Кнопки, перемотка и фильтры — как их расставили в редакторе во вкладке настроек.
+    private void ApplyLayout(AppSettings settings)
+    {
+        SeekRow.Visibility = settings.FlyoutSeek ? Visibility.Visible : Visibility.Collapsed;
+        ChipsScroll.Visibility = settings.FlyoutChips && _chipCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var layout = FlyoutButtons.Parse(settings.FlyoutButtons);
+        var text = layout.Format();
+        if (text == _layoutText)
+            return;
+        _layoutText = text;
+        var buttons = new Dictionary<string, Button>
+        {
+            [FlyoutButtons.Like] = LikeButton,
+            [FlyoutButtons.Pin] = PinButton,
+            [FlyoutButtons.Dislike] = DislikeButton,
+            [FlyoutButtons.Volume] = VolumeButton,
+            [FlyoutButtons.Mix] = MixButton,
+            [FlyoutButtons.Shuffle] = ShuffleButton,
+            [FlyoutButtons.Previous] = PreviousButton,
+            [FlyoutButtons.Play] = PlayPauseButton,
+            [FlyoutButtons.Next] = NextButton,
+            [FlyoutButtons.Repeat] = RepeatButton,
+            [FlyoutButtons.Copy] = CopyButton,
+            [FlyoutButtons.Clip] = ClipButton,
+            [FlyoutButtons.Open] = OpenButton,
+        };
+        Panel[] zones = [TopButtons, LeftButtons, CenterButtons, RightButtons];
+        foreach (var zone in zones)
+            zone.Children.Clear();
+        for (var z = 0; z < zones.Length; z++)
+            foreach (var id in layout.In(z))
+                zones[z].Children.Add(id == ButtonLayout.Separator ? NewSeparator() : buttons[id]);
+        // Пустая «таблетка» посередине не нужна.
+        CenterBlock.Visibility = CenterButtons.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private Border NewSeparator()
+    {
+        var separator = new Border { Width = 1, Height = 14, Margin = new Thickness(2, 0, 2, 0), Opacity = 0.45, VerticalAlignment = VerticalAlignment.Center };
+        separator.SetResourceReference(Border.BackgroundProperty, "FgSubtle");
+        return separator;
     }
 
     public void Attach(PlayerBridge player)
@@ -303,7 +351,8 @@ public partial class FlyoutWindow : Window
             };
             Chips.Items.Add(chip);
         }
-        ChipsScroll.Visibility = chips.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _chipCount = chips.Count;
+        ChipsScroll.Visibility = chips.Count > 0 && _settings.Current.FlyoutChips ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void SetCover(string url)

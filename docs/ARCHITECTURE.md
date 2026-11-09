@@ -16,7 +16,12 @@
 | `Shell/TaskbarLayout.cs` | Чистая раскладка: свободные промежутки, «липкое» место, группа виджет+громкость, полоски |
 | `Shell/TaskbarChildWindow.cs` | Прозрачное окно, встроенное в `Shell_TrayWnd` |
 | `Shell/TaskbarWidget.xaml(.cs)`, `TaskbarVolume.cs`, `TaskbarBars.cs` | Виджет, блок громкости, полоски |
-| `Shell/BarsVisualizer.cs`, `AudioSpectrum.cs` | Рисование полосок и звук для них |
+| `Shell/BarsVisualizer.cs`, `AudioSpectrum.cs`, `Core/BarsMotion.cs` | Рисование полосок, звук и форма звука для них; падение с ускорением, пики, холмы |
+| `Shell/MenuCloser.cs` | Закрывает меню по щелчку мимо: окна на панели не делают программу активной |
+| `Core/Sparks.cs` | Искры для стиля «Искры»: рождение по громкости и подскокам, полёт, угасание |
+| `Core/WidgetButtons.cs` | `ButtonLayout`: какие кнопки где стоят (строка в настройках) для виджета, всплывающего плеера и сайта в окне |
+| `Shell/ButtonLayoutEditor.cs`, `ButtonLayoutDrawings.cs` | Редактор с перетаскиванием и рисунки мест в разделах вкладки настроек. Рисунки повторяют TaskbarWidget.xaml, FlyoutWindow.xaml и панель плеера из APP_CSS: при правке тех мест править и рисунок. Песню и вид блоков даёт `EditorScene` |
+| `Shell/BarsEditor.cs` | Раздел «Визуализатор»: живые плитки всех стилей; `BarsOptions` в `Core/AppSettings.cs` — толщина, чувствительность, пики, свечение |
 | `Shell/FlyoutWindow.xaml(.cs)` | Всплывающее окно плеера |
 | `Shell/VolumePopupWindow.xaml(.cs)` | Вертикальный ползунок над блоком громкости |
 | `Shell/SettingsMenu.cs`, `TrayIcon.cs` | Меню настроек (тёмное WPF у виджета и полосок, WinForms в трее) и трей |

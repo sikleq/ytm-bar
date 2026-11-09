@@ -607,10 +607,7 @@
       grid-column: 2 !important; grid-row: 1 !important; display: flex !important; align-items: center; justify-content: center;
       gap: 2px; width: auto !important; margin: 0 !important; padding: 0 !important;
     }
-    ${BAR} .left-controls-buttons .shuffle { order: -2; margin-right: 6px !important; }
-    ${BAR} #ytm-bar-seek-back { order: -1; }
-    ${BAR} #ytm-bar-seek-forward { order: 1; }
-    ${BAR} .left-controls-buttons .repeat { order: 2; margin-left: 6px !important; }
+    /* Порядок кнопок слева и справа от «играть» задаёт расстановка из настроек (arrangePageButtons, свойство order). */
     ${BAR} #play-pause-button {
       width: 46px !important; height: 46px !important; padding: 8px !important; margin: 0 8px !important; border-radius: 50%;
       background: #fff !important; --iron-icon-fill-color: #000; transition: transform 120ms ease-out;
@@ -689,9 +686,35 @@
     * { scrollbar-width: auto !important; scrollbar-color: auto !important; }
     html { scrollbar-width: none !important; }
     ::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
-    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.22); border-radius: 4px; }
-    ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.35); }
+    /* Внутренние полосы прокрутки не видны, пока курсор не над их блоком (правило владельца для всех окон). */
+    ::-webkit-scrollbar-thumb { background: transparent; border-radius: 4px; }
+    *:hover::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.22); }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.35) !important; }
     ::-webkit-scrollbar-button, ::-webkit-scrollbar-corner { display: none; background: transparent; }
+    /* Главная и другие подборки (09.11.2026). Лента фильтров и ряды карточек листаются стрелками и колесом: полоса под ними
+       не нужна, край ленты гаснет, пока за ним есть ещё. Обложки скруглены и приподнимаются при наведении, строки песен подсвечиваются. */
+    ytmusic-chip-cloud-renderer #chips { scrollbar-width: none !important; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 56px), transparent); }
+    ytmusic-chip-cloud-renderer #chips::-webkit-scrollbar, ytmusic-carousel #items::-webkit-scrollbar { display: none !important; }
+    ytmusic-chip-cloud-chip-renderer { transition: transform 140ms ease-out; }
+    ytmusic-chip-cloud-chip-renderer:hover { transform: translateY(-1px); }
+    ytmusic-two-row-item-renderer ytmusic-thumbnail-renderer.image {
+      border-radius: 12px !important; overflow: hidden; transition: transform 200ms ease-out, box-shadow 200ms ease-out;
+    }
+    ytmusic-two-row-item-renderer:hover ytmusic-thumbnail-renderer.image { transform: translateY(-4px); box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5); }
+    ytmusic-carousel ytmusic-responsive-list-item-renderer { border-radius: 10px; transition: background-color 140ms ease-out; }
+    ytmusic-carousel ytmusic-responsive-list-item-renderer:hover { background-color: rgba(255, 255, 255, 0.07) !important; }
+    ytmusic-carousel ytmusic-responsive-list-item-renderer ytmusic-thumbnail-renderer,
+    ytmusic-carousel ytmusic-responsive-list-item-renderer img { border-radius: 6px !important; }
+    ytmusic-carousel-shelf-renderer .previous-items-button, ytmusic-carousel-shelf-renderer .next-items-button {
+      background: rgba(255, 255, 255, 0.06) !important; border: 1px solid rgba(255, 255, 255, 0.14) !important;
+      transition: background-color 140ms ease-out;
+    }
+    ytmusic-carousel-shelf-renderer .previous-items-button:hover, ytmusic-carousel-shelf-renderer .next-items-button:hover {
+      background: rgba(255, 255, 255, 0.14) !important;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      ytmusic-two-row-item-renderer:hover ytmusic-thumbnail-renderer.image, ytmusic-chip-cloud-chip-renderer:hover { transform: none; }
+    }
     .ytm-bar-nav-button {
       width: 40px; height: 40px; padding: 8px; margin: 0 4px; border: 0; border-radius: 50%;
       background: transparent; color: rgba(255,255,255,0.85); cursor: pointer;
@@ -1123,22 +1146,113 @@
     const transport = $('ytmusic-player-bar .left-controls-buttons');
     const modes = $('ytmusic-player-bar .right-controls-buttons');
     if (!transport || !modes) return;
-    // Перенос, а не копия: это кнопки сайта со всей его логикой. Запасная #expand-repeat остаётся на месте.
-    for (const name of ['.shuffle', '.repeat:not(#expand-repeat)']) {
-      const button = modes.querySelector(`:scope > ${name}`);
-      if (button) transport.appendChild(button);
+    if (!document.getElementById(MIX_BUTTON_ID)) {
+      transport.append(
+        barButton('ytm-bar-seek-back', 'Replay10', 'Назад на 10 секунд', () => seekBy(-SEEK_STEP_S)),
+        barButton('ytm-bar-seek-forward', 'Forward10', 'Вперёд на 10 секунд', () => seekBy(SEEK_STEP_S)),
+        barButton(MIX_BUTTON_ID, 'Sensors', 'Включить микс по этой песне', toggleMix),
+        barButton('ytm-bar-clip', 'SmartDisplay', 'Показать клип над панелью', () => post({ type: 'command', name: 'toggleMini' })),
+        barButton('ytm-bar-queue', 'QueueMusic', 'Очередь', () => togglePlayerTab(QUEUE_TAB)),
+        barButton('ytm-bar-lyrics', 'Lyrics', 'Текст песни', () => togglePlayerTab(LYRICS_TAB)));
     }
-    if (document.getElementById(MIX_BUTTON_ID)) return;
-    transport.append(
-      barButton('ytm-bar-seek-back', 'Replay10', 'Назад на 10 секунд', () => seekBy(-SEEK_STEP_S)),
-      barButton('ytm-bar-seek-forward', 'Forward10', 'Вперёд на 10 секунд', () => seekBy(SEEK_STEP_S)));
-    modes.prepend(
-      barButton(MIX_BUTTON_ID, 'Sensors', 'Включить микс по этой песне', toggleMix),
-      barButton('ytm-bar-clip', 'SmartDisplay', 'Показать клип над панелью', () => post({ type: 'command', name: 'toggleMini' })),
-      barDivider(),
-      barButton('ytm-bar-queue', 'QueueMusic', 'Очередь', () => togglePlayerTab(QUEUE_TAB)),
-      barButton('ytm-bar-lyrics', 'Lyrics', 'Текст песни', () => togglePlayerTab(LYRICS_TAB)),
-      barDivider());
+    arrangePageButtons();
+  }
+
+  // ---------- кнопки программы на сайте: расстановка из редактора во вкладке настроек ----------
+  // Части через «;»: 0 — слева от кнопок плеера, 1 — справа от них, 2 — справа перед кнопками сайта, 3 — верхняя панель;
+  // «|» — черта. Части 0 и 1 стоят в одном ряду с кнопками сайта: место задаёт свойство order (у кнопок сайта оно 0).
+  const PAGE_BUTTONS_DEFAULT = 'shuffle,seekBack;seekForward,repeat;mix,clip,|,queue,lyrics;history';
+  const TRANSPORT_ORDER_BASE = 100;
+  const PAGE_BUTTON_IDS = ['shuffle', 'repeat', 'seekBack', 'seekForward', 'mix', 'clip', 'queue', 'lyrics', 'history'];
+  const LAYOUT_DIVIDER_CLASS = 'ytm-bar-layout-divider';
+  let pageButtons = PAGE_BUTTONS_DEFAULT;
+
+  // Перемешать и повтор — кнопки самого сайта со всей его логикой: их только переносят. Запасная #expand-repeat остаётся на месте.
+  function pageButton(id) {
+    switch (id) {
+      case 'shuffle': return $('ytmusic-player-bar .shuffle');
+      case 'repeat': return $('ytmusic-player-bar .repeat:not(#expand-repeat)');
+      case 'seekBack': return document.getElementById('ytm-bar-seek-back');
+      case 'seekForward': return document.getElementById('ytm-bar-seek-forward');
+      case 'mix': return document.getElementById(MIX_BUTTON_ID);
+      case 'clip': return document.getElementById('ytm-bar-clip');
+      case 'queue': return document.getElementById('ytm-bar-queue');
+      case 'lyrics': return document.getElementById('ytm-bar-lyrics');
+      case 'history': return document.getElementById('ytm-bar-history');
+      default: return null;
+    }
+  }
+
+  function pageZones() {
+    const zones = pageButtons.split(';').map((z) => z.split(',').filter((id) => id === '|' || PAGE_BUTTON_IDS.includes(id)));
+    return zones.length === 4 ? zones : PAGE_BUTTONS_DEFAULT.split(';').map((z) => z.split(','));
+  }
+
+  // Место в ряду кнопок плеера: слева от кнопок сайта отрицательное, справа положительное.
+  const transportOrder = (zone, index, count) => (zone === 0 ? index - count - TRANSPORT_ORDER_BASE : TRANSPORT_ORDER_BASE + index);
+
+  // Уже стоит как надо: каждая кнопка в своей части и по порядку, убранные спрятаны. Проверка каждые полсекунды, перестановка — только при расхождении.
+  function pageButtonsInPlace(zones, hosts) {
+    const placed = new Set();
+    for (let z = 0; z < zones.length; z++) {
+      let previous = null;
+      zones[z].forEach((id, index) => {
+        if (id === '|' || placed.has('!')) return;
+        const el = pageButton(id);
+        if (!el || !hosts[z]) return;
+        placed.add(id);
+        const wrongOrder = z < 2
+          ? el.style.order !== String(transportOrder(z, index, zones[z].length))
+          : previous && !(previous.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+        if (el.parentElement !== hosts[z] || el.style.display === 'none' || wrongOrder) placed.add('!');
+        previous = el;
+      });
+    }
+    if (placed.has('!')) return false;
+    return PAGE_BUTTON_IDS.every((id) => placed.has(id) || !pageButton(id) || pageButton(id).style.display === 'none');
+  }
+
+  function arrangePageButtons() {
+    const transport = $('ytmusic-player-bar .left-controls-buttons');
+    const modes = $('ytmusic-player-bar .right-controls-buttons');
+    const nav = $('ytmusic-nav-bar .right-content') || $('ytmusic-nav-bar #right-content');
+    const hosts = [transport, transport, modes, nav];
+    const zones = pageZones();
+    if (!transport || !modes || pageButtonsInPlace(zones, hosts)) return;
+    document.querySelectorAll(`.${LAYOUT_DIVIDER_CLASS}`).forEach((d) => d.remove());
+    const element = (id) => {
+      if (id !== '|') return pageButton(id);
+      const line = barDivider();
+      line.classList.add(LAYOUT_DIVIDER_CLASS);
+      return line;
+    };
+    const used = new Set(zones.flat());
+    for (const id of PAGE_BUTTON_IDS) {
+      const el = pageButton(id);
+      if (el) el.style.display = used.has(id) ? '' : 'none';
+    }
+    for (const z of [0, 1]) {
+      zones[z].forEach((id, index) => {
+        const el = element(id);
+        if (!el) return;
+        el.style.order = String(transportOrder(z, index, zones[z].length));
+        transport.appendChild(el);
+      });
+    }
+    // Справа — перед кнопками сайта, и черта между ними. Перенесённым сюда кнопкам место в ряду плеера не нужно.
+    const right = zones[2].map(element).filter(Boolean);
+    if (right.length > 0) right.push(element('|'));
+    for (const el of right.reverse()) {
+      el.style.order = '';
+      modes.prepend(el);
+    }
+    if (nav) for (const el of zones[3].map(element).filter(Boolean).reverse()) { el.style.order = ''; nav.prepend(el); }
+  }
+
+  function setPageButtons(text) {
+    if (typeof text !== 'string' || text === pageButtons) return;
+    pageButtons = text;
+    arrangePageButtons();
   }
 
   function paintPlayerBar(s) {
@@ -1276,6 +1390,7 @@
       if (typeof p.audioOnly === 'boolean' && p.audioOnly !== prefs.audioOnly) { prefs.audioOnly = p.audioOnly; audioEnforcedFor = ''; }
       if (typeof p.glassPage === 'boolean') document.documentElement.classList.toggle(GLASS_CLASS, p.glassPage);
       if (typeof p.accent === 'string') document.documentElement.style.setProperty('--ytm-bar-accent', p.accent);
+      if (typeof p.buttons === 'string') setPageButtons(p.buttons);
       return true;
     },
   };

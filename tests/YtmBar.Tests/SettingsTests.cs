@@ -57,8 +57,10 @@ public sealed class SettingsStoreTests : IDisposable
 
     [Theory]
     [InlineData("Sunset", "Bars", BarsPalette.Cover, BarsMode.Bars)]
-    [InlineData("YouTubeRed", "Dots", BarsPalette.Cover, BarsMode.Pixel)]
-    [InlineData("Accent", "Dots", BarsPalette.Accent, BarsMode.Pixel)]
+    [InlineData("YouTubeRed", "Dots", BarsPalette.Cover, BarsMode.Led)]
+    [InlineData("Accent", "Dots", BarsPalette.Accent, BarsMode.Led)]
+    [InlineData("Accent", "Pixel", BarsPalette.Accent, BarsMode.Led)]
+    [InlineData("Accent", "Mirror", BarsPalette.Accent, BarsMode.Bars)]
     public void Load_KeepsOtherSettings_WhenRemovedVariantIsSaved(string palette, string mode, BarsPalette expectedPalette, BarsMode expectedMode)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
@@ -72,10 +74,10 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Theory]
-    [InlineData(BarsMode.Mirror)]
     [InlineData(BarsMode.Led)]
-    [InlineData(BarsMode.Pixel)]
     [InlineData(BarsMode.Scope)]
+    [InlineData(BarsMode.Glow)]
+    [InlineData(BarsMode.Sparks)]
     public void SaveThenLoad_KeepsNewBarsModes(BarsMode mode)
     {
         var store = new SettingsStore(FilePath);
@@ -178,7 +180,7 @@ public sealed class SettingsSectionsTests
         var file = Path.Combine(Path.GetTempPath(), "ytmbar-sections-" + Guid.NewGuid().ToString("N") + ".json");
         var store = new SettingsStore(file);
         store.Save(settings);
-        return new YtmBar.Shell.SettingsMenu(new SettingsService(store), () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, _ => null);
+        return new YtmBar.Shell.SettingsMenu(new SettingsService(store), () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, _ => null, YtmBar.Shell.EditorScene.Empty);
     }
 
     private static IEnumerable<YtmBar.Shell.SettingsEntry> Flat(IEnumerable<YtmBar.Shell.SettingsEntry> entries) =>
@@ -187,14 +189,50 @@ public sealed class SettingsSectionsTests
     [Fact]
     public void Sections_CoverBothThemesAndBars()
     {
-        var titles = Menu(new AppSettings()).Sections().SelectMany(s => Flat(s.Entries)).Select(e => e.Text).ToList();
+        var glass = Titles(new AppSettings { GlassWidgets = true });
+        var standard = Titles(new AppSettings { GlassWidgets = false });
 
-        Assert.Contains("Стеклянная тема", titles);
-        Assert.Contains("Стандартная тема", titles);
-        Assert.Contains("Плотность стекла", titles);
-        Assert.Contains("Заметность блока", titles);
-        Assert.Contains("Уменьшить", titles);
-        Assert.Contains("Запускать вместе с Windows", titles);
+        Assert.Contains("Плотность стекла", glass);
+        Assert.DoesNotContain("Заметность блока", glass);
+        Assert.Contains("Заметность блока", standard);
+        Assert.DoesNotContain("Плотность стекла", standard);
+        Assert.Contains("Уменьшить", glass);
+        Assert.Contains("Запускать вместе с Windows", glass);
+        // Каждая настройка во вкладке ровно в одном месте: «Стекло в окне программы» переехало к окну, стиль — плитками.
+        Assert.Single(glass, t => t == "Стекло в окне программы");
+        Assert.DoesNotContain("Стиль", glass);
+    }
+
+    private static List<string> Titles(AppSettings settings) =>
+        Menu(settings).Sections().SelectMany(s => Flat(s.AllEntries)).Select(e => e.Text).ToList();
+
+    // Владелец просил всю настройку вида одним разделом (09.11.2026): четыре места частями, отдельных разделов у них нет.
+    [Fact]
+    public void Sections_LookIsOneSectionWithFourParts()
+    {
+        var sections = Menu(new AppSettings()).Sections();
+        var look = Assert.Single(sections, s => s.Title == YtmBar.Shell.SettingsMenu.LookSectionTitle);
+
+        Assert.Equal(["Виджет", "Всплывающий плеер", "Окно программы", "Визуализатор"], look.Parts!.Select(p => p.Title));
+        Assert.All(look.Parts!, p => Assert.NotNull(p.Editor));
+        Assert.DoesNotContain(sections, s => look.Parts!.Any(p => p.Title == s.Title));
+        // Виджет, плеер и окно настраиваются только рисунком: блок громкости, перемотка и фильтры убираются на полку.
+        Assert.All(look.Parts!.Take(3), p => Assert.Empty(p.Entries));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Pieces_HideAndShowTheirSetting(bool shown)
+    {
+        var before = new AppSettings { ShowVolumeBlock = !shown, FlyoutSeek = !shown, FlyoutChips = !shown };
+        var pieces = new[] { YtmBar.Shell.LayoutPiece.VolumeBlock(before), YtmBar.Shell.LayoutPiece.FlyoutSeek(before), YtmBar.Shell.LayoutPiece.FlyoutChips(before) };
+
+        var after = pieces.Aggregate(before, (s, p) => p.Set(s, shown));
+
+        Assert.All(pieces, p => Assert.Equal(!shown, p.Shown));
+        Assert.Equal((shown, shown, shown), (after.ShowVolumeBlock, after.FlyoutSeek, after.FlyoutChips));
+        Assert.Equal(3, pieces.Select(p => p.Id).Distinct().Count());
     }
 
     [Fact]

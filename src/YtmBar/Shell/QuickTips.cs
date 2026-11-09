@@ -69,15 +69,13 @@ internal static class QuickTips
         var wasOpen = _tip is not null;
         CloseTip();
         Opener.Stop();
-        // Стандартная подсказка нужна обратно: кнопка может стать недоступной, а такие кнопки показывает только она.
-        _owner?.ClearValue(ToolTipService.IsEnabledProperty);
         _owner = owner;
         if (owner is null)
         {
             LeaveWatch.Stop();
             return;
         }
-        ToolTipService.SetIsEnabled(owner, false);
+        Own(owner);
         LeaveWatch.Start();
         // Подсказка уже была открыта: у соседней кнопки сразу, без задержки.
         if (wasOpen)
@@ -85,6 +83,24 @@ internal static class QuickTips
         else
             Opener.Start();
     }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement, object> Owned = new();
+
+    /// <summary>
+    /// Стандартная подсказка элемента выключена навсегда, пока он доступен: её показывает эта. Раньше она включалась обратно,
+    /// как только курсор уходил, и если уход был ложным (на панели задач так бывает), над обложкой виджета всплывали две
+    /// подсказки сразу (жалоба владельца 09.11.2026). Недоступной кнопке стандартная возвращается: мышь такую кнопку не видит.
+    /// </summary>
+    internal static void Own(FrameworkElement element)
+    {
+        if (Owned.TryGetValue(element, out _))
+            return;
+        Owned.Add(element, element);
+        element.IsEnabledChanged += (_, _) => Sync(element);
+        Sync(element);
+    }
+
+    private static void Sync(FrameworkElement element) => ToolTipService.SetIsEnabled(element, !element.IsEnabled);
 
     private static void Open()
     {

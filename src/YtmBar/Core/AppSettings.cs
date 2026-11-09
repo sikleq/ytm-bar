@@ -21,20 +21,60 @@ public enum BarsMode
 {
     /// <summary>Столбики от середины.</summary>
     Bars,
-    /// <summary>Столбики снизу, как эквалайзер.</summary>
+    /// <summary>Столбики снизу с пиками, как эквалайзер.</summary>
     BarsBottom,
-    /// <summary>Две плавные волны.</summary>
+    /// <summary>Три плавные волны: низкие, средние и высокие частоты.</summary>
     Wave,
     /// <summary>Залитая кривая спектра.</summary>
     Spectrum,
-    /// <summary>Столбики над серединой и их бледное отражение под ней.</summary>
-    Mirror,
-    /// <summary>Индикатор из сегментов: зелёные, жёлтые, красные сверху.</summary>
+    /// <summary>Индикатор из сегментов с пиком; с цветом «как текст панели» — зелёные, жёлтые, красные сверху.</summary>
     Led,
-    /// <summary>Столбики из квадратных пикселей.</summary>
-    Pixel,
-    /// <summary>Линия осциллографа, размах по громкости.</summary>
+    /// <summary>Форма звука, как на экране осциллографа.</summary>
     Scope,
+    /// <summary>Огни: столбики во всю высоту, громкость — это яркость.</summary>
+    Glow,
+    /// <summary>Искры взлетают с полос и гаснут.</summary>
+    Sparks,
+}
+
+public enum BarsThickness
+{
+    Thin,
+    Normal,
+    Thick,
+}
+
+public enum BarsSensitivity
+{
+    Low,
+    Normal,
+    High,
+}
+
+/// <summary>Как рисовать визуализатор: толщина полос и зазор (в точках), усиление уровней, пики, свечение.</summary>
+public sealed record BarsOptions(double BarWidth, double Gap, double Gain, bool Peaks, bool Glow)
+{
+    public static BarsOptions Default { get; } = From(new AppSettings());
+
+    public static BarsOptions From(AppSettings settings)
+    {
+        var (width, gap) = settings.BarsThickness switch
+        {
+            BarsThickness.Thin => (2.0, 2.0),
+            BarsThickness.Thick => (4.0, 2.0),
+            _ => (3.0, 2.0),
+        };
+        var gain = settings.BarsSensitivity switch
+        {
+            BarsSensitivity.Low => 0.75,
+            BarsSensitivity.High => 1.35,
+            _ => 1.0,
+        };
+        return new BarsOptions(width, gap, gain, settings.BarsPeaks, settings.BarsGlow);
+    }
+
+    /// <summary>Уровень с усилением: громче потолка не бывает, тишина остаётся тишиной.</summary>
+    public double Amplify(double level) => Math.Clamp(level * Gain, 0, 1);
 }
 
 public enum BarsWidth
@@ -84,6 +124,16 @@ public sealed record AppSettings
     /// <summary>Сохранённые наборы своих цветов, до 5, через «;» (см. <see cref="ColorProfiles"/>). Строка: настройки сравниваются по значению.</summary>
     public string BarsColorProfiles { get; init; } = "";
 
+    public BarsThickness BarsThickness { get; init; } = BarsThickness.Normal;
+
+    public BarsSensitivity BarsSensitivity { get; init; } = BarsSensitivity.Normal;
+
+    /// <summary>Пики над полосами (эквалайзер, сегменты LED).</summary>
+    public bool BarsPeaks { get; init; } = true;
+
+    /// <summary>Мягкое свечение у линий (волна, осциллограф).</summary>
+    public bool BarsGlow { get; init; } = true;
+
     /// <summary>Полоски уменьшены до маленькой кнопки; клик по ней возвращает размер.</summary>
     public bool BarsCollapsed { get; init; }
 
@@ -111,6 +161,21 @@ public sealed record AppSettings
     public FillLevel StandardFill { get; init; } = FillLevel.Medium;
 
     public CornerStyle StandardCorners { get; init; } = CornerStyle.Small;
+
+    /// <summary>Кнопки виджета и их порядок (см. <see cref="Core.WidgetButtons"/>). Строка: настройки сравниваются по значению.</summary>
+    public string WidgetButtons { get; init; } = Core.WidgetButtons.DefaultText;
+
+    /// <summary>Кнопки всплывающего плеера (см. <see cref="Core.FlyoutButtons"/>).</summary>
+    public string FlyoutButtons { get; init; } = Core.FlyoutButtons.DefaultText;
+
+    /// <summary>Кнопки программы на сайте в окне (см. <see cref="Core.PageButtons"/>).</summary>
+    public string PageButtons { get; init; } = Core.PageButtons.DefaultText;
+
+    /// <summary>Во всплывающем плеере есть ряд перемотки.</summary>
+    public bool FlyoutSeek { get; init; } = true;
+
+    /// <summary>Во всплывающем плеере есть лента фильтров микса.</summary>
+    public bool FlyoutChips { get; init; } = true;
 
     /// <summary>Блок громкости на панели задач рядом с виджетом.</summary>
     public bool ShowVolumeBlock { get; init; } = true;
@@ -256,11 +321,13 @@ public sealed class SettingsStore(string path)
         }
     }
 
-    // Варианты, убранные из настроек 01.11.2026. Неизвестное значение сбросило бы все настройки разом.
+    // Варианты, убранные из настроек 01.11 и 09.11.2026. Неизвестное значение сбросило бы все настройки разом.
     private static string Migrate(string json)
     {
         json = Regex.Replace(json, "(\"BarsPalette\"\\s*:\\s*)\"(Sunset|YouTubeRed)\"", "$1\"Cover\"");
-        return Regex.Replace(json, "(\"BarsMode\"\\s*:\\s*)\"Dots\"", "$1\"Pixel\"");
+        // 09.11.2026 убраны повторы: «Зеркальные» почти как «Столбики от середины», «Пиксели» почти как «Сегменты LED».
+        json = Regex.Replace(json, "(\"BarsMode\"\\s*:\\s*)\"Mirror\"", "$1\"Bars\"");
+        return Regex.Replace(json, "(\"BarsMode\"\\s*:\\s*)\"(Dots|Pixel)\"", "$1\"Led\"");
     }
 
     /// <summary>Пишет во временный файл и подменяет, чтобы обрыв питания не оставил полфайла.</summary>

@@ -12,8 +12,8 @@ namespace YtmBar.Shell;
 /// </summary>
 public static class AppIcon
 {
-    private static readonly Uri IconUri = new("pack://application:,,,/Assets/app.ico", UriKind.Absolute);
-    private static readonly Uri PausedIconUri = new("pack://application:,,,/Assets/app-paused.ico", UriKind.Absolute);
+    private static readonly Uri IconUri = new("pack://application:,,,/YtmBar;component/Assets/app.ico", UriKind.Absolute);
+    private static readonly Uri PausedIconUri = new("pack://application:,,,/YtmBar;component/Assets/app-paused.ico", UriKind.Absolute);
 
     /// <summary>Для окна: WPF сам выбирает подходящий размер из .ico.</summary>
     public static ImageSource Image() => BitmapFrame.Create(IconUri);

@@ -11,10 +11,13 @@ namespace YtmBar.Shell;
 /// даже когда приложение не активно). Те же пункты показывает вкладка настроек в окне (<see cref="SettingsView"/>).
 /// </summary>
 public sealed class SettingsMenu(SettingsService settings, Action showWindow, Action exitApp, Action editBarsColors,
-    Action showHistory, Action showSettings, Action openDataFolder, Func<BarsMode, FrameworkElement?> barsPreview)
+    Action showHistory, Action showSettings, Action openDataFolder, Func<BarsMode, FrameworkElement?> barsPreview, EditorScene scene)
 {
     /// <summary>Раздел вкладки, под которым показана версия программы.</summary>
     public string AboutSectionTitle => "Программа";
+
+    /// <summary>Раздел с рисунками виджета, всплывающего плеера, окна и визуализатора.</summary>
+    public const string LookSectionTitle = "Кнопки и вид";
 
     /// <summary>Открыть меню у курсора (виджет). Меню собирается заново, чтобы галочки были свежими.</summary>
     public void ShowAtCursor() =>
@@ -32,29 +35,39 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         var current = settings.Current;
         return
         [
+            // Тема блоков: под выбором показаны настройки только выбранной темы (в меню по правому щелчку — обеих).
             new SettingsSection("Оформление",
             [
-                new Entry("Тема на панели задач", Choice: true, Children:
+                new Entry("Тема блоков на панели задач", Choice: true, Children:
                 [
                     new Entry("Стеклянная", current.GlassWidgets, () => settings.Update(s => s with { GlassWidgets = true })),
                     new Entry("Стандартная", !current.GlassWidgets, () => settings.Update(s => s with { GlassWidgets = false })),
                 ]),
-                new Entry("Стеклянная тема", Children: GlassEntries(current)),
-                new Entry("Стандартная тема", Children: StandardEntries(current)),
-            ]),
-            new SettingsSection("Визуализатор", BarsEntries(current)),
-            new SettingsSection("Плеер",
+                current.GlassWidgets
+                    ? new Entry("Стеклянная тема", Children: GlassEntries(current))
+                    : new Entry("Стандартная тема", Children: StandardEntries(current)),
+            ], Icon: "Icon.Palette"),
+            // Вся настройка вида одним разделом (просьба владельца 09.11.2026): у каждого места свой рисунок и свои пункты.
+            new SettingsSection(LookSectionTitle, [], Icon: "Icon.DashboardCustomize", Parts:
             [
-                Toggle("Блок громкости на панели", current.ShowVolumeBlock, s => s with { ShowVolumeBlock = !s.ShowVolumeBlock }),
+                // Блок громкости, перемотка и фильтры микса убираются перетаскиванием на полку, как кнопки (просьба владельца 09.11.2026).
+                new SettingsSection("Виджет", [], () => ButtonLayoutDrawings.Widget(settings, scene), Icon: "Icon.CallToAction"),
+                new SettingsSection("Всплывающий плеер", [], () => ButtonLayoutDrawings.Flyout(settings, scene), Icon: "Icon.PictureInPictureAlt"),
+                new SettingsSection("Окно программы", [], () => ButtonLayoutDrawings.Page(settings, scene), Icon: "Icon.Web"),
+                // Стиль выбирают плитки над пунктами: тот же выбор кнопками ниже был бы повтором.
+                new SettingsSection("Визуализатор", BarsEntries(current).Skip(1).ToList(), () => new BarsEditor(settings, barsPreview), Icon: "Icon.GraphicEq"),
+            ]),
+            new SettingsSection("Воспроизведение",
+            [
                 Toggle("Включать клип, а не трек", current.ShowVideo, s => s with { ShowVideo = !s.ShowVideo }),
                 Toggle("Мини-экран поверх всех окон", current.MiniOnTop, s => s with { MiniOnTop = !s.MiniOnTop }),
-            ]),
+            ], Icon: "Icon.PlayCircle"),
             new SettingsSection(AboutSectionTitle,
             [
                 AutostartEntry(current),
                 new Entry("История действий", Click: showHistory),
                 new Entry("Папка с журналом и настройками", Click: openDataFolder),
-            ]),
+            ], Icon: "Icon.Info"),
         ];
     }
 
@@ -87,6 +100,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         foreach (var entry in entries)
             menu.Items.Add(ToWpf(entry));
         menu.IsOpen = true;
+        MenuCloser.Attach(menu);
     }
 
     /// <summary>Окно «История действий» (пункт меню трея).</summary>
@@ -110,6 +124,19 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
                 (BarsWidth.Narrow, "Узкие"),
                 (BarsWidth.Medium, "Средние"),
                 (BarsWidth.Wide, "Широкие")),
+            new Entry("Тонкая настройка", Children:
+            [
+                Group("Толщина полос", current.BarsThickness, (s, v) => s with { BarsThickness = v },
+                    (BarsThickness.Thin, "Тонкие"),
+                    (BarsThickness.Normal, "Обычные"),
+                    (BarsThickness.Thick, "Толстые")),
+                Group("Чувствительность", current.BarsSensitivity, (s, v) => s with { BarsSensitivity = v },
+                    (BarsSensitivity.Low, "Спокойнее"),
+                    (BarsSensitivity.Normal, "Обычная"),
+                    (BarsSensitivity.High, "Сильнее")),
+                Toggle("Пики над полосами", current.BarsPeaks, s => s with { BarsPeaks = !s.BarsPeaks }),
+                Toggle("Свечение линий", current.BarsGlow, s => s with { BarsGlow = !s.BarsGlow }),
+            ]),
             Group("Место", current.BarsPlacement, (s, v) => s with { BarsPlacement = v },
                 (BarsPlacement.NearTray, "У трея"),
                 (BarsPlacement.NextToWidget, "Рядом с виджетом"),
@@ -119,20 +146,22 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         ];
 
     // Задержали курсор на стиле: рядом живой блок в этом стиле.
+    /// <summary>Стили визуализатора по порядку, с названиями для меню и галереи.</summary>
+    public static readonly IReadOnlyList<(BarsMode Mode, string Text)> BarsStyles =
+    [
+        (BarsMode.Bars, "Столбики от середины"),
+        (BarsMode.BarsBottom, "Эквалайзер"),
+        (BarsMode.Spectrum, "Спектр"),
+        (BarsMode.Wave, "Волна"),
+        (BarsMode.Led, "Сегменты LED"),
+        (BarsMode.Scope, "Осциллограф"),
+        (BarsMode.Glow, "Огни"),
+        (BarsMode.Sparks, "Искры"),
+    ];
+
     private Entry StyleGroup(BarsMode current)
     {
-        (BarsMode Mode, string Text)[] styles =
-        [
-            (BarsMode.Bars, "Столбики от середины"),
-            (BarsMode.BarsBottom, "Эквалайзер"),
-            (BarsMode.Spectrum, "Спектр"),
-            (BarsMode.Wave, "Волна"),
-            (BarsMode.Mirror, "Зеркальные столбики"),
-            (BarsMode.Led, "Сегменты LED"),
-            (BarsMode.Pixel, "Пиксели"),
-            (BarsMode.Scope, "Осциллограф"),
-        ];
-        return new Entry("Стиль", Choice: true, Children: styles
+        return new Entry("Стиль", Choice: true, Children: BarsStyles
             .Select(s => new Entry(s.Text, current == s.Mode, () => settings.Update(x => x with { BarsMode = s.Mode }), Preview: () => barsPreview(s.Mode)))
             .ToList());
     }
@@ -247,8 +276,16 @@ public sealed record SettingsEntry(string Text, bool? Checked = null, Action? Cl
     public bool IsSeparator => Text == "-";
 }
 
-/// <summary>Раздел вкладки настроек.</summary>
-public sealed record SettingsSection(string Title, IReadOnlyList<SettingsEntry> Entries);
+/// <summary>
+/// Раздел вкладки: рисунок-редактор над пунктами, пункты и, если раздел составной, его части — каждая своей карточкой.
+/// <c>Icon</c> — ключ значка из Icons.xaml для списка разделов и заголовка.
+/// </summary>
+public sealed record SettingsSection(string Title, IReadOnlyList<SettingsEntry> Entries, Func<FrameworkElement>? Editor = null,
+    IReadOnlyList<SettingsSection>? Parts = null, string? Icon = null)
+{
+    /// <summary>Пункты раздела вместе с пунктами его частей.</summary>
+    public IEnumerable<SettingsEntry> AllEntries => Entries.Concat((Parts ?? []).SelectMany(p => p.AllEntries));
+}
 
 /// <summary>Пункт верхней части меню трея; текст «-» — разделитель.</summary>
 public sealed record TrayItem(string Text, Action? Click = null, bool Enabled = true);

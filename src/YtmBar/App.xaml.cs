@@ -73,7 +73,8 @@ public partial class App : Application
 
         _window = new MainWindow();
         var menu = new SettingsMenu(_settings, ShowMainWindow, ExitApp, () => BarsColorsWindow.Edit(_settings),
-            ToggleHistory, ShowSettingsPage, OpenDataFolder, mode => _taskbar?.BarsPreview(mode));
+            ToggleHistory, ShowSettingsPage, OpenDataFolder, mode => _taskbar?.BarsPreview(mode),
+            new EditorScene(() => _player?.State ?? PlayerState.Empty, () => _taskbar?.CurrentLook, () => _taskbar?.WidgetCompact ?? true));
         _window.AttachSettings(menu, _settings);
         _tray = new TrayIcon(ShowMainWindow, menu);
         _flyout = new FlyoutWindow(new FlyoutActions(ShowMainWindow, ToggleMiniAsync, UndoAsync), _settings);
@@ -223,6 +224,7 @@ public partial class App : Application
             return;
         await _player.SetAudioOnlyAsync(!_settings.Current.ShowVideo);
         await _player.SetGlassPageAsync(_settings.Current is { GlassWidgets: true, GlassPage: true });
+        await _player.SetPageButtonsAsync(_settings.Current.PageButtons);
         await _player.SetAccentAsync(_taskbar?.AccentHex ?? "");
         // Последний трек открывается один раз за запуск: на паузе и с той же секунды.
         if (!_restored && _settings.Current.LastSession is { IsValid: true } last)
@@ -252,6 +254,7 @@ public partial class App : Application
         {
             await _player.SetAudioOnlyAsync(!settings.ShowVideo);
             await _player.SetGlassPageAsync(settings is { GlassWidgets: true, GlassPage: true });
+            await _player.SetPageButtonsAsync(settings.PageButtons);
             await _player.SetMiniOnTopAsync(settings.MiniOnTop);
         }
         _window?.SetMiniOnTop(settings.MiniOnTop);

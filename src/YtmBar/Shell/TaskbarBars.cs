@@ -293,6 +293,7 @@ public sealed class TaskbarBars : TaskbarChildWindow
 
     private void Paint(BarsVisualizer visualizer, BarsMode mode)
     {
+        visualizer.SetOptions(BarsOptions.From(_settings));
         // Обложка серая или ещё не загрузилась: запасной цвет.
         var colors = _settings.BarsPalette switch
         {
@@ -302,7 +303,7 @@ public sealed class TaskbarBars : TaskbarChildWindow
         };
         if (colors.Count == 0)
         {
-            visualizer.SetLook(CreateBrush(_settings.BarsPalette, _ink), mode);
+            visualizer.SetLook(CreateBrush(_settings.BarsPalette, _ink), mode, trafficLed: _settings.BarsPalette == BarsPalette.Mono);
             return;
         }
         var solid = new SolidColorBrush(Wpf(colors[0]));

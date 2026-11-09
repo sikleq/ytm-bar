@@ -26,6 +26,10 @@ public static class SeekPosition
 
     public static double ValueAt(double x, double width, double thumb, double maximum) =>
         width <= thumb ? 0 : Math.Clamp((x - thumb / 2) / (width - thumb), 0, 1) * maximum;
+
+    /// <summary>Секунда песни под курсором на полоске прогресса без ползунка (виджет): край слева — начало, справа — конец.</summary>
+    public static int SecondAt(double x, double width, int duration) =>
+        duration <= 0 ? 0 : (int)Math.Round(ValueAt(x, width, 0, duration));
 }
 
 public static class TimeText
