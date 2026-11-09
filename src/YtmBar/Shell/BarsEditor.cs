@@ -27,11 +27,13 @@ public sealed class BarsEditor : UserControl
             shown.IsHitTestVisible = false;
             shown.LayoutTransform = new ScaleTransform(StageScale, StageScale);
         }
+        var stage = ButtonLayoutEditor.Stage(shown ?? new Border());
+        stage.Padding = new Thickness(stage.Padding.Left, CornerBand, stage.Padding.Right, stage.Padding.Bottom);
         Content = new StackPanel
         {
             Children =
             {
-                ButtonLayoutEditor.Stage(shown ?? new Border()),
+                new Grid { Children = { stage, CollapseButton(settings) } },
                 Caption("Стиль"),
                 gallery,
             },
@@ -39,6 +41,42 @@ public sealed class BarsEditor : UserControl
     }
 
     private const double StageScale = 1.5;
+    private const double CornerBand = 46;
+
+    // «Уменьшить» — маленькая кнопка в углу рисунка, а не строка во всю ширину (просьба владельца 09.11.2026).
+    // Нажата — блок свёрнут в значок; кнопка тогда подсвечена.
+    private Button CollapseButton(SettingsService settings)
+    {
+        var collapsed = settings.Current.BarsCollapsed;
+        var glyph = new System.Windows.Shapes.Path { Data = (Geometry)FindResource(collapsed ? "Icon.OpenInFull" : "Icon.CloseFullscreen") };
+        glyph.SetBinding(System.Windows.Shapes.Shape.FillProperty, new System.Windows.Data.Binding(nameof(Foreground))
+        {
+            RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor, typeof(Button), 1),
+        });
+        var text = collapsed ? "Вернуть размер" : "Уменьшить";
+        var button = new Button
+        {
+            Style = (Style)FindResource("StageButton"),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 10, 10, 0),
+            ToolTip = collapsed ? "Сейчас визуализатор свёрнут в значок" : "Свернуть визуализатор на панели в маленький значок",
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children =
+                {
+                    new Viewbox { Width = 14, Height = 14, Child = new Canvas { Width = 960, Height = 960, Children = { glyph } } },
+                    new TextBlock { Text = text, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center },
+                },
+            },
+        };
+        if (collapsed)
+            button.Foreground = (Brush)FindResource("MenuAccent");
+        System.Windows.Automation.AutomationProperties.SetName(button, text);
+        button.Click += (_, _) => Dispatcher.BeginInvoke(() => settings.Update(s => s with { BarsCollapsed = !s.BarsCollapsed }));
+        return button;
+    }
 
     private TextBlock Caption(string text) => new()
     {
@@ -63,8 +101,8 @@ public sealed class BarsEditor : UserControl
             Padding = new Thickness(8, 10, 8, 8),
             CornerRadius = new CornerRadius(10),
             BorderThickness = new Thickness(selected ? 2 : 1),
-            BorderBrush = (Brush)FindResource(selected ? "MenuAccent" : "MenuEdge"),
-            Background = (Brush)FindResource("MenuSurface"),
+            BorderBrush = (Brush)FindResource(selected ? "MenuAccent" : "SettingsCardRim"),
+            Background = Rest(selected),
             Cursor = Cursors.Hand,
             Child = new StackPanel
             {
@@ -83,8 +121,8 @@ public sealed class BarsEditor : UserControl
             },
         };
         System.Windows.Automation.AutomationProperties.SetName(tile, text);
-        tile.MouseEnter += (_, _) => tile.Background = (Brush)FindResource("MenuHover");
-        tile.MouseLeave += (_, _) => tile.Background = (Brush)FindResource("MenuSurface");
+        tile.MouseEnter += (_, _) => tile.Background = TileHover;
+        tile.MouseLeave += (_, _) => tile.Background = Rest(selected);
         tile.MouseLeftButtonUp += (_, _) =>
         {
             if (!selected)
@@ -92,4 +130,10 @@ public sealed class BarsEditor : UserControl
         };
         return tile;
     }
+
+    // Плитки в цвет карточек вкладки; выбранная чуть подсвечена фиолетовым.
+    private Brush Rest(bool selected) => selected ? TileSelected : (Brush)FindResource("SettingsCardFill");
+
+    private static readonly Brush TileSelected = ButtonLayoutEditor.Frozen(Color.FromArgb(0x2E, 0x8B, 0x8C, 0xF8));
+    private static readonly Brush TileHover = ButtonLayoutEditor.Frozen(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF));
 }

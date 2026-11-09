@@ -22,7 +22,11 @@
 | `Core/WidgetButtons.cs` | `ButtonLayout`: какие кнопки где стоят (строка в настройках) для виджета, всплывающего плеера и сайта в окне |
 | `Shell/ButtonLayoutEditor.cs`, `ButtonLayoutDrawings.cs` | Редактор с перетаскиванием и рисунки мест в разделах вкладки настроек. Рисунки повторяют TaskbarWidget.xaml, FlyoutWindow.xaml и панель плеера из APP_CSS: при правке тех мест править и рисунок. Песню и вид блоков даёт `EditorScene` |
 | `Shell/BarsEditor.cs` | Раздел «Визуализатор»: живые плитки всех стилей; `BarsOptions` в `Core/AppSettings.cs` — толщина, чувствительность, пики, свечение |
-| `Shell/FlyoutWindow.xaml(.cs)` | Всплывающее окно плеера |
+| `Shell/FlyoutWindow.xaml(.cs)` | Всплывающее окно плеера. Части лежат на скрытом «складе» (`Parts`), `ApplyLayout` раскладывает их по рядам из `FlyoutRows` (`Core/WidgetButtons.cs`, `FlyoutButtons`) |
+| `Shell/RowPanel.cs` | Ряд плеера: обычные части своего размера, растягиваемые делят остаток, без них ряд по центру, «таблетка» под кнопками вокруг «играть». Его же рисует конструктор во вкладке настроек |
+| `Shell/WindowParking.cs` | Снять «развёрнуто» со спрятанного окна перед уходом за край экрана (иначе Windows возвращала его на экран) |
+| `Core/CardGrid.cs` | Раскладка карточек вкладки настроек в две колонки |
+| `Shell/SettingsBackdrop.cs` | Фон вкладки настроек: ночное небо из иконки |
 | `Shell/VolumePopupWindow.xaml(.cs)` | Вертикальный ползунок над блоком громкости |
 | `Shell/SettingsMenu.cs`, `TrayIcon.cs` | Меню настроек (тёмное WPF у виджета и полосок, WinForms в трее) и трей |
 | `Resources/Controls.xaml`, `Menus.xaml`, `Icons.xaml` | Общие стили, тёмное меню, иконки (Icons — генерируются) |

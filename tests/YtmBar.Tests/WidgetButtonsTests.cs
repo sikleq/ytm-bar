@@ -102,8 +102,8 @@ public sealed class WidgetButtonsTests
     }
 
     [Fact]
-    public void Flyout_WrongZoneCount_GivesDefault() =>
-        Assert.Equal(FlyoutButtons.DefaultText, FlyoutButtons.Parse("like;play").Format());
+    public void Widget_WrongZoneCount_GivesDefault() =>
+        Assert.Equal(WidgetButtons.DefaultText, WidgetButtons.Parse("like;play;next").Format());
 
     [Fact]
     public void Settings_KeepButtonLayouts()
@@ -111,13 +111,12 @@ public sealed class WidgetButtonsTests
         var path = Path.Combine(Path.GetTempPath(), "ytmbar-tests", Guid.NewGuid() + ".json");
         var store = new SettingsStore(path);
 
-        store.Save(new AppSettings { WidgetButtons = "mix;play", FlyoutButtons = ";;play;", PageButtons = "mix;;;", FlyoutChips = false });
+        store.Save(new AppSettings { WidgetButtons = "mix;play", FlyoutRows = "cover,title;play", PageButtons = "mix;;;" });
         var loaded = store.Load();
 
         Assert.Equal("mix;play", loaded.WidgetButtons);
-        Assert.Equal(";;play;", loaded.FlyoutButtons);
+        Assert.Equal("cover,title;play", loaded.FlyoutRows);
         Assert.Equal("mix;;;", loaded.PageButtons);
-        Assert.False(loaded.FlyoutChips);
     }
 }
 

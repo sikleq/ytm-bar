@@ -165,16 +165,19 @@ public sealed record AppSettings
     /// <summary>Кнопки виджета и их порядок (см. <see cref="Core.WidgetButtons"/>). Строка: настройки сравниваются по значению.</summary>
     public string WidgetButtons { get; init; } = Core.WidgetButtons.DefaultText;
 
-    /// <summary>Кнопки всплывающего плеера (см. <see cref="Core.FlyoutButtons"/>).</summary>
-    public string FlyoutButtons { get; init; } = Core.FlyoutButtons.DefaultText;
+    /// <summary>Кнопки всплывающего плеера до конструктора рядов: четыре части через «;». Читается только для переноса в <see cref="FlyoutRows"/>.</summary>
+    public string FlyoutButtons { get; init; } = "like,|,pin,|,dislike;volume,mix;shuffle,previous,play,next,repeat;copy,clip,open";
+
+    /// <summary>Ряды всплывающего плеера (см. <see cref="Core.FlyoutButtons"/>). Пусто — собрать из прежних настроек.</summary>
+    public string? FlyoutRows { get; init; }
 
     /// <summary>Кнопки программы на сайте в окне (см. <see cref="Core.PageButtons"/>).</summary>
     public string PageButtons { get; init; } = Core.PageButtons.DefaultText;
 
-    /// <summary>Во всплывающем плеере есть ряд перемотки.</summary>
+    /// <summary>Во всплывающем плеере был ряд перемотки (до конструктора рядов; читается только для переноса).</summary>
     public bool FlyoutSeek { get; init; } = true;
 
-    /// <summary>Во всплывающем плеере есть лента фильтров микса.</summary>
+    /// <summary>Во всплывающем плеере была лента фильтров (до конструктора рядов; читается только для переноса).</summary>
     public bool FlyoutChips { get; init; } = true;
 
     /// <summary>Блок громкости на панели задач рядом с виджетом.</summary>

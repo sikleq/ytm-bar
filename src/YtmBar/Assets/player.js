@@ -694,6 +694,26 @@
     /* Главная и другие подборки (09.11.2026). Лента фильтров и ряды карточек листаются стрелками и колесом: полоса под ними
        не нужна, край ленты гаснет, пока за ним есть ещё. Обложки скруглены и приподнимаются при наведении, строки песен подсвечиваются. */
     ytmusic-chip-cloud-renderer #chips { scrollbar-width: none !important; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 56px), transparent); }
+    /* На главной и в подборках фильтры переносятся на следующую строку: в одну ленту последний обрывался на середине
+       (владелец, 09.11.2026). Отступ сверху был у каждого фильтра (40px), при переносе он раздвигал строки, теперь он у ленты. */
+    ytmusic-browse-response ytmusic-chip-cloud-renderer #chips {
+      flex-wrap: wrap !important; overflow: visible !important; height: auto !important; gap: 8px;
+      padding: 40px 0 8px !important; -webkit-mask-image: none !important;
+    }
+    ytmusic-browse-response ytmusic-chip-cloud-chip-renderer { padding: 0 !important; margin: 0 !important; }
+    ytmusic-browse-response ytmusic-chip-cloud-renderer .scroller:not(#chips) { display: none !important; }
+    /* Поиск: шире (сайт держал 480px, и подсказка обрезалась на «подкасто»), мягкое стекло, ярче при наведении и вводе. */
+    ytmusic-nav-bar .center-content { flex: 1 1 auto !important; max-width: 680px; }
+    ytmusic-search-box { max-width: 640px !important; width: 100% !important; flex: 1 1 auto !important; }
+    ytmusic-search-box .search-box {
+      border-radius: 12px !important; background: rgba(255, 255, 255, 0.08) !important; border: 1px solid rgba(255, 255, 255, 0.12) !important;
+      transition: background-color 140ms ease-out, border-color 140ms ease-out;
+    }
+    ytmusic-search-box .search-box:hover { background: rgba(255, 255, 255, 0.11) !important; }
+    ytmusic-search-box[opened] .search-box, ytmusic-search-box .search-box:focus-within {
+      background: rgba(255, 255, 255, 0.13) !important; border-color: rgba(255, 255, 255, 0.32) !important;
+    }
+    ytmusic-search-box input { text-overflow: ellipsis; }
     ytmusic-chip-cloud-renderer #chips::-webkit-scrollbar, ytmusic-carousel #items::-webkit-scrollbar { display: none !important; }
     ytmusic-chip-cloud-chip-renderer { transition: transform 140ms ease-out; }
     ytmusic-chip-cloud-chip-renderer:hover { transform: translateY(-1px); }

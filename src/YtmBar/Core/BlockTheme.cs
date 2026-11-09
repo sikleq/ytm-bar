@@ -53,12 +53,25 @@ public sealed record BlockTheme(bool Glass, TintLevel Tint, FillLevel Fill, Corn
     /// </summary>
     public byte FillAlpha => (Glass, Fill) switch
     {
+        // У стекла настройка — толщина, а не мутность: середина почти прозрачна при любой (см. GlassBody). Раньше заливка росла
+        // до 0x18, и «плотное» стекло было просто мутнее (владелец, 09.11.2026).
         (true, FillLevel.Light) => 0x02,
-        (true, FillLevel.Medium) => 0x0A,
-        (true, _) => 0x18,
+        (true, FillLevel.Medium) => 0x04,
+        (true, _) => 0x07,
         (false, FillLevel.Light) => 0x0A,
         (false, FillLevel.Medium) => 0x12,
         (false, _) => 0x24,
+    };
+
+    /// <summary>
+    /// Толщина стекла. Толстое стекло преломляет больше света у краёв: полосы света у верхнего и нижнего края ярче
+    /// (<c>Rim</c>) и шире (<c>Band</c> — доля высоты блока), блик и контур сильнее (<c>Light</c> — множитель их яркости).
+    /// </summary>
+    public (byte Rim, double Band, double Light) GlassBody => Fill switch
+    {
+        FillLevel.Light => (0x0C, 0.16, 0.75),
+        FillLevel.Medium => (0x1C, 0.24, 1.0),
+        _ => (0x30, 0.32, 1.35),
     };
 
     public double Radius => Corners switch

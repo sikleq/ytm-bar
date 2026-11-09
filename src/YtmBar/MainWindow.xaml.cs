@@ -69,6 +69,9 @@ public partial class MainWindow : Window
             return;
         var state = WindowState;
         // Развёрнутое окно за край не переставить; его размер и место вернутся вместе с состоянием.
+        // Окно уже спрятано (OnClosing): «развёрнуто» снимается с самого окна, иначе Windows вернёт его на экран.
+        if (state == WindowState.Maximized)
+            WindowParking.DropMaximized(this, OffscreenDip);
         WindowState = WindowState.Normal;
         _parkedFrom = (Left, Top, state);
         WindowStartupLocation = WindowStartupLocation.Manual;

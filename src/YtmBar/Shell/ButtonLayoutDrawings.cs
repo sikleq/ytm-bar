@@ -28,7 +28,6 @@ public static class ButtonLayoutDrawings
     private const double FlyoutCardWidth = 394;
     private const double PageWidth = 1120;
     private const double PageCenterWidth = 400;
-    private const double PageMaxShownWidth = 720;
     private const double SampleProgress = 0.35;
     private static readonly Brush DarkTaskbar = ButtonLayoutEditor.Frozen(Color.FromRgb(0x20, 0x20, 0x20));
     private static readonly Brush LightTaskbar = ButtonLayoutEditor.Frozen(Color.FromRgb(0xEE, 0xEE, 0xEE));
@@ -54,6 +53,10 @@ public static class ButtonLayoutDrawings
 
     public static readonly IReadOnlyDictionary<string, (string Icon, string Name)> FlyoutLooks = new Dictionary<string, (string, string)>
     {
+        [FlyoutButtons.Cover] = ("Icon.MusicNote", "Обложка"),
+        [FlyoutButtons.Title] = ("Icon.QueueMusic", "Название и исполнитель"),
+        [FlyoutButtons.Seek] = ("Icon.Forward10", "Перемотка"),
+        [FlyoutButtons.Chips] = ("Icon.Tune", "Фильтры микса"),
         [FlyoutButtons.Like] = ("Icon.ThumbUp", "Нравится"),
         [FlyoutButtons.Pin] = ("Icon.Keep", "Закрепить окно"),
         [FlyoutButtons.Dislike] = ("Icon.ThumbDown", "Не нравится"),
@@ -87,8 +90,7 @@ public static class ButtonLayoutDrawings
         [LayoutPiece.VolumeBlock(settings.Current)]);
 
     public static ButtonLayoutEditor Flyout(SettingsService settings, EditorScene scene) => new(settings, FlyoutButtons.Set,
-        s => s.FlyoutButtons, (s, text) => s with { FlyoutButtons = text }, FlyoutLooks, e => DrawFlyout(e, scene, settings.Current),
-        [LayoutPiece.FlyoutSeek(settings.Current), LayoutPiece.FlyoutChips(settings.Current)]);
+        s => FlyoutButtons.From(s).Format(), (s, text) => s with { FlyoutRows = text }, FlyoutLooks, e => DrawFlyout(e, scene, settings.Current));
 
     public static ButtonLayoutEditor Page(SettingsService settings, EditorScene scene) => new(settings, PageButtons.Set,
         s => s.PageButtons, (s, text) => s with { PageButtons = text }, PageLooks, e => DrawPage(e, scene));
@@ -123,8 +125,7 @@ public static class ButtonLayoutDrawings
             stage.Children.Add(StateCaption("При наведении на название", top: true));
             stage.Children.Add(Taskbar(light, WithVolume(e, WidgetBody(e, state, look, compact, hovered: true), look)));
         }
-        panel.Children.Add(e.Scene(stage));
-        panel.Children.Add(e.Tray(id => WidgetFace(e, id, inline: false, state.Playing), light ? LightTaskbar : DarkTaskbar));
+        panel.Children.Add(e.Scene(stage, id => WidgetFace(e, id, inline: false, state.Playing), light ? LightTaskbar : DarkTaskbar));
         return panel;
     }
 
@@ -155,16 +156,6 @@ public static class ButtonLayoutDrawings
         block.MouseEnter += (_, _) => block.SetResourceReference(Border.BackgroundProperty, "BlockHover");
         block.MouseLeave += (_, _) => block.SetResourceReference(Border.BackgroundProperty, "Block");
         return block;
-    }
-
-    // Убираемая полоса карточки плеера: целиком ловит мышь, чтобы её можно было взять за любое место.
-    private static FrameworkElement Placed(ButtonLayoutEditor e, string id, FrameworkElement look, double emptyHeight)
-    {
-        var margin = look.Margin;
-        look.Margin = new Thickness(0);
-        var placed = e.Piece(id, new Border { Background = Brushes.Transparent, Child = look }, new Size(double.NaN, emptyHeight));
-        placed.Margin = margin;
-        return placed;
     }
 
     // Подпись состояния над полосой панели: по центру, мелко.
@@ -264,7 +255,9 @@ public static class ButtonLayoutDrawings
 
     // ---------- Всплывающий плеер ----------
 
-    // Как FlyoutWindow.xaml: обложка с названием и кнопками справа, перемотка, ряд из трёх частей, фильтры микса.
+    // Конструктор «ряды и ячейки» (просьба владельца 09.11.2026): карточка плеера из рядов, каждый ряд в пунктирной рамке —
+    // в него бросают кнопки и части, крестик убирает ряд, «Добавить ряд» — новый снизу. Ряд рисует тот же RowPanel,
+    // что и настоящий плеер, поэтому растяжки, крупная обложка и «таблетка» вокруг «играть» выглядят так же.
     private static FrameworkElement DrawFlyout(ButtonLayoutEditor e, EditorScene scene, AppSettings settings)
     {
         var light = SystemTheme.IsTaskbarLight();
@@ -283,30 +276,108 @@ public static class ButtonLayoutDrawings
         r["OnAccent"] = Tint(light ? Colors.White : Color.FromRgb(0x14, 0x14, 0x14), 0xFF);
         r["Surface"] = Tint(light ? Color.FromRgb(0xF3, 0xF3, 0xF3) : Color.FromRgb(0x1C, 0x1C, 0x1C), 0xF2);
         r["Active"] = Tint(Color.FromRgb(0xFF, 0x4E, 0x8C), 0xFF);
-        Func<string, FrameworkElement> face = id => FlyoutFace(e, id, state.Playing);
 
-        var head = new Grid();
-        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        head.Children.Add(CoverBox(state, 56, 8, 26, "Block", new Thickness(0)));
-        var text = SongText(state, 14.5, 12.5, 2);
-        text.Margin = new Thickness(12, 0, 6, 0);
-        Grid.SetColumn(text, 1);
-        head.Children.Add(text);
-        var top = e.Lane(0, face);
-        top.VerticalAlignment = VerticalAlignment.Top;
-        Grid.SetColumn(top, 2);
-        head.Children.Add(top);
-
-        var card = new StackPanel { Children = { head } };
-        card.Children.Add(Placed(e, "seek", SeekRow(state), 22));
-        card.Children.Add(FlyoutRow(e, face));
-        card.Children.Add(Placed(e, "chips", ChipsRow(e, state), 26));
-
-        panel.Children.Add(e.Scene(Card(card, new Thickness(14, 12, 14, 10))));
-        panel.Children.Add(e.Tray(face, (Brush)r["Surface"]));
+        var rows = new StackPanel();
+        for (var i = 0; i < e.RowCount; i++)
+            rows.Children.Add(FlyoutRowLane(e, i, state));
+        var stage = new StackPanel { Children = { Card(rows, new Thickness(14, 14, 14, 12)) } };
+        if (e.RowCount < ButtonLayout.MaxRows)
+            stage.Children.Add(AddRowButton(e));
+        panel.Children.Add(e.Scene(stage, id => FlyoutShelfFace(e, id, state), (Brush)r["Surface"]));
         return panel;
+    }
+
+    private const double RowGap = 14;
+    private const double BigCoverHeight = 200;
+
+    private static Grid FlyoutRowLane(ButtonLayoutEditor e, int index, PlayerState state)
+    {
+        var ids = e.Row(index);
+        var bigCover = FlyoutButtons.IsBigCover(ids);
+        var row = new RowPanel { MinHeight = 32 };
+        row.SetResourceReference(RowPanel.PillBrushProperty, "Block");
+        var lane = e.LaneIn(index, id => FlyoutFace(e, id, state, bigCover), row, 120);
+        var pill = FlyoutButtons.PillRange(ids);
+        var cells = row.Children.OfType<FrameworkElement>().ToList();
+        if (ids.Count == 0 && cells.Count == 1)
+            RowPanel.SetStretch(cells[0], true);
+        for (var i = 0; i < ids.Count && i < cells.Count; i++)
+        {
+            RowPanel.SetStretch(cells[i], FlyoutButtons.Stretches(ids[i]) || ids[i] == FlyoutButtons.Cover && bigCover);
+            RowPanel.SetInPill(cells[i], pill is { } p && i >= p.Start && i <= p.End);
+            if (ids[i] == FlyoutButtons.Title)
+                cells[i].Margin = new Thickness(i > 0 && ids[i - 1] == FlyoutButtons.Cover ? 12 : 0, 0, 6, 0);
+        }
+
+        var frame = new Grid { Margin = new Thickness(0, index == 0 ? 0 : RowGap, 0, 0) };
+        var outline = new Rectangle { RadiusX = 9, RadiusY = 9, StrokeThickness = 1, StrokeDashArray = [4, 3], Margin = new Thickness(-6, -5, -6, -5), IsHitTestVisible = false };
+        outline.SetResourceReference(Shape.StrokeProperty, "Track");
+        frame.Children.Add(outline);
+        frame.Children.Add(lane);
+        if (e.RowCount > 1)
+        {
+            var close = RemoveRowButton(e, index);
+            frame.Children.Add(close);
+            frame.MouseEnter += (_, _) => close.Opacity = 1;
+            frame.MouseLeave += (_, _) => close.Opacity = 0;
+        }
+        return frame;
+    }
+
+    // Крестик в углу ряда: виден, пока курсор над рядом. Кнопки убранного ряда уходят на полку.
+    private static Border RemoveRowButton(ButtonLayoutEditor e, int index)
+    {
+        var glyph = new Path { Data = (Geometry)Application.Current.FindResource("Icon.Close") };
+        glyph.SetResourceReference(Shape.FillProperty, "Fg");
+        var close = new Border
+        {
+            Width = 20,
+            Height = 20,
+            CornerRadius = new CornerRadius(10),
+            BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, -14, -16, 0),
+            Opacity = 0,
+            Cursor = System.Windows.Input.Cursors.Hand,
+            ToolTip = "Убрать ряд: его кнопки уйдут на полку",
+            Child = new Viewbox { Width = 10, Height = 10, Child = new Canvas { Width = 960, Height = 960, Children = { glyph } } },
+        };
+        close.SetResourceReference(Border.BackgroundProperty, "Surface");
+        close.SetResourceReference(Border.BorderBrushProperty, "Edge");
+        close.MouseLeftButtonUp += (_, args) =>
+        {
+            args.Handled = true;
+            e.RemoveRow(index);
+        };
+        return close;
+    }
+
+    private static Button AddRowButton(ButtonLayoutEditor e)
+    {
+        var glyph = new Path { Data = (Geometry)Application.Current.FindResource("Icon.Add") };
+        glyph.SetBinding(Shape.FillProperty, new System.Windows.Data.Binding(nameof(Control.Foreground))
+        {
+            RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor, typeof(Button), 1),
+        });
+        var button = new Button
+        {
+            Style = (Style)Application.Current.FindResource("StageButton"),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 14, 0, 0),
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children =
+                {
+                    new Viewbox { Width = 14, Height = 14, Child = new Canvas { Width = 960, Height = 960, Children = { glyph } } },
+                    new TextBlock { Text = "Добавить ряд", Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center },
+                },
+            },
+        };
+        System.Windows.Automation.AutomationProperties.SetName(button, "Добавить ряд");
+        button.Click += (_, _) => e.AddRow();
+        return button;
     }
 
     private static Border Card(FrameworkElement child, Thickness padding)
@@ -327,7 +398,7 @@ public static class ButtonLayoutDrawings
 
     private static Grid SeekRow(PlayerState state)
     {
-        var row = new Grid { Margin = new Thickness(0, 10, 0, 0), IsHitTestVisible = false };
+        var row = new Grid { IsHitTestVisible = false, MinWidth = 160 };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
@@ -343,34 +414,6 @@ public static class ButtonLayoutDrawings
         return row;
     }
 
-    private static Grid FlyoutRow(ButtonLayoutEditor e, Func<string, FrameworkElement> face)
-    {
-        var row = new Grid { Margin = new Thickness(0, 6, 0, 0) };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var left = e.Lane(1, face);
-        left.HorizontalAlignment = HorizontalAlignment.Left;
-        left.VerticalAlignment = VerticalAlignment.Center;
-        var center = new Border
-        {
-            Style = (Style)e.FindResource("BlockArea"),
-            CornerRadius = new CornerRadius(24),
-            Padding = new Thickness(4, 2, 4, 2),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = e.Lane(2, face, 120),
-        };
-        var right = e.Lane(3, face);
-        right.HorizontalAlignment = HorizontalAlignment.Right;
-        right.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(center, 1);
-        Grid.SetColumn(right, 2);
-        row.Children.Add(left);
-        row.Children.Add(center);
-        row.Children.Add(right);
-        return row;
-    }
-
     private static Border ChipsRow(ButtonLayoutEditor e, PlayerState state)
     {
         var chips = new StackPanel { Orientation = Orientation.Horizontal };
@@ -379,18 +422,37 @@ public static class ButtonLayoutDrawings
             : SampleChips.Select((text, i) => new MixChip(text, i == 0)).ToList();
         foreach (var chip in items)
             chips.Children.Add(new ToggleButton { Style = (Style)e.FindResource("Chip"), Content = chip.Text, IsChecked = chip.Selected });
-        return new Border { Margin = new Thickness(0, 10, 0, 4), ClipToBounds = true, IsHitTestVisible = false, Child = chips };
+        return new Border { ClipToBounds = true, IsHitTestVisible = false, MinWidth = 120, Child = chips };
     }
 
-    // Предыдущий и следующий в «таблетке» крупнее, «играть» — белый круг, у «открыть» глиф выше соседей (размер 18).
-    private static FrameworkElement FlyoutFace(ButtonLayoutEditor e, string id, bool playing)
+    // Часть целиком ловит мышь, чтобы её можно было взять за любое место (сама картинка части мышь не видит).
+    private static Border Grab(FrameworkElement look) => new() { Background = Brushes.Transparent, Child = look };
+
+    // Как в FlyoutWindow.xaml: предыдущий и следующий крупнее, «играть» — белый круг, у «открыть» глиф выше соседей (размер 18).
+    private static FrameworkElement FlyoutFace(ButtonLayoutEditor e, string id, PlayerState state, bool bigCover)
     {
-        if (id == ButtonLayout.Separator)
-            return Separator(14, 2, "FgSubtle", 0.45);
         switch (id)
         {
+            case ButtonLayout.Separator:
+                return Separator(14, 2, "FgSubtle", 0.45);
+            case ButtonLayout.Spacer:
+                return EditorSpacer();
+            case FlyoutButtons.Cover:
+                var cover = CoverBox(state, 56, 8, 26, "Block", new Thickness(0));
+                if (bigCover)
+                {
+                    cover.Width = double.NaN;
+                    cover.Height = BigCoverHeight;
+                }
+                return Grab(cover);
+            case FlyoutButtons.Title:
+                return Grab(SongText(state, 14.5, 12.5, 2));
+            case FlyoutButtons.Seek:
+                return Grab(SeekRow(state));
+            case FlyoutButtons.Chips:
+                return Grab(ChipsRow(e, state));
             case FlyoutButtons.Play:
-                return IconButton(e, "PlayButton", PlayIcon(e, playing));
+                return IconButton(e, "PlayButton", PlayIcon(e, state.Playing));
             case FlyoutButtons.Previous or FlyoutButtons.Next:
                 var big = IconButton(e, "IconButton", e.IconOf(id));
                 big.Width = 36;
@@ -406,6 +468,42 @@ public static class ButtonLayoutDrawings
         }
     }
 
+    // Растяжка на рисунке: в настоящем плеере её не видно, здесь — тонкий пунктир со стрелками, чтобы её было за что взять.
+    private static Border EditorSpacer()
+    {
+        var line = new Line { X1 = 0, X2 = 1, Stretch = Stretch.Fill, StrokeThickness = 1, StrokeDashArray = [2, 3], VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0) };
+        line.SetResourceReference(Shape.StrokeProperty, "Track");
+        var glyph = new Path { Data = (Geometry)Application.Current.FindResource("Icon.ArrowRange"), Opacity = 0.6 };
+        glyph.SetResourceReference(Shape.FillProperty, "FgSubtle");
+        var arrows = new Viewbox { Width = 16, Height = 16, Child = new Canvas { Width = 960, Height = 960, Children = { glyph } } };
+        var holder = new Border { Background = Brushes.Transparent, MinWidth = 26, Height = 28, Child = new Grid { Children = { line, arrows } } };
+        return holder;
+    }
+
+    // На полке части плеера — значок и название (сами они слишком большие), кнопки — как на рисунке.
+    private static FrameworkElement FlyoutShelfFace(ButtonLayoutEditor e, string id, PlayerState state)
+    {
+        if (id is not (FlyoutButtons.Cover or FlyoutButtons.Title or FlyoutButtons.Seek or FlyoutButtons.Chips or ButtonLayout.Spacer))
+            return FlyoutFace(e, id, state, bigCover: false);
+        var glyph = new Path { Data = (Geometry)Application.Current.FindResource(e.IconKeyOf(id)) };
+        glyph.SetResourceReference(Shape.FillProperty, "Fg");
+        var text = new TextBlock { Text = id == ButtonLayout.Spacer ? "Растяжка" : FlyoutLooks[id].Name, FontSize = 12.5, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        text.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
+        var chip = new Border
+        {
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(8, 5, 10, 5),
+            Margin = new Thickness(3),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children = { new Viewbox { Width = 16, Height = 16, Child = new Canvas { Width = 960, Height = 960, Children = { glyph } } }, text },
+            },
+        };
+        chip.SetResourceReference(Border.BackgroundProperty, "Hover");
+        return chip;
+    }
     // ---------- Окно программы ----------
 
     // Как сайт с нашими правилами APP_CSS: верхняя панель с поиском, главная, панель плеера высотой 88 из трёх колонок.
@@ -456,9 +554,7 @@ public static class ButtonLayoutDrawings
             Child = shadowed,
             Stretch = Stretch.Uniform,
             StretchDirection = StretchDirection.DownOnly,
-            MaxWidth = PageMaxShownWidth,
-        }));
-        panel.Children.Add(e.Tray(face, SiteBar));
+        }, face, SiteBar));
         return panel;
     }
 

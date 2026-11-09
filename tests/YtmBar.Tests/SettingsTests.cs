@@ -192,15 +192,26 @@ public sealed class SettingsSectionsTests
         var glass = Titles(new AppSettings { GlassWidgets = true });
         var standard = Titles(new AppSettings { GlassWidgets = false });
 
-        Assert.Contains("Плотность стекла", glass);
+        Assert.Contains("Толщина стекла", glass);
         Assert.DoesNotContain("Заметность блока", glass);
         Assert.Contains("Заметность блока", standard);
-        Assert.DoesNotContain("Плотность стекла", standard);
-        Assert.Contains("Уменьшить", glass);
+        Assert.DoesNotContain("Толщина стекла", standard);
         Assert.Contains("Запускать вместе с Windows", glass);
-        // Каждая настройка во вкладке ровно в одном месте: «Стекло в окне программы» переехало к окну, стиль — плитками.
+        // Каждая настройка во вкладке ровно в одном месте: стиль — плитками, «Уменьшить» — кнопкой на рисунке визуализатора.
         Assert.Single(glass, t => t == "Стекло в окне программы");
         Assert.DoesNotContain("Стиль", glass);
+        Assert.DoesNotContain("Уменьшить", glass);
+    }
+
+    // Размеры визуализатора в одной группе (просьба владельца 09.11.2026).
+    [Fact]
+    public void Visualizer_SizesAreTogether()
+    {
+        var look = Menu(new AppSettings()).Sections().Single(s => s.Title == YtmBar.Shell.SettingsMenu.LookSectionTitle);
+        var bars = look.Parts!.Single(p => p.Title == "Визуализатор");
+        var size = bars.Entries.Single(e => e.Text == "Размер");
+
+        Assert.Equal(["Ширина блока", "Толщина полос"], size.Children!.Select(c => c.Text));
     }
 
     private static List<string> Titles(AppSettings settings) =>
@@ -223,16 +234,15 @@ public sealed class SettingsSectionsTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Pieces_HideAndShowTheirSetting(bool shown)
+    public void VolumeBlockPiece_HidesAndShowsTheBlock(bool shown)
     {
-        var before = new AppSettings { ShowVolumeBlock = !shown, FlyoutSeek = !shown, FlyoutChips = !shown };
-        var pieces = new[] { YtmBar.Shell.LayoutPiece.VolumeBlock(before), YtmBar.Shell.LayoutPiece.FlyoutSeek(before), YtmBar.Shell.LayoutPiece.FlyoutChips(before) };
+        var before = new AppSettings { ShowVolumeBlock = !shown };
+        var piece = YtmBar.Shell.LayoutPiece.VolumeBlock(before);
 
-        var after = pieces.Aggregate(before, (s, p) => p.Set(s, shown));
+        var after = piece.Set(before, shown);
 
-        Assert.All(pieces, p => Assert.Equal(!shown, p.Shown));
-        Assert.Equal((shown, shown, shown), (after.ShowVolumeBlock, after.FlyoutSeek, after.FlyoutChips));
-        Assert.Equal(3, pieces.Select(p => p.Id).Distinct().Count());
+        Assert.Equal(!shown, piece.Shown);
+        Assert.Equal(shown, after.ShowVolumeBlock);
     }
 
     [Fact]
@@ -314,6 +324,21 @@ public sealed class BlockThemeTests
 
         Assert.Equal(20, BlockTheme.From(settings).Radius);
         Assert.Equal(TintLevel.Strong, BlockTheme.From(settings with { GlassWidgets = false }).Tint);
+    }
+
+    // 09.11.2026: «плотное» стекло было просто мутнее. Толщина: середина почти прозрачна, растёт свет у краёв.
+    [Fact]
+    public void GlassThickness_KeepsCenterClear_AndAddsLightAtTheEdges()
+    {
+        var bodies = Enum.GetValues<FillLevel>()
+            .Select(f => BlockTheme.From(new AppSettings { GlassFill = f }))
+            .ToList();
+
+        Assert.All(bodies, t => Assert.True(t.FillAlpha <= 0x08));
+        Assert.True(bodies.Zip(bodies.Skip(1)).All(p =>
+            p.First.GlassBody.Rim < p.Second.GlassBody.Rim
+            && p.First.GlassBody.Band < p.Second.GlassBody.Band
+            && p.First.GlassBody.Light < p.Second.GlassBody.Light));
     }
 
     [Theory]

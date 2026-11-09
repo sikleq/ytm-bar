@@ -41,7 +41,7 @@ public sealed class ButtonLayoutEditor : UserControl
         _looks = looks;
         _layout = ButtonLayout.Parse(set, read(settings.Current));
         _marker.SetResourceReference(Border.BackgroundProperty, "MenuAccent");
-        _reset = new Button { Content = ResetLabel(), Style = (Style)FindResource("StageButton"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 10, 10, 0) };
+        _reset = new Button { Content = ResetLabel(), Style = (Style)FindResource("StageButton"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
         System.Windows.Automation.AutomationProperties.SetName(_reset, "Как было");
         // «Как было» возвращает и кнопки, и убранные части места.
         var defaults = ButtonLayout.Parse(set, set.DefaultText).Format();
@@ -70,18 +70,36 @@ public sealed class ButtonLayoutEditor : UserControl
         };
     }
 
-    /// <summary>Сцена этого места: рисунок по центру, «Как было» в правом верхнем углу (просьба владельца 09.11.2026).</summary>
-    public Grid Scene(FrameworkElement content)
+    /// <summary>
+    /// Сцена этого места: рисунок по центру слева, справа полка убранного с «Как было» над ней
+    /// (просьба владельца 09.11.2026: полка строкой под рисунком оставляла много пустого места). Черты между ними нет:
+    /// полку и так отделяет её пунктир, а черта выглядела лишней (владелец, 09.11.2026).
+    /// <paramref name="shelfBackground"/> — фон самого места, чтобы кнопки на полке выглядели так же, как на рисунке.
+    /// </summary>
+    public Border Scene(FrameworkElement content, Func<string, FrameworkElement> face, Brush shelfBackground)
     {
-        var stage = Stage(content);
-        // Широкий рисунок (окно программы) дошёл бы до угла: сверху полоса под кнопку.
-        if (_reset.Visibility == Visibility.Visible)
-            stage.Padding = new Thickness(stage.Padding.Left, ResetBand, stage.Padding.Right, stage.Padding.Bottom);
-        return new Grid { Children = { stage, _reset } };
+        content.HorizontalAlignment = HorizontalAlignment.Center;
+        content.VerticalAlignment = VerticalAlignment.Center;
+        content.Margin = new Thickness(0, 0, 24, 0);
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ShelfWidth) });
+        grid.Children.Add(content);
+        var shelf = ShelfPanel(face, shelfBackground);
+        Grid.SetColumn(shelf, 1);
+        grid.Children.Add(shelf);
+        return new Border
+        {
+            Background = StageBrush,
+            BorderBrush = StageEdge,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(20, 18, 18, 18),
+            Child = grid,
+        };
     }
 
-    private const double ResetBand = 46;
-
+    private const double ShelfWidth = 250;
     // Мягкий свет сверху посередине: рисунок стоит в пятне света, края подложки темнее.
     private static Brush StageFill()
     {
@@ -96,27 +114,47 @@ public sealed class ButtonLayoutEditor : UserControl
         return brush;
     }
 
-    /// <summary>
-    /// Полка убранных кнопок во всю ширину: над ней подпись и «Как было» в одну строку. Фон — как у самого места
-    /// (<paramref name="background"/>), чтобы кнопки на полке выглядели так же, как на рисунке. Пустая полка обведена пунктиром.
-    /// </summary>
-    public FrameworkElement Tray(Func<string, FrameworkElement> face, Brush background)
+    // Полка: заголовок «Убрано» и «Как было» в одну строку, ниже пунктирная область во всю высоту сцены.
+    private DockPanel ShelfPanel(Func<string, FrameworkElement> face, Brush background)
     {
-        var caption = Caption(_pieces.Count > 0 ? "Убранные кнопки и блоки" : "Убранные кнопки");
-        caption.Margin = new Thickness(2, 0, 0, 8);
+        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 10), MinHeight = 28 };
+        DockPanel.SetDock(_reset, Dock.Right);
+        header.Children.Add(_reset);
+        header.Children.Add(new TextBlock
+        {
+            Text = "Убрано",
+            FontSize = 13.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = (Brush)FindResource("MenuTextSubtle"),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        DockPanel.SetDock(header, Dock.Top);
 
         var shelf = Shelf(face);
-        shelf.MinHeight = 44;
-        shelf.Padding = new Thickness(10, 4, 10, 4);
-        if (shelf.Child is Panel row && !_layout.HiddenButtons.Any() && _pieces.All(p => p.Shown))
-            row.Children.Add(new TextBlock { Text = "Перетащите сюда кнопку, чтобы убрать её", FontSize = 12.5, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)FindResource("MenuTextSubtle"), Tag = EmptyTag, IsHitTestVisible = false });
-        var frame = new Grid();
+        shelf.Padding = new Thickness(8);
+        shelf.VerticalAlignment = VerticalAlignment.Stretch;
+        if (shelf.Child is Panel row)
+            row.VerticalAlignment = VerticalAlignment.Top;
+        var frame = new Grid { MinHeight = 96, ClipToBounds = true };
         frame.Children.Add(new Border { Background = background, CornerRadius = new CornerRadius(12) });
         frame.Children.Add(new Rectangle { RadiusX = 12, RadiusY = 12, StrokeThickness = 1, StrokeDashArray = [4, 3], Stroke = StageEdgeStrong, IsHitTestVisible = false });
+        if (!_layout.HiddenButtons.Any() && _pieces.All(p => p.Shown))
+        {
+            frame.Children.Add(new TextBlock
+            {
+                Text = _pieces.Count > 0 ? "Перетащите сюда кнопку или блок, чтобы убрать" : "Перетащите сюда кнопку, чтобы убрать её",
+                FontSize = 12.5,
+                TextWrapping = TextWrapping.Wrap,
+                TextAlignment = TextAlignment.Center,
+                Margin = new Thickness(24, 30, 24, 12),
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Brush)FindResource("MenuTextSubtle"),
+                IsHitTestVisible = false,
+            });
+        }
         frame.Children.Add(shelf);
-        return new StackPanel { Margin = new Thickness(0, 0, 0, 4), Children = { caption, frame } };
+        return new DockPanel { LastChildFill = true, Children = { header, frame } };
     }
-
     private static readonly Brush StageEdgeStrong = Frozen(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
 
     /// <summary>
@@ -154,6 +192,36 @@ public sealed class ButtonLayoutEditor : UserControl
                 SetPiece(id, true);
         };
         return slot;
+    }
+
+    // Разделитель или растяжка на полке: короткая черта или стрелки и подпись, в цветах места.
+    private Border RepeatableChip(string id)
+    {
+        FrameworkElement mark;
+        if (id == ButtonLayout.Separator)
+        {
+            var line = new Rectangle { Width = 1.5, Height = 14, Margin = new Thickness(7, 0, 7, 0) };
+            line.SetResourceReference(Shape.FillProperty, "Fg");
+            mark = line;
+        }
+        else
+        {
+            var glyph = new Path { Data = (Geometry)FindResource("Icon.ArrowRange") };
+            glyph.SetResourceReference(Shape.FillProperty, "Fg");
+            mark = new Viewbox { Width = 16, Height = 16, Child = new Canvas { Width = 960, Height = 960, Children = { glyph } } };
+        }
+        var text = new TextBlock { Text = id == ButtonLayout.Separator ? "Разделитель" : "Растяжка", FontSize = 12.5, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        text.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
+        var chip = new Border
+        {
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(6, 5, 10, 5),
+            Margin = new Thickness(3),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { mark, text } },
+        };
+        chip.SetResourceReference(Border.BackgroundProperty, "Hover");
+        return chip;
     }
 
     // Убранная часть на полке: значок и название, в цветах места.
@@ -216,7 +284,28 @@ public sealed class ButtonLayoutEditor : UserControl
     };
 
     /// <summary>Имя кнопки для подсказки и экранного диктора.</summary>
-    public string NameOf(string id) => id == ButtonLayout.Separator ? "Разделитель" : _looks[id].Name;
+    public string NameOf(string id) => id switch
+    {
+        ButtonLayout.Separator => "Разделитель",
+        ButtonLayout.Spacer => "Растяжка: занимает свободное место ряда",
+        _ => _looks[id].Name,
+    };
+
+    /// <summary>Ключ значка из <c>Icons.xaml</c> для кнопки или части.</summary>
+    public string IconKeyOf(string id) => id == ButtonLayout.Spacer ? "Icon.ArrowRange" : _looks[id].Icon;
+
+    /// <summary>Ряд плеера, в который можно бросать кнопки: сам ряд рисует <paramref name="panel"/> (как в настоящем плеере).</summary>
+    public Border LaneIn(int zone, Func<string, FrameworkElement> face, Panel panel, double emptyWidth = 40) => Lane(zone, face, panel, emptyWidth);
+
+    /// <summary>Добавить пустой ряд снизу.</summary>
+    public void AddRow() => Save(_layout.AddRow());
+
+    /// <summary>Убрать ряд; его кнопки уходят на полку.</summary>
+    public void RemoveRow(int row) => Save(_layout.RemoveRow(row));
+
+    public int RowCount => _layout.Zones.Count;
+
+    public IReadOnlyList<string> Row(int row) => _layout.Zones[row];
 
     /// <summary>Значок кнопки из <c>Icons.xaml</c>.</summary>
     public object IconOf(string id) => FindResource(_looks[id].Icon);
@@ -236,11 +325,17 @@ public sealed class ButtonLayoutEditor : UserControl
     {
         var items = _layout.In(zone).ToList();
         if (zone == ButtonLayout.Hidden)
+        {
             items.Add(ButtonLayout.Separator);
+            if (_layout.Set.Rows)
+                items.Add(ButtonLayout.Spacer);
+        }
         for (var i = 0; i < items.Count; i++)
         {
             var (id, index) = (items[i], i);
-            row.Children.Add(Draggable(face(id), NameOf(id), () => new DataObject(DragFormat, new ChipData(id, zone, index))));
+            // На полке разделитель и растяжка — «таблетки» с подписью: одна черта без подписи выглядела лишней (владелец, 09.11.2026).
+            var look = zone == ButtonLayout.Hidden && ButtonLayout.IsRepeatable(id) ? RepeatableChip(id) : face(id);
+            row.Children.Add(Draggable(look, NameOf(id), () => new DataObject(DragFormat, new ChipData(id, zone, index))));
         }
         if (zone == ButtonLayout.Hidden)
         {
@@ -368,10 +463,4 @@ public sealed record LayoutPiece(string Id, string Name, string Icon, bool Shown
 {
     public static LayoutPiece VolumeBlock(AppSettings s) =>
         new("volume", "Блок громкости", "Icon.VolumeUp", s.ShowVolumeBlock, (x, v) => x with { ShowVolumeBlock = v });
-
-    public static LayoutPiece FlyoutSeek(AppSettings s) =>
-        new("seek", "Перемотка", "Icon.Forward10", s.FlyoutSeek, (x, v) => x with { FlyoutSeek = v });
-
-    public static LayoutPiece FlyoutChips(AppSettings s) =>
-        new("chips", "Фильтры микса", "Icon.Tune", s.FlyoutChips, (x, v) => x with { FlyoutChips = v });
 }

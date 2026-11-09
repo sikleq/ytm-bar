@@ -57,7 +57,7 @@ public sealed record BlockLook(BlockTheme Theme, Brush Block, Brush BlockHover, 
             theme,
             Fill(theme, coverColors, ink, boost: 0, blobs),
             Fill(theme, coverColors, ink, HoverBoost, blobs),
-            theme.Edge ? EdgeBrush() : null) { Moving = blobs, CoverColors = coverColors };
+            theme.Edge ? EdgeBrush(theme.Glass ? theme.GlassBody.Light : 1) : null) { Moving = blobs, CoverColors = coverColors };
     }
 
     /// <summary>Остановить прежнее движение, когда вид сменился: иначе анимация шла бы впустую.</summary>
@@ -158,18 +158,21 @@ public sealed record BlockLook(BlockTheme Theme, Brush Block, Brush BlockHover, 
                 Tinted(tint.Left, alpha.Left), Tinted(tint.Right, alpha.Right), new Point(0, 0.5), new Point(1, 0.5))));
         }
         group.Children.Add(Layer(Base(theme, ink, boost)));
+        if (theme.Glass)
+            group.Children.Add(Layer(RimBrush(theme.GlassBody.Rim, theme.GlassBody.Band)));
         if (theme.Sheen)
         {
+            var light = theme.Glass ? theme.GlassBody.Light : 1;
             group.Children.Add(Layer(new LinearGradientBrush(
                 [
-                    new GradientStop(White(0x40), 0),
-                    new GradientStop(White(0x0C), 0.05),
+                    new GradientStop(White(Scaled(0x40, light)), 0),
+                    new GradientStop(White(Scaled(0x0C, light)), 0.05),
                     new GradientStop(White(0x00), 0.14),
                     new GradientStop(White(0x00), 0.9),
-                    new GradientStop(White(0x1C), 1),
+                    new GradientStop(White(Scaled(0x1C, light)), 1),
                 ],
                 new Point(0, 0), new Point(0, 1))));
-            group.Children.Add(Layer(GlintBrush()));
+            group.Children.Add(Layer(GlintBrush(light)));
         }
         // Кисть с движущимся цветом нельзя заморозить; без него она замораживается, как обычно.
         var brush = new DrawingBrush(group) { Stretch = Stretch.Fill };
@@ -196,9 +199,9 @@ public sealed record BlockLook(BlockTheme Theme, Brush Block, Brush BlockHover, 
     }
 
     // Неподвижный блик у верхнего левого угла: свет падает оттуда же, откуда ярче всего контур.
-    private static RadialGradientBrush GlintBrush() => new(
+    private static RadialGradientBrush GlintBrush(double light) => new(
         [
-            new GradientStop(White(0x2C), 0),
+            new GradientStop(White(Scaled(0x2C, light)), 0),
             new GradientStop(White(0x00), 1),
         ])
     {
@@ -210,14 +213,26 @@ public sealed record BlockLook(BlockTheme Theme, Brush Block, Brush BlockHover, 
 
     // Свет падает сверху слева: там контур ярче всего, снизу справа слабее. Посередине контур не гаснет: цвет под стеклом был бы
     // ярче него, глаз шёл бы по соседней строке пикселей, и прямой край казался изогнутым (жалоба владельца 01.11.2026).
-    private static Brush EdgeBrush() => Frozen(new LinearGradientBrush(
+    private static Brush EdgeBrush(double light) => Frozen(new LinearGradientBrush(
         [
-            new GradientStop(White(0xC0), 0),
-            new GradientStop(White(0x70), 0.45),
-            new GradientStop(White(0x70), 0.6),
-            new GradientStop(White(0x98), 1),
+            new GradientStop(White(Scaled(0xC0, light)), 0),
+            new GradientStop(White(Scaled(0x70, light)), 0.45),
+            new GradientStop(White(Scaled(0x70, light)), 0.6),
+            new GradientStop(White(Scaled(0x98, light)), 1),
         ],
         new Point(0, 0), new Point(1, 1)));
+
+    // Толщина стекла: свет собирается у верхнего и нижнего края, середина остаётся прозрачной. Снизу полоса слабее: свет сверху.
+    internal static LinearGradientBrush RimBrush(byte rim, double band) => new(
+        [
+            new GradientStop(White(rim), 0),
+            new GradientStop(White(0x00), band),
+            new GradientStop(White(0x00), 1 - band * 0.8),
+            new GradientStop(White((byte)(rim * 0.7)), 1),
+        ],
+        new Point(0, 0), new Point(0, 1));
+
+    private static byte Scaled(byte alpha, double light) => (byte)Math.Clamp(Math.Round(alpha * light), 0, 255);
 
     private static GeometryDrawing Layer(Brush brush) => new(brush, null, new RectangleGeometry(new Rect(0, 0, 1, 1)));
 

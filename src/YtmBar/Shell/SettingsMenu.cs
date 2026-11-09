@@ -55,7 +55,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
                 new SettingsSection("Всплывающий плеер", [], () => ButtonLayoutDrawings.Flyout(settings, scene), Icon: "Icon.PictureInPictureAlt"),
                 new SettingsSection("Окно программы", [], () => ButtonLayoutDrawings.Page(settings, scene), Icon: "Icon.Web"),
                 // Стиль выбирают плитки над пунктами: тот же выбор кнопками ниже был бы повтором.
-                new SettingsSection("Визуализатор", BarsEntries(current).Skip(1).ToList(), () => new BarsEditor(settings, barsPreview), Icon: "Icon.GraphicEq"),
+                new SettingsSection("Визуализатор", BarsViewEntries(current), () => new BarsEditor(settings, barsPreview), Icon: "Icon.GraphicEq"),
             ]),
             new SettingsSection("Воспроизведение",
             [
@@ -126,24 +126,55 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
                 (BarsWidth.Wide, "Широкие")),
             new Entry("Тонкая настройка", Children:
             [
-                Group("Толщина полос", current.BarsThickness, (s, v) => s with { BarsThickness = v },
-                    (BarsThickness.Thin, "Тонкие"),
-                    (BarsThickness.Normal, "Обычные"),
-                    (BarsThickness.Thick, "Толстые")),
-                Group("Чувствительность", current.BarsSensitivity, (s, v) => s with { BarsSensitivity = v },
-                    (BarsSensitivity.Low, "Спокойнее"),
-                    (BarsSensitivity.Normal, "Обычная"),
-                    (BarsSensitivity.High, "Сильнее")),
+                ThicknessGroup(current.BarsThickness),
+                SensitivityGroup(current.BarsSensitivity),
                 Toggle("Пики над полосами", current.BarsPeaks, s => s with { BarsPeaks = !s.BarsPeaks }),
                 Toggle("Свечение линий", current.BarsGlow, s => s with { BarsGlow = !s.BarsGlow }),
             ]),
-            Group("Место", current.BarsPlacement, (s, v) => s with { BarsPlacement = v },
-                (BarsPlacement.NearTray, "У трея"),
-                (BarsPlacement.NextToWidget, "Рядом с виджетом"),
-                (BarsPlacement.Hidden, "Не показывать")),
+            PlacementGroup(current.BarsPlacement),
             Entry.Separator,
             Toggle("Уменьшить", current.BarsCollapsed, s => s with { BarsCollapsed = !s.BarsCollapsed }),
         ];
+
+    // Во вкладке: стиль выбирают плитки, «Уменьшить» — кнопка в углу рисунка (BarsEditor). Размеры вместе, звук и эффекты вместе
+    // (просьба владельца 09.11.2026). В меню по правому щелчку — прежний порядок.
+    private IReadOnlyList<SettingsEntry> BarsViewEntries(AppSettings current) =>
+        [
+            ColorGroup(current.BarsPalette),
+            new Entry("Размер", Children:
+            [
+                Group("Ширина блока", current.BarsWidth, (s, v) => s with { BarsWidth = v },
+                    (BarsWidth.Narrow, "Узкий"),
+                    (BarsWidth.Medium, "Средний"),
+                    (BarsWidth.Wide, "Широкий")),
+                ThicknessGroup(current.BarsThickness),
+            ]),
+            new Entry("Звук и эффекты", Children:
+            [
+                SensitivityGroup(current.BarsSensitivity),
+                Toggle("Пики над полосами", current.BarsPeaks, s => s with { BarsPeaks = !s.BarsPeaks }),
+                Toggle("Свечение линий", current.BarsGlow, s => s with { BarsGlow = !s.BarsGlow }),
+            ]),
+            PlacementGroup(current.BarsPlacement),
+        ];
+
+    private Entry ThicknessGroup(BarsThickness current) =>
+        Group("Толщина полос", current, (s, v) => s with { BarsThickness = v },
+            (BarsThickness.Thin, "Тонкие"),
+            (BarsThickness.Normal, "Обычные"),
+            (BarsThickness.Thick, "Толстые"));
+
+    private Entry SensitivityGroup(BarsSensitivity current) =>
+        Group("Чувствительность", current, (s, v) => s with { BarsSensitivity = v },
+            (BarsSensitivity.Low, "Спокойнее"),
+            (BarsSensitivity.Normal, "Обычная"),
+            (BarsSensitivity.High, "Сильнее"));
+
+    private Entry PlacementGroup(BarsPlacement current) =>
+        Group("Место", current, (s, v) => s with { BarsPlacement = v },
+            (BarsPlacement.NearTray, "У трея"),
+            (BarsPlacement.NextToWidget, "Рядом с виджетом"),
+            (BarsPlacement.Hidden, "Не показывать"));
 
     // Задержали курсор на стиле: рядом живой блок в этом стиле.
     /// <summary>Стили визуализатора по порядку, с названиями для меню и галереи.</summary>
@@ -179,7 +210,10 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
     private IReadOnlyList<SettingsEntry> GlassEntries(AppSettings current) =>
     [
         TintGroup(current.GlassTint, (s, v) => s with { GlassTint = v }),
-        FillGroup("Плотность стекла", current.GlassFill, (s, v) => s with { GlassFill = v }),
+        Group("Толщина стекла", current.GlassFill, (s, v) => s with { GlassFill = v },
+            (FillLevel.Light, "Тонкое"),
+            (FillLevel.Medium, "Среднее"),
+            (FillLevel.Strong, "Толстое")),
         CornersGroup(current.GlassCorners, (s, v) => s with { GlassCorners = v }),
         Toggle("Блик", current.GlassSheen, s => s with { GlassSheen = !s.GlassSheen }),
         Toggle("Светлый контур", current.GlassEdge, s => s with { GlassEdge = !s.GlassEdge }),

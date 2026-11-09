@@ -111,12 +111,96 @@
 
     <!-- Вкладка настроек -->
     <SolidColorBrush x:Key="SettingsPage" Color="#FF121217" />
-    <SolidColorBrush x:Key="SettingsSide" Color="#FF18181F" />
+    <SolidColorBrush x:Key="SettingsSide" Color="#B814141C" />
     <!-- Карточка части раздела (виджет, плеер, окно, визуализатор) и пункты внутри неё: на ступень светлее страницы -->
-    <SolidColorBrush x:Key="SettingsCard" Color="#FF1A1A22" />
+    <SolidColorBrush x:Key="SettingsCard" Color="#F01A1A24" />
     <SolidColorBrush x:Key="SettingsCardEdge" Color="#FF2A2A36" />
     <SolidColorBrush x:Key="SettingsInner" Color="#FF22222C" />
     <SolidColorBrush x:Key="SettingsBadge" Color="#2E8B8CF8" />
+
+    <!-- Выбор одного варианта — сегменты на общей дорожке; выбранный залит фиолетовым с неба иконки (09.11.2026) -->
+    <LinearGradientBrush x:Key="SegmentChecked" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FF8F8CF9" Offset="0" />
+        <GradientStop Color="#FF6366F1" Offset="1" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="SegmentTrack" Color="#40000000" />
+    <SolidColorBrush x:Key="SegmentTrackEdge" Color="#1CFFFFFF" />
+    <Style x:Key="SettingsSegment" TargetType="ToggleButton">
+        <Setter Property="Foreground" Value="{StaticResource MenuTextSubtle}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Box" Background="Transparent" CornerRadius="8" Padding="13,6">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Box" Property="Background" Value="#14FFFFFF" />
+                            <Setter Property="Foreground" Value="{StaticResource MenuText}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Box" Property="Background" Value="{StaticResource SegmentChecked}" />
+                            <Setter Property="Foreground" Value="White" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Вкл/выкл — «таблетка» с кружком: выключена — пустой контур, включена — фиолетовая заливка и кружок с галочкой -->
+    <Style x:Key="SettingsToggleChip" TargetType="ToggleButton">
+        <Setter Property="Foreground" Value="{StaticResource MenuText}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Margin" Value="0,0,8,8" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Box" Background="#0DFFFFFF" BorderBrush="#2EFFFFFF" BorderThickness="1" CornerRadius="17" Padding="8,6,14,6">
+                        <StackPanel Orientation="Horizontal">
+                            <Grid Width="18" Height="18" Margin="0,0,8,0" VerticalAlignment="Center">
+                                <Ellipse x:Name="Dot" Stroke="#66FFFFFF" StrokeThickness="1.5" />
+                                <Path x:Name="Tick" Data="M5,9.5 L8,12.5 L13.5,6.5" Stroke="White" StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Hidden" />
+                            </Grid>
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Box" Property="Background" Value="#1AFFFFFF" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Box" Property="Background" Value="#2E8B8CF8" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="#A08B8CF8" />
+                            <Setter TargetName="Dot" Property="Fill" Value="{StaticResource SegmentChecked}" />
+                            <Setter TargetName="Dot" Property="Stroke" Value="{x:Null}" />
+                            <Setter TargetName="Tick" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Box" Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Карточка вкладки: мягкий градиент сверху вниз и светлая кромка сверху, как у стекла на панели -->
+    <LinearGradientBrush x:Key="SettingsCardFill" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#F2232331" Offset="0" />
+        <GradientStop Color="#F019192A" Offset="1" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="SettingsCardRim" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#40FFFFFF" Offset="0" />
+        <GradientStop Color="#14FFFFFF" Offset="0.35" />
+        <GradientStop Color="#0CFFFFFF" Offset="1" />
+    </LinearGradientBrush>
 
     <!-- Тихая кнопка в углу сцены с рисунком («Как было»): полупрозрачная, ярче при наведении -->
     <Style x:Key="StageButton" TargetType="Button">
@@ -246,55 +330,6 @@
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Box" Property="Background" Value="#FF2F2F34" />
                             <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <Style x:Key="SettingsPill" TargetType="ToggleButton">
-        <Setter Property="Foreground" Value="{StaticResource MenuText}" />
-        <Setter Property="FontSize" Value="13" />
-        <Setter Property="Margin" Value="0,0,6,6" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-        <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="ToggleButton">
-                    <Border x:Name="Box" Background="#FF353539" BorderBrush="Transparent" BorderThickness="1" CornerRadius="7" Padding="12,5">
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Box" Property="Background" Value="#FF414146" />
-                        </Trigger>
-                        <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Box" Property="Background" Value="#338B8CF8" />
-                            <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource MenuAccent}" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <Style x:Key="SettingsSwitch" TargetType="ToggleButton">
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-        <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="ToggleButton">
-                    <Border x:Name="Track" Width="42" Height="24" CornerRadius="12" Background="#FF4A4A4F">
-                        <Ellipse x:Name="Knob" Width="18" Height="18" Fill="White" HorizontalAlignment="Left" Margin="3,0" />
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Track" Property="Background" Value="{StaticResource MenuAccent}" />
-                            <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="Track" Property="Opacity" Value="0.4" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

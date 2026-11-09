@@ -1,7 +1,10 @@
 namespace YtmBar.Core;
 
-/// <summary>Набор кнопок одного места (виджет, всплывающий плеер, окно): какие есть, сколько частей и обычная раскладка.</summary>
-public sealed record ButtonSet(IReadOnlyList<string> All, int ZoneCount, string DefaultText);
+/// <summary>
+/// Набор кнопок одного места (виджет, всплывающий плеер, окно): какие есть, сколько частей и обычная раскладка.
+/// <c>Rows</c>: части — ряды, их число меняется (конструктор всплывающего плеера), в рядах бывают растяжки.
+/// </summary>
+public sealed record ButtonSet(IReadOnlyList<string> All, int ZoneCount, string DefaultText, bool Rows = false);
 
 /// <summary>
 /// Какие кнопки где стоят и в каком порядке (редактор во вкладке настроек, просьба владельца 09.11.2026).
@@ -10,6 +13,9 @@ public sealed record ButtonSet(IReadOnlyList<string> All, int ZoneCount, string 
 public sealed class ButtonLayout
 {
     public const string Separator = "|";
+    /// <summary>Растяжка: занимает свободное место ряда, раздвигая соседей. Только в рядах, сколько угодно.</summary>
+    public const string Spacer = "~";
+    public const int MaxRows = 8;
     /// <summary>Номер «части» для убранных кнопок.</summary>
     public const int Hidden = -1;
 
@@ -30,7 +36,7 @@ public sealed class ButtonLayout
     /// <summary>Неизвестные кнопки и повторы отбрасываются; пустая или битая строка даёт обычную раскладку.</summary>
     public static ButtonLayout Parse(ButtonSet set, string? text)
     {
-        if (string.IsNullOrWhiteSpace(text) || text.Count(c => c == ';') != set.ZoneCount - 1)
+        if (string.IsNullOrWhiteSpace(text) || !CountFits(set, text.Count(c => c == ';') + 1))
             text = set.DefaultText;
         var seen = new HashSet<string>();
         // Повтор остаётся там, где кнопка встретилась первой (строка читается слева направо).
@@ -38,20 +44,26 @@ public sealed class ButtonLayout
         return new ButtonLayout(set, zones);
     }
 
+    private static bool CountFits(ButtonSet set, int zones) => set.Rows ? zones is >= 1 and <= MaxRows : zones == set.ZoneCount;
+
+    /// <summary>Разделитель и растяжка не кончаются: их можно ставить сколько угодно раз.</summary>
+    public static bool IsRepeatable(string id) => id is Separator or Spacer;
+
     private static List<string> Clean(ButtonSet set, string part, HashSet<string> seen)
     {
         var list = new List<string>();
         foreach (var raw in part.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            if (raw == Separator)
-                list.Add(Separator);
+            if (raw == Separator || raw == Spacer && set.Rows)
+                list.Add(raw);
             else if (set.All.Contains(raw) && seen.Add(raw))
                 list.Add(raw);
         }
         return Tidy(list);
     }
 
-    // Разделители по краям и два подряд ничего не разделяют.
+    // Разделители по краям и два подряд ничего не разделяют; две растяжки подряд — то же, что одна.
+    // Растяжка с краю нужна: она прижимает кнопки к другому краю ряда.
     private static List<string> Tidy(List<string> list)
     {
         var tidy = new List<string>();
@@ -59,12 +71,24 @@ public sealed class ButtonLayout
         {
             if (id == Separator && (tidy.Count == 0 || tidy[^1] == Separator))
                 continue;
+            if (id == Spacer && tidy.Count > 0 && tidy[^1] == Spacer)
+                continue;
             tidy.Add(id);
         }
         if (tidy.Count > 0 && tidy[^1] == Separator)
             tidy.RemoveAt(tidy.Count - 1);
         return tidy;
     }
+
+    /// <summary>Новый пустой ряд внизу (не больше <see cref="MaxRows"/>).</summary>
+    public ButtonLayout AddRow() => !Set.Rows || Zones.Count >= MaxRows
+        ? this
+        : new ButtonLayout(Set, Zones.Append([]).ToList());
+
+    /// <summary>Убрать ряд; его кнопки уходят в убранные. Последний ряд остаётся.</summary>
+    public ButtonLayout RemoveRow(int row) => !Set.Rows || Zones.Count <= 1 || row < 0 || row >= Zones.Count
+        ? this
+        : new ButtonLayout(Set, Zones.Where((_, i) => i != row).ToList());
 
     public string Format() => string.Join(';', Zones.Select(z => string.Join(',', z)));
 
@@ -84,7 +108,7 @@ public sealed class ButtonLayout
             if (from == to && toIndex > fromIndex)
                 toIndex--;
         }
-        else if (id != Separator && !HiddenButtons.Contains(id))
+        else if (!IsRepeatable(id) && !HiddenButtons.Contains(id))
         {
             return this;
         }
@@ -119,9 +143,16 @@ public static class WidgetButtons
     public static ButtonLayout Default => Parse(DefaultText);
 }
 
-/// <summary>Кнопки всплывающего плеера: 0 — верх справа от названия, 1 — слева внизу, 2 — середина (таблетка), 3 — справа внизу.</summary>
+/// <summary>
+/// Всплывающий плеер собирается из рядов (конструктор «ряды и ячейки», просьба владельца 09.11.2026): в любом ряду любые кнопки
+/// и части — обложка, название, перемотка, фильтры микса — плюс разделители и растяжки. Обложка одна в ряду — крупная.
+/// </summary>
 public static class FlyoutButtons
 {
+    public const string Cover = "cover";
+    public const string Title = "title";
+    public const string Seek = "seek";
+    public const string Chips = "chips";
     public const string Like = "like";
     public const string Pin = "pin";
     public const string Dislike = "dislike";
@@ -136,14 +167,66 @@ public static class FlyoutButtons
     public const string Clip = "clip";
     public const string Open = "open";
 
-    public const string DefaultText = "like,|,pin,|,dislike;volume,mix;shuffle,previous,play,next,repeat;copy,clip,open";
+    /// <summary>Части, которые сами занимают свободное место ряда, как растяжка.</summary>
+    public static bool Stretches(string id) => id is Title or Seek or Chips or ButtonLayout.Spacer;
+
+    /// <summary>Как плеер выглядел до конструктора.</summary>
+    public const string DefaultText =
+        "cover,title,like,|,pin,|,dislike;seek;volume,mix,~,shuffle,previous,play,next,repeat,~,copy,clip,open;chips";
 
     public static readonly ButtonSet Set = new(
-        [Like, Pin, Dislike, Volume, Mix, Shuffle, Previous, Play, Next, Repeat, Copy, Clip, Open], 4, DefaultText);
+        [Cover, Title, Seek, Chips, Like, Pin, Dislike, Volume, Mix, Shuffle, Previous, Play, Next, Repeat, Copy, Clip, Open],
+        4, DefaultText, Rows: true);
 
     public static ButtonLayout Parse(string? text) => ButtonLayout.Parse(Set, text);
-}
 
+    /// <summary>
+    /// Раскладка из настроек. Кто настраивал плеер до конструктора, получает свои кнопки в рядах: прежние четыре части
+    /// (у названия, слева, посередине, справа) и выключенные перемотку и фильтры.
+    /// </summary>
+    public static ButtonLayout From(AppSettings settings)
+    {
+        if (!string.IsNullOrWhiteSpace(settings.FlyoutRows))
+            return Parse(settings.FlyoutRows);
+        var old = (settings.FlyoutButtons ?? "").Split(';');
+        if (old.Length != 4)
+            return Parse(DefaultText);
+        var rows = new List<string> { Join(Cover, Title, old[0]) };
+        if (settings.FlyoutSeek)
+            rows.Add(Seek);
+        rows.Add(Join(old[1], ButtonLayout.Spacer, old[2], ButtonLayout.Spacer, old[3]));
+        if (settings.FlyoutChips)
+            rows.Add(Chips);
+        return Parse(string.Join(';', rows));
+    }
+
+    private static string Join(params string[] parts) => string.Join(',', parts.Where(p => p.Length > 0));
+
+    /// <summary>
+    /// Какие ячейки ряда стоят на общей «таблетке», как в прежнем плеере: «играть» и подряд идущие кнопки по обе стороны
+    /// до разделителя, растяжки, обложки или растягиваемой части. Без «играть» в ряду таблетки нет.
+    /// </summary>
+    public static (int Start, int End)? PillRange(IReadOnlyList<string> row)
+    {
+        var play = -1;
+        for (var i = 0; i < row.Count; i++)
+            if (row[i] == Play)
+                play = i;
+        if (play < 0)
+            return null;
+        static bool IsButton(string id) => id != Cover && id != ButtonLayout.Separator && !Stretches(id);
+        var (start, end) = (play, play);
+        while (start > 0 && IsButton(row[start - 1]))
+            start--;
+        while (end < row.Count - 1 && IsButton(row[end + 1]))
+            end++;
+        return (start, end);
+    }
+
+    /// <summary>Обложка одна в ряду (растяжки не в счёт) — крупная, во всю ширину.</summary>
+    public static bool IsBigCover(IReadOnlyList<string> row) =>
+        row.Contains(Cover) && row.All(id => id == Cover || id == ButtonLayout.Spacer);
+}
 /// <summary>
 /// Кнопки программы на сайте в окне: 0 — слева от кнопок плеера, 1 — справа от них, 2 — справа в панели перед кнопками сайта,
 /// 3 — верхняя панель сайта. Перемешать и повтор — кнопки самого сайта, их можно только переставить или убрать.

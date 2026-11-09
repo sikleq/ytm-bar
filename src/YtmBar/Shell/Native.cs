@@ -26,6 +26,9 @@ internal static partial class Native
 
     public const uint SwpNoActivate = 0x0010;
     public const uint SwpShowWindow = 0x0040;
+    public const uint SwpNoZOrder = 0x0004;
+    public const uint SwpFrameChanged = 0x0020;
+    public const long WsMaximize = 0x01000000;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Rect

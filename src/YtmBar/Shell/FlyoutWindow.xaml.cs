@@ -92,43 +92,94 @@ public partial class FlyoutWindow : Window
 
     private string? _layoutText;
     private int _chipCount;
+    private const double RowGap = 10;
+    private const double BigCoverHeight = 200;
+    private const double CoverSize = 56;
 
-    // Кнопки, перемотка и фильтры — как их расставили в редакторе во вкладке настроек.
+    // Ряды плеера — как их собрали в конструкторе во вкладке настроек: части берутся со «склада» (Parts) и раскладываются по рядам,
+    // что не попало ни в один ряд, возвращается на склад.
     private void ApplyLayout(AppSettings settings)
     {
-        SeekRow.Visibility = settings.FlyoutSeek ? Visibility.Visible : Visibility.Collapsed;
-        ChipsScroll.Visibility = settings.FlyoutChips && _chipCount > 0 ? Visibility.Visible : Visibility.Collapsed;
-        var layout = FlyoutButtons.Parse(settings.FlyoutButtons);
+        var layout = FlyoutButtons.From(settings);
         var text = layout.Format();
         if (text == _layoutText)
             return;
         _layoutText = text;
-        var buttons = new Dictionary<string, Button>
+        var parts = PartsById();
+        foreach (var part in parts.Values)
         {
-            [FlyoutButtons.Like] = LikeButton,
-            [FlyoutButtons.Pin] = PinButton,
-            [FlyoutButtons.Dislike] = DislikeButton,
-            [FlyoutButtons.Volume] = VolumeButton,
-            [FlyoutButtons.Mix] = MixButton,
-            [FlyoutButtons.Shuffle] = ShuffleButton,
-            [FlyoutButtons.Previous] = PreviousButton,
-            [FlyoutButtons.Play] = PlayPauseButton,
-            [FlyoutButtons.Next] = NextButton,
-            [FlyoutButtons.Repeat] = RepeatButton,
-            [FlyoutButtons.Copy] = CopyButton,
-            [FlyoutButtons.Clip] = ClipButton,
-            [FlyoutButtons.Open] = OpenButton,
-        };
-        Panel[] zones = [TopButtons, LeftButtons, CenterButtons, RightButtons];
-        foreach (var zone in zones)
-            zone.Children.Clear();
-        for (var z = 0; z < zones.Length; z++)
-            foreach (var id in layout.In(z))
-                zones[z].Children.Add(id == ButtonLayout.Separator ? NewSeparator() : buttons[id]);
-        // Пустая «таблетка» посередине не нужна.
-        CenterBlock.Visibility = CenterButtons.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (part.Parent is Panel panel)
+                panel.Children.Remove(part);
+            RowPanel.SetStretch(part, false);
+            RowPanel.SetInPill(part, false);
+        }
+        foreach (var row in Rows.Children.OfType<RowPanel>())
+            row.Children.Clear();
+        Rows.Children.Clear();
+        foreach (var ids in layout.Zones.Where(z => z.Count > 0))
+            Rows.Children.Add(BuildRow(ids, parts));
+        foreach (var part in parts.Values.Where(p => p.Parent is null))
+            Parts.Children.Add(part);
+        ShowChipsRow();
     }
 
+    private RowPanel BuildRow(IReadOnlyList<string> ids, Dictionary<string, FrameworkElement> parts)
+    {
+        var row = new RowPanel { Margin = new Thickness(0, Rows.Children.Count == 0 ? 0 : RowGap, 0, 0) };
+        row.SetResourceReference(RowPanel.PillBrushProperty, "Block");
+        var pill = FlyoutButtons.PillRange(ids);
+        var bigCover = FlyoutButtons.IsBigCover(ids);
+        for (var i = 0; i < ids.Count; i++)
+        {
+            var id = ids[i];
+            FrameworkElement cell = id switch
+            {
+                ButtonLayout.Separator => NewSeparator(),
+                ButtonLayout.Spacer => new Border { MinWidth = 8 },
+                _ => parts[id],
+            };
+            RowPanel.SetStretch(cell, FlyoutButtons.Stretches(id) || id == FlyoutButtons.Cover && bigCover);
+            RowPanel.SetInPill(cell, pill is { } p && i >= p.Start && i <= p.End);
+            if (id == FlyoutButtons.Cover)
+            {
+                CoverBox.Width = bigCover ? double.NaN : CoverSize;
+                CoverBox.Height = bigCover ? BigCoverHeight : CoverSize;
+            }
+            if (id == FlyoutButtons.Title)
+                TitleBlock.Margin = new Thickness(i > 0 && ids[i - 1] == FlyoutButtons.Cover ? 12 : 0, 0, 6, 0);
+            row.Children.Add(cell);
+        }
+        return row;
+    }
+
+    private Dictionary<string, FrameworkElement> PartsById() => new()
+    {
+        [FlyoutButtons.Cover] = CoverBox,
+        [FlyoutButtons.Title] = TitleBlock,
+        [FlyoutButtons.Seek] = SeekRow,
+        [FlyoutButtons.Chips] = ChipsScroll,
+        [FlyoutButtons.Like] = LikeButton,
+        [FlyoutButtons.Pin] = PinButton,
+        [FlyoutButtons.Dislike] = DislikeButton,
+        [FlyoutButtons.Volume] = VolumeButton,
+        [FlyoutButtons.Mix] = MixButton,
+        [FlyoutButtons.Shuffle] = ShuffleButton,
+        [FlyoutButtons.Previous] = PreviousButton,
+        [FlyoutButtons.Play] = PlayPauseButton,
+        [FlyoutButtons.Next] = NextButton,
+        [FlyoutButtons.Repeat] = RepeatButton,
+        [FlyoutButtons.Copy] = CopyButton,
+        [FlyoutButtons.Clip] = ClipButton,
+        [FlyoutButtons.Open] = OpenButton,
+    };
+
+    // Ряд, где одни фильтры, без фильтров у песни не занимает места.
+    private void ShowChipsRow()
+    {
+        ChipsScroll.Visibility = _chipCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (ChipsScroll.Parent is RowPanel row)
+            row.Visibility = row.Children.OfType<UIElement>().Any(c => c.Visibility == Visibility.Visible && c is not Border { Child: null }) ? Visibility.Visible : Visibility.Collapsed;
+    }
     private Border NewSeparator()
     {
         var separator = new Border { Width = 1, Height = 14, Margin = new Thickness(2, 0, 2, 0), Opacity = 0.45, VerticalAlignment = VerticalAlignment.Center };
@@ -352,7 +403,7 @@ public partial class FlyoutWindow : Window
             Chips.Items.Add(chip);
         }
         _chipCount = chips.Count;
-        ChipsScroll.Visibility = chips.Count > 0 && _settings.Current.FlyoutChips ? Visibility.Visible : Visibility.Collapsed;
+        ShowChipsRow();
     }
 
     private void SetCover(string url)
