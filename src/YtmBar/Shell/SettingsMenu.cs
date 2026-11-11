@@ -53,8 +53,9 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
                         new Entry("Стандартная", !current.GlassWidgets, () => settings.Update(s => s with { GlassWidgets = false })),
                     ]),
                     current.GlassWidgets
-                        ? new Entry("Стеклянная тема", Children: GlassBlockEntries(current))
+                        ? new Entry("Стеклянная тема", Children: GlassTabEntries(current))
                         : new Entry("Стандартная тема", Children: StandardEntries(current)),
+                    .. current.GlassWidgets ? [LavaGroup(current, underGlass: true)] : Array.Empty<Entry>(),
                 ], () => ButtonLayoutDrawings.Widget(settings, scene), Icon: "Icon.CallToAction"),
                 new SettingsSection("Всплывающий плеер", [], () => ButtonLayoutDrawings.Flyout(settings, scene), Icon: "Icon.PictureInPictureAlt"),
                 // Стекло окна работает только со стеклянной темой: со стандартной пункта нет.
@@ -87,13 +88,18 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
 
     /// <summary>
     /// Меню значка в трее: сверху песня и управление плеером (<paramref name="head"/>, текст «-» — разделитель),
-    /// ниже настройки подменю и общие пункты. То же тёмное меню, что у виджета.
+    /// ниже «Настройки» и общие пункты. То же тёмное меню, что у виджета.
     /// </summary>
-    public void ShowTrayMenu(IEnumerable<TrayItem> head) =>
-        Open(head.Select(h => h.Text == "-" ? Entry.Separator : new Entry(h.Text, Click: h.Click, Enabled: h.Enabled))
+    public void ShowTrayMenu(IEnumerable<TrayItem> head) => Open(TrayEntries(head));
+
+    public const string TraySettingsTitle = "Настройки";
+
+    /// <summary>Пункты меню трея. «Настройки» сразу открывают вкладку настроек, без подменю (просьба владельца 11.11.2026).</summary>
+    public IEnumerable<SettingsEntry> TrayEntries(IEnumerable<TrayItem> head) =>
+        head.Select(h => h.Text == "-" ? Entry.Separator : new Entry(h.Text, Click: h.Click, Enabled: h.Enabled))
             .Append(Entry.Separator)
-            .Append(new Entry("Настройки", Children: SettingsEntries().ToList()))
-            .Concat(Footer().Skip(1)));
+            .Append(new Entry(TraySettingsTitle, Click: showSettings))
+            .Concat(Footer().Skip(1));
 
     private IEnumerable<Entry> Footer() =>
     [
@@ -177,17 +183,18 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
 
     // Во вкладке: стиль выбирают плитки, «Уменьшить» — кнопка в углу рисунка (BarsEditor). Размеры вместе, звук и эффекты вместе
     // (просьба владельца 09.11.2026). В меню по правому щелчку — прежний порядок.
-    private IReadOnlyList<SettingsEntry> BarsViewEntries(AppSettings current) =>
+    private IReadOnlyList<SettingsEntry> BarsViewEntries(AppSettings current)
+    {
+        var width = Group("Ширина блока", current.BarsWidth, (s, v) => s with { BarsWidth = v },
+            (BarsWidth.Narrow, "Узкий"),
+            (BarsWidth.Medium, "Средний"),
+            (BarsWidth.Wide, "Широкий"));
+        if (current.BarsMode == BarsMode.Lava)
+            return [LavaGroup(current, underGlass: false), new Entry("Размер", Children: [width]), PlacementGroup(current.BarsPlacement)];
+        return
         [
             ColorGroup(current.BarsPalette),
-            new Entry("Размер", Children:
-            [
-                Group("Ширина блока", current.BarsWidth, (s, v) => s with { BarsWidth = v },
-                    (BarsWidth.Narrow, "Узкий"),
-                    (BarsWidth.Medium, "Средний"),
-                    (BarsWidth.Wide, "Широкий")),
-                ThicknessGroup(current.BarsThickness),
-            ]),
+            new Entry("Размер", Children: [width, ThicknessGroup(current.BarsThickness)]),
             new Entry("Звук и эффекты", Children:
             [
                 SensitivityGroup(current.BarsSensitivity),
@@ -196,6 +203,60 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
             ]),
             PlacementGroup(current.BarsPlacement),
         ];
+    }
+
+    public const string LavaTitle = "Лава";
+    public const string LavaColorsTitle = "Цвет лавы";
+    public const string LavaSpeedTitle = "Скорость";
+
+    /// <summary>
+    /// Лава: готовая лампа или свои цвета шариков, воды и фона, скорость. Под стеклом ещё «насколько видна» и движение;
+    /// у визуализатора «Лава» эти два пункта не нужны: лава там во весь блок и движется, пока играет музыка.
+    /// </summary>
+    private Entry LavaGroup(AppSettings current, bool underGlass)
+    {
+        var entries = new List<Entry>();
+        if (underGlass)
+        {
+            entries.Add(Group("Насколько видна", current.GlassTint, (s, v) => s with { GlassTint = v },
+                (TintLevel.Off, "Выключена"),
+                (TintLevel.Weak, "Слабо"),
+                (TintLevel.Medium, "Средне"),
+                (TintLevel.Strong, "Ярко")));
+        }
+        entries.Add(new Entry(LavaColorsTitle, Choice: true, Children: LavaPalettes.Choices
+            .Select(c => new Entry(c.Text, current.LavaPalette == c.Palette,
+                () => settings.Update(s => s with { LavaPalette = c.Palette }), Swatch: LavaSwatch(current, c.Palette)))
+            .ToList()));
+        if (current.LavaPalette == LavaPalette.Custom)
+        {
+            var custom = LavaPalettes.Custom(current);
+            entries.Add(new Entry("Шарики", Color: custom.Wax, PickColor: c => settings.Update(s => s with { LavaWax = c.ToHex() })));
+            entries.Add(new Entry("Вода", Color: custom.Liquid, PickColor: c => settings.Update(s => s with { LavaLiquid = c.ToHex() })));
+            entries.Add(new Entry("Фон", Color: custom.Background, PickColor: c => settings.Update(s => s with { LavaBackground = c.ToHex() })));
+        }
+        entries.Add(new Entry(LavaSpeedTitle, Slider: new SettingsSlider(LavaPalettes.MinSpeed, LavaPalettes.MaxSpeed,
+            LavaPalettes.Speed(current), 0.05, SpeedText, v => settings.Update(s => s with { LavaSpeed = Math.Round(v, 2) }))));
+        if (underGlass)
+            entries.Add(Toggle("Движется, пока играет музыка", current.GlassMotion, s => s with { GlassMotion = !s.GlassMotion }));
+        return new Entry(LavaTitle, Children: entries);
+    }
+
+    // Образец лампы: шарик воска на воде, сверху фон. «Из обложки» — в цветах песни, что играет сейчас: в постоянных цветах
+    // владелец его не узнал и спрашивал настройку «под цвет обложки» (11.11.2026).
+    private IReadOnlyList<Rgb> LavaSwatch(AppSettings current, LavaPalette palette)
+    {
+        var colors = palette switch
+        {
+            LavaPalette.Custom => LavaPalettes.Custom(current),
+            LavaPalette.Cover => LavaPalettes.FromCover(scene.Look()?.CoverColors ?? []),
+            _ => LavaPalettes.Preset(palette),
+        };
+        return [colors.Wax, colors.Liquid, colors.Background];
+    }
+
+    public static string SpeedText(double speed) =>
+        "×" + speed.ToString("0.##", System.Globalization.CultureInfo.GetCultureInfo("ru-RU"));
 
     private Entry ThicknessGroup(BarsThickness current) =>
         Group("Толщина полос", current, (s, v) => s with { BarsThickness = v },
@@ -227,6 +288,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         (BarsMode.Scope, "Осциллограф"),
         (BarsMode.Glow, "Огни"),
         (BarsMode.Sparks, "Искры"),
+        (BarsMode.Lava, "Лава"),
     ];
 
     private Entry StyleGroup(BarsMode current)
@@ -246,9 +308,20 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         new Entry("Настроить стандартную", Children: StandardEntries(current)),
     ]);
 
+    // Меню по правому щелчку: стекло и лава под ним одним списком (во вкладке лава — своей карточкой).
     private IReadOnlyList<SettingsEntry> GlassBlockEntries(AppSettings current) =>
     [
-        TintGroup(current.GlassTint, (s, v) => s with { GlassTint = v }),
+        Group("Лава под стеклом", current.GlassTint, (s, v) => s with { GlassTint = v },
+            (TintLevel.Off, "Выключена"),
+            (TintLevel.Weak, "Слабо"),
+            (TintLevel.Medium, "Средне"),
+            (TintLevel.Strong, "Ярко")),
+        .. GlassTabEntries(current),
+        Toggle("Лава движется, пока играет музыка", current.GlassMotion, s => s with { GlassMotion = !s.GlassMotion }),
+    ];
+
+    private IReadOnlyList<SettingsEntry> GlassTabEntries(AppSettings current) =>
+    [
         Group("Толщина стекла", current.GlassFill, (s, v) => s with { GlassFill = v },
             (FillLevel.Light, "Тонкое"),
             (FillLevel.Medium, "Среднее"),
@@ -256,7 +329,6 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         CornersGroup(current.GlassCorners, (s, v) => s with { GlassCorners = v }),
         Toggle("Блик", current.GlassSheen, s => s with { GlassSheen = !s.GlassSheen }),
         Toggle("Светлый контур", current.GlassEdge, s => s with { GlassEdge = !s.GlassEdge }),
-        Toggle("Цвет перетекает, пока играет музыка", current.GlassMotion, s => s with { GlassMotion = !s.GlassMotion }),
     ];
 
     // Меню по правому щелчку: всё про стекло одним списком.
@@ -349,7 +421,8 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
 /// <summary>Пункт настроек. С <c>Choice</c> — выбор одного из вариантов; с <c>Checked</c> — переключатель; иначе действие.</summary>
 public sealed record SettingsEntry(string Text, bool? Checked = null, Action? Click = null, IReadOnlyList<SettingsEntry>? Children = null,
     bool Enabled = true, bool Choice = false, Func<FrameworkElement?>? Preview = null,
-    string? Value = null, Action<string>? Capture = null)
+    string? Value = null, Action<string>? Capture = null,
+    IReadOnlyList<Rgb>? Swatch = null, Rgb? Color = null, Action<Rgb>? PickColor = null, SettingsSlider? Slider = null)
 {
     /// <summary>Пункт-сочетание клавиш: <c>Value</c> — текущее («» — нет), <c>Capture</c> — записать новое.</summary>
     public bool IsHotkey => Capture is not null;
@@ -368,6 +441,9 @@ public sealed record SettingsSection(string Title, IReadOnlyList<SettingsEntry> 
     /// <summary>Пункты раздела вместе с пунктами его частей.</summary>
     public IEnumerable<SettingsEntry> AllEntries => Entries.Concat((Parts ?? []).SelectMany(p => p.AllEntries));
 }
+
+/// <summary>Ползунок во вкладке: границы, шаг, текст значения и запись выбранного (когда ползунок отпустили).</summary>
+public sealed record SettingsSlider(double Min, double Max, double Value, double Step, Func<double, string> Format, Action<double> Set);
 
 /// <summary>Таймер сна для меню: сам таймер и песня, которая играет сейчас.</summary>
 public sealed record SleepControl(SleepTimer Timer, Func<string> VideoId);

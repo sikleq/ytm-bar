@@ -8,6 +8,7 @@ public sealed class DesignTemplatesTests
 {
     [Theory]
     [InlineData("Menus.xaml", "SettingsSegment")]
+    [InlineData("Menus.xaml", "SettingsSwatch")]
     [InlineData("Menus.xaml", "SettingsToggleChip")]
     [InlineData("Menus.xaml", "StageButton")]
     [InlineData("Menus.xaml", "SettingsTab")]

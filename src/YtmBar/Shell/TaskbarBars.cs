@@ -62,6 +62,14 @@ public sealed class TaskbarBars : TaskbarChildWindow
     private readonly Border _reactionFlash = new() { Margin = new Thickness(0, 4, 0, 4), Opacity = 0, IsHitTestVisible = false };
     private readonly BarsVisualizer _visualizer = new() { Height = 22, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _block;
+    // Под полосками своя лава: картинка ровно в пиксели блока, без растяжения (растянутая картинка в кисти блока стоила треть ядра:
+    // окно полосок перерисовывается 60 раз в секунду). Шарики подпрыгивают под бас (просьба владельца 11.11.2026).
+    private readonly Image _lavaLayer = new() { IsHitTestVisible = false, Stretch = Stretch.Fill };
+    private readonly Border _lavaClip = new() { IsHitTestVisible = false };
+    private readonly Grid _blockBody = new();
+    private UIElement? _content;
+    private double? _lavaOpacity;
+    private LavaSurface? _lava;
     private readonly Canvas _glyph;
     private readonly List<Path> _glyphBars;
     private readonly Canvas _pauseBadge;
@@ -99,10 +107,18 @@ public sealed class TaskbarBars : TaskbarChildWindow
         _block = new Border
         {
             Margin = new Thickness(0, 4, 0, 4),
-            Padding = new Thickness(BlockPaddingDip, 0, BlockPaddingDip, 0),
             CornerRadius = new CornerRadius(6),
-            Child = _visualizer,
+            Child = _blockBody,
         };
+        _visualizer.Margin = new Thickness(BlockPaddingDip, 0, BlockPaddingDip, 0);
+        _lavaClip.Child = _lavaLayer;
+        RenderOptions.SetBitmapScalingMode(_lavaLayer, BitmapScalingMode.NearestNeighbor);
+        _blockBody.Children.Add(_lavaClip);
+        _blockBody.Children.Add(_visualizer);
+        _content = _visualizer;
+        _lavaClip.SizeChanged += (_, _) => FitLavaLayer();
+        _visualizer.Stepped += () => _lava?.Advance();
+        IsVisibleChanged += (_, _) => FitLavaLayer();
         _reaction.Child = new Canvas { Width = 960, Height = 960, Children = { _reactionIcon } };
         _reaction.RenderTransform = new TransformGroup { Children = { _reactionScale, _reactionMove } };
         _reactionRing.RenderTransform = _reactionRingScale;
@@ -146,7 +162,7 @@ public sealed class TaskbarBars : TaskbarChildWindow
         // Владелец за секунду эффекта не замечал (01.11.2026): дольше, крупнее, блок вспыхивает цветом, сердце бьётся дважды.
         _reactionFlash.Background = _reactionIcon.Fill;
         var motion = SystemParameters.ClientAreaAnimation;
-        if (_block.Child is UIElement content)
+        if (_content is { } content)
             content.BeginAnimation(OpacityProperty, Timeline((0, 1, null), (140, 0.12, EaseOut), (1950, 0.12, null), (2200, 1, EaseIn)));
         _reactionFlash.BeginAnimation(OpacityProperty, liked
             ? Timeline((0, 0, null), (120, 0.4, EaseOut), (650, 0.16, EaseIn), (800, 0.34, EaseOut), (1400, 0.1, EaseIn), (2200, 0, EaseIn))
@@ -249,6 +265,8 @@ public sealed class TaskbarBars : TaskbarChildWindow
             _visualizer.Playing = value;
             _playing = value;
             UpdatePauseLook();
+            if (_lava is not null)
+                _lava.Running = value && _settings.GlassMotion && IsVisible && _lavaOpacity is not null;
         }
     }
 
@@ -267,29 +285,83 @@ public sealed class TaskbarBars : TaskbarChildWindow
         var visualizer = new BarsVisualizer { Height = 22, VerticalAlignment = VerticalAlignment.Center, Audio = _audio };
         Paint(visualizer, mode);
         visualizer.Playing = true;
+        var block = new Border
+        {
+            Width = WidthDip(_settings.BarsWidth, collapsed: false),
+            Height = 40,
+            CornerRadius = _block.CornerRadius,
+            BorderThickness = _block.BorderThickness,
+            BorderBrush = _block.BorderBrush,
+            Background = _blockBrush,
+            Child = visualizer,
+        };
+        Inset(visualizer, block, mode, _blockRadius);
         return new Border
         {
             Background = PreviewBackdrop,
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(6, 2, 6, 2),
-            Child = new Border
-            {
-                Width = WidthDip(_settings.BarsWidth, collapsed: false),
-                Height = 40,
-                CornerRadius = _block.CornerRadius,
-                BorderThickness = _block.BorderThickness,
-                BorderBrush = _block.BorderBrush,
-                Background = _blockBrush,
-                Padding = new Thickness(BlockPaddingDip, 0, BlockPaddingDip, 0),
-                Child = visualizer,
-            },
+            Child = block,
         };
     }
+
+    private double _blockRadius = 6;
+
+    // Своя лампа под размер блока в пикселях экрана: ширина лампы — по пропорциям блока, цвета и скорость — как у лампы виджета.
+    private void FitLavaLayer()
+    {
+        var width = _lavaClip.ActualWidth;
+        var height = _lavaClip.ActualHeight;
+        if (_lavaOpacity is not { } opacity || width < 1 || height < 1)
+        {
+            StopLava();
+            _lavaLayer.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var corner = _lavaClip.Tag is double c ? c : 0;
+        var scale = VisualTreeHelper.GetDpi(_lavaClip).DpiScaleY;
+        var density = height * scale / LavaSim.Height;
+        var pixelWidth = (int)Math.Round(width * scale);
+        if (_lava is null || Math.Abs(_lava.Bitmap.PixelWidth - pixelWidth) > 1 || Math.Abs(_lava.Bitmap.PixelHeight - height * scale) > 1)
+        {
+            StopLava();
+            _lava = new LavaSurface(width * LavaSim.Height / height, density, seed: 5) { Beat = () => _visualizer.Beat, Follows = true };
+            _lava.Show(_lavaLayer);
+        }
+        // Прозрачность и углы — в самих пикселях: без отдельного слоя окну дешевле перерисовываться 60 раз в секунду.
+        _lava.Shape(opacity, corner * scale);
+        _lavaLayer.Visibility = Visibility.Visible;
+        var widget = LavaSurface.Widget;
+        _lava.Speed = widget.Speed;
+        _lava.SetColors(widget.Colors);
+        _lava.Running = _playing && _settings.GlassMotion && IsVisible;
+    }
+
+    private void StopLava()
+    {
+        if (_lava is not null)
+            _lava.Running = false;
+    }
+
+    // Лава — во весь блок, с его углами; полоскам нужны поля по бокам и высота 22. null — свёрнутая кнопка.
+    private static void Inset(BarsVisualizer visualizer, Border block, BarsMode? mode, double radius)
+    {
+        var lava = mode == BarsMode.Lava;
+        // Поля у полосок, а не у блока: слой лавы под ними занимает весь блок.
+        block.Padding = new Thickness(0);
+        visualizer.Margin = mode is null || lava ? new Thickness(0) : new Thickness(BlockPaddingDip, 0, BlockPaddingDip, 0);
+        visualizer.Height = lava ? double.NaN : VisualizerHeight;
+        visualizer.VerticalAlignment = lava ? VerticalAlignment.Stretch : VerticalAlignment.Center;
+        visualizer.LavaCorner = Math.Max(0, radius - block.BorderThickness.Left);
+    }
+
+    private const double VisualizerHeight = 22;
 
     // Иначе таймер кадров погибшего окна крутился бы вечно и вместе с новым читал общий звук (аудит 31.10.2026).
     protected override void Release()
     {
         _visualizer.Stop();
+        StopLava();
         foreach (var bar in _glyphBars)
             ((ScaleTransform)bar.RenderTransform).BeginAnimation(ScaleTransform.ScaleYProperty, null);
     }
@@ -304,12 +376,20 @@ public sealed class TaskbarBars : TaskbarChildWindow
         _ink = ink;
         _collapsedGlyph.Background = GlyphGlow(ink == Colors.White ? Color.FromArgb(0x66, 0, 0, 0) : Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF));
         // Почти прозрачный фон блока тоже ловит мышь: прозрачные пиксели прозрачного окна её пропускают.
-        _blockBrush = look.Block;
-        _hoverBrush = look.BlockHover;
         _collapsed = settings.BarsCollapsed;
-        _block.Background = _block.IsMouseOver ? look.BlockHover : look.Block;
-        _block.Padding = _collapsed ? new Thickness(0) : new Thickness(BlockPaddingDip, 0, BlockPaddingDip, 0);
-        _block.Child = _collapsed ? _collapsedGlyph : _visualizer;
+        // Стекло блока без лавы; лава — отдельным слоем под полосками (у стиля «Лава» своя, во весь блок).
+        (_blockBrush, _hoverBrush) = look.Plain;
+        _block.Background = _block.IsMouseOver ? _hoverBrush : _blockBrush;
+        _blockRadius = look.Theme.Radius;
+        Inset(_visualizer, _block, _collapsed ? null : settings.BarsMode, _blockRadius);
+        _lavaOpacity = !_collapsed && settings.BarsMode == BarsMode.Lava ? null : look.Lava;        var corner = Math.Max(0, _blockRadius - _block.BorderThickness.Left);
+        _lavaClip.Tag = corner;
+        FitLavaLayer();
+        _content = _collapsed ? _collapsedGlyph : _visualizer;
+        _blockBody.Children.Clear();
+        _blockBody.Children.Add(_lavaClip);
+        _blockBody.Children.Add(_content);
+        _block.Child = _blockBody;
         _block.ToolTip = _collapsed ? "Вернуть размер визуализатора" : "Уменьшить визуализатор";
         UpdatePauseLook();
         ApplyColors();
@@ -319,7 +399,7 @@ public sealed class TaskbarBars : TaskbarChildWindow
     public void SetCoverColors(IReadOnlyList<Rgb> colors)
     {
         _coverColors = colors;
-        if (_settings.BarsPalette == BarsPalette.Cover)
+        if (_settings.BarsPalette == BarsPalette.Cover || _settings is { BarsMode: BarsMode.Lava, LavaPalette: LavaPalette.Cover })
             ApplyColors();
     }
 
@@ -328,6 +408,7 @@ public sealed class TaskbarBars : TaskbarChildWindow
     private void Paint(BarsVisualizer visualizer, BarsMode mode)
     {
         visualizer.SetOptions(BarsOptions.From(_settings));
+        visualizer.SetLava(LavaPalettes.For(_settings, _coverColors), LavaPalettes.Speed(_settings));
         // Обложка серая или ещё не загрузилась: запасной цвет.
         var colors = _settings.BarsPalette switch
         {

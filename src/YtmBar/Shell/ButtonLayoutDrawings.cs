@@ -103,7 +103,7 @@ public static class ButtonLayoutDrawings
         var light = SystemTheme.IsTaskbarLight();
         var ink = Ink(light);
         var theme = BlockTheme.From(settings);
-        var look = scene.Look() ?? BlockLook.Create(theme, [], ink, playing: false);
+        var look = scene.Look() ?? BlockLook.Create(theme, [], ink);
         var state = scene.State();
         var compact = scene.WidgetCompact();
         var panel = new StackPanel();
@@ -126,6 +126,8 @@ public static class ButtonLayoutDrawings
             stage.Children.Add(Taskbar(light, WithVolume(e, WidgetBody(e, state, look, compact, hovered: true), look)));
         }
         panel.Children.Add(e.Scene(stage, id => WidgetFace(e, id, inline: false, state.Playing), light ? LightTaskbar : DarkTaskbar));
+        // Лава в рисунке — под форму каждого блока, как на панели.
+        look.FitAll(panel);
         return panel;
     }
 

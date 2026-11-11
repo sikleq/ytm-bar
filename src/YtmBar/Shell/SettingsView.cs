@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using YtmBar.Core;
+using Forms = System.Windows.Forms;
 
 namespace YtmBar.Shell;
 
@@ -280,7 +281,25 @@ public sealed class SettingsView : UserControl
             if (entry is { Choice: true, Children: { } options })
             {
                 run = null;
-                tiles.Add(Tile(entry.Text, Segmented(options)));
+                tiles.Add(Tile(entry.Text, options.All(o => o.Swatch is not null) ? Swatches(options) : Segmented(options)));
+                continue;
+            }
+            // Свои цвета подряд — одна плитка: кнопки рядом, на каждой образец и название.
+            if (entry is { PickColor: { } pick, Color: { } color })
+            {
+                if (run is null || runKind != ColorRun)
+                {
+                    run = new WrapPanel();
+                    runKind = ColorRun;
+                    tiles.Add(Tile(CustomColorsTitle, run));
+                }
+                run.Children.Add(ColorButton(entry.Text, color, pick));
+                continue;
+            }
+            if (entry.Slider is { } slider)
+            {
+                run = null;
+                tiles.Add(Tile(entry.Text, SliderRow(entry.Text, slider)));
                 continue;
             }
             if (entry.IsHotkey)
@@ -300,6 +319,9 @@ public sealed class SettingsView : UserControl
         }
         return tiles;
     }
+
+    private const int ColorRun = 3;
+    private const string CustomColorsTitle = "Свои цвета";
 
     private StackPanel Tile(string? title, FrameworkElement body)
     {
@@ -406,6 +428,139 @@ public sealed class SettingsView : UserControl
             Child = row,
         };
     }
+
+    // Выбор цвета — круглые образцы с названием в подсказке (лава: шарик воска на воде, сверху фон); название выбранного — под ними.
+    private StackPanel Swatches(IReadOnlyList<SettingsEntry> options)
+    {
+        var row = new WrapPanel();
+        foreach (var option in options)
+        {
+            var swatch = new ToggleButton
+            {
+                IsChecked = option.Checked == true,
+                Style = (Style)FindResource("SettingsSwatch"),
+                ToolTip = option.Text,
+                Content = SwatchDrawing(option.Swatch!),
+            };
+            System.Windows.Automation.AutomationProperties.SetName(swatch, option.Text);
+            OnToggled(swatch, () => Invoke(option));
+            row.Children.Add(swatch);
+        }
+        var chosen = new TextBlock
+        {
+            Text = options.FirstOrDefault(o => o.Checked == true)?.Text ?? "",
+            FontSize = UiScale.Small,
+            Foreground = (Brush)FindResource("MenuTextSubtle"),
+            Margin = new Thickness(2, 0, 0, 0),
+        };
+        return new StackPanel { Children = { row, chosen } };
+    }
+
+    // Первый цвет — шарик внизу, второй — вода, третий — фон сверху.
+    private static Grid SwatchDrawing(IReadOnlyList<Rgb> colors)
+    {
+        Brush Paint(int i) => new SolidColorBrush(Wpf(colors[Math.Min(i, colors.Count - 1)]));
+        var water = new LinearGradientBrush(
+            [new GradientStop(Wpf(colors[Math.Min(2, colors.Count - 1)]), 0), new GradientStop(Wpf(colors[Math.Min(1, colors.Count - 1)]), 0.75)],
+            new Point(0, 0), new Point(0, 1));
+        return new Grid
+        {
+            Width = 28,
+            Height = 28,
+            Children =
+            {
+                new Ellipse { Fill = water },
+                new Ellipse { Fill = Paint(0), Width = 13, Height = 11, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 3) },
+                new Ellipse { Stroke = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), StrokeThickness = 1 },
+            },
+        };
+    }
+
+    // Свой цвет: образец и код цвета; щелчок открывает выбор цвета Windows.
+    private Button ColorButton(string title, Rgb color, Action<Rgb> pick)
+    {
+        var button = new Button
+        {
+            Style = (Style)FindResource("DarkButton"),
+            Margin = new Thickness(0, 0, 6, 6),
+            ToolTip = $"#{color.ToHex()}, выбрать цвет",
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children =
+                {
+                    new Ellipse
+                    {
+                        Width = 16,
+                        Height = 16,
+                        Fill = new SolidColorBrush(Wpf(color)),
+                        Stroke = new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF)),
+                        Margin = new Thickness(0, 0, 8, 0),
+                    },
+                    new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center },
+                },
+            },
+        };
+        System.Windows.Automation.AutomationProperties.SetName(button, title);
+        button.Click += (_, _) =>
+        {
+            using var dialog = new Forms.ColorDialog
+            {
+                FullOpen = true,
+                AnyColor = true,
+                Color = System.Drawing.Color.FromArgb(color.R, color.G, color.B),
+            };
+            if (dialog.ShowDialog() != Forms.DialogResult.OK)
+                return;
+            pick(new Rgb(dialog.Color.R, dialog.Color.G, dialog.Color.B));
+            Dispatcher.BeginInvoke(Refresh);
+        };
+        return button;
+    }
+
+    private const double SliderWidth = 240;
+
+    // Ползунок и значение рядом. Значение записывается, когда ползунок отпустили: запись перестраивает вкладку,
+    // и ползунок под мышью пропал бы посреди движения.
+    private StackPanel SliderRow(string title, SettingsSlider spec)
+    {
+        var value = new TextBlock
+        {
+            Text = spec.Format(spec.Value),
+            MinWidth = 44,
+            Margin = new Thickness(12, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var slider = new Slider
+        {
+            Minimum = spec.Min,
+            Maximum = spec.Max,
+            Value = spec.Value,
+            SmallChange = spec.Step,
+            LargeChange = spec.Step * 5,
+            TickFrequency = spec.Step,
+            IsSnapToTickEnabled = true,
+            Focusable = true,
+            Width = SliderWidth,
+            Style = (Style)FindResource("ThinSlider"),
+        };
+        System.Windows.Automation.AutomationProperties.SetName(slider, title);
+        // Цвета тонкого ползунка берутся из ресурсов места, где он стоит: во вкладке — дорожка и фиолетовая заливка.
+        slider.Resources["Track"] = new SolidColorBrush(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF));
+        slider.Resources["Fg"] = FindResource("MenuAccent");
+        slider.ValueChanged += (_, e) => value.Text = spec.Format(e.NewValue);
+        void Commit()
+        {
+            if (Math.Abs(slider.Value - spec.Value) > spec.Step / 2)
+                spec.Set(slider.Value);
+        }
+        slider.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler((_, _) => Commit()));
+        slider.PreviewMouseLeftButtonUp += (_, _) => Dispatcher.BeginInvoke(Commit);
+        slider.KeyUp += (_, _) => Commit();
+        return new StackPanel { Orientation = Orientation.Horizontal, Children = { slider, value } };
+    }
+
+    private static Color Wpf(Rgb c) => Color.FromRgb(c.R, c.G, c.B);
 
     // Вкл/выкл — «таблетка» с кружком (SettingsToggleChip): переключатели-ползунки владелец просил убрать.
     private ToggleButton TogglePill(SettingsEntry entry, bool isChecked)

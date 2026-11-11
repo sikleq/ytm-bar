@@ -75,6 +75,7 @@ public partial class App : Application
         _settings.Changed += OnSettingsChanged;
 
         _window = new MainWindow();
+        PerfProbe.Start(_window);
         var menu = new SettingsMenu(_settings, ShowMainWindow, ExitApp, () => BarsColorsWindow.Edit(_settings),
             ToggleHistory, ShowSettingsPage, OpenDataFolder, mode => _taskbar?.BarsPreview(mode),
             new EditorScene(() => _player?.State ?? PlayerState.Empty, () => _taskbar?.CurrentLook, () => _taskbar?.WidgetCompact ?? true),
@@ -106,6 +107,7 @@ public partial class App : Application
             player.StateChanged += (_, state) =>
             {
                 RememberSession(state);
+                RememberMuted(state);
                 _history.Observe(state, DateTime.Now);
                 CheckSleep();
             };
@@ -245,10 +247,17 @@ public partial class App : Application
         if (!_restored && _settings.Current.LastSession is { IsValid: true } last)
         {
             _restored = true;
-            await _player.RestoreAsync(last, _startArgs.Contains(ResumePlayingArgument), _startArgs.Contains(ResumeMutedArgument));
+            await _player.RestoreAsync(last, _startArgs.Contains(ResumePlayingArgument),
+                _startArgs.Contains(ResumeMutedArgument) || _settings.Current.LastMuted);
         }
         _restored = true;
         _restoreAsked = true;
+    }
+
+    private void RememberMuted(PlayerState state)
+    {
+        if (_settings is { } settings && AppSettings.ShouldRememberMuted(state, settings.Current.LastMuted, _restoreAsked))
+            settings.SaveQuietly(s => s with { LastMuted = state.Muted });
     }
 
     private void RememberSession(PlayerState state)

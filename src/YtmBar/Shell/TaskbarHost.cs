@@ -50,7 +50,7 @@ public sealed class TaskbarHost
     private string _lastProblem = "";
     private IReadOnlyList<Rgb> _coverColors = [];
     private BlockLook? _look;
-    private (BlockTheme, Color, IReadOnlyList<Rgb>, bool) _lookKey;
+    private (BlockTheme, Color, IReadOnlyList<Rgb>) _lookKey;
 
     public TaskbarHost(TaskbarParts parts, SettingsService settings)
     {
@@ -122,6 +122,7 @@ public sealed class TaskbarHost
     public void Close()
     {
         _timer.Stop();
+        LavaSurface.Widget.Running = false;
         _audio?.Dispose();
         _widget.Close();
         _bars.Close();
@@ -173,8 +174,8 @@ public sealed class TaskbarHost
         var hadTrack = _state.HasTrack;
         var wasPlaying = _state.Playing;
         _state = state;
-        if (state.Playing != wasPlaying && _look is { Theme.Motion: true })
-            ApplyTint();
+        if (state.Playing != wasPlaying)
+            LavaSurface.Widget.Running = LavaMoves(_lookFor);
         _widget.Apply(state);
         _bars.Playing = state.Playing;
         if (state.HasTrack != hadTrack)
@@ -358,7 +359,7 @@ public sealed class TaskbarHost
         var light = SystemTheme.IsTaskbarLight();
         var settings = _settings.Current;
         // Позиция песни сохраняется раз в 15 с: на вид она не влияет, а кисти и ресурсы окна пересоздавались бы.
-        if (_lightTheme == light && _lookFor is { } shown && shown with { LastSession = null } == settings with { LastSession = null })
+        if (_lightTheme == light && _lookFor is { } shown && shown with { LastSession = null, LastMuted = false } == settings with { LastSession = null, LastMuted = false })
             return;
         _lightTheme = light;
         _lookFor = settings;
@@ -374,18 +375,27 @@ public sealed class TaskbarHost
         // Настройки меняются и без отношения к виду: позиция песни сохраняется в них раз в 15 с. Вид создаётся заново только
         // при настоящей смене, иначе цвет прыгал бы при каждом сохранении.
         var theme = BlockTheme.From(settings);
-        var key = (theme, ink, _coverColors, theme.Motion && _state.Playing);
+        var key = (theme, ink, _coverColors);
         if (_look is null || key != _lookKey)
         {
-            _look?.StopMotion();
-            _look = BlockLook.Create(theme, _coverColors, ink, _state.Playing, _look);
+            _look = BlockLook.Create(theme, _coverColors, ink);
             _lookKey = key;
         }
+        // Цвета и скорость лавы на вид блоков не влияют: лампа одна, её картинка просто меняется.
+        var lava = LavaSurface.Widget;
+        lava.Speed = LavaPalettes.Speed(settings);
+        lava.SetColors(LavaPalettes.For(settings, _coverColors));
+        lava.Running = LavaMoves(settings);
         var look = _look;
         _widget.ApplyBlockLook(look);
         _bars.ApplyLook(settings, ink, look);
         _volume.ApplyLook(ink, look);
     }
+
+    // Лава движется под стеклом, пока играет музыка; на паузе стоит (или выключена совсем).
+    private bool LavaMoves(AppSettings? settings) =>
+        settings is not null && _state.Playing && BlockTheme.From(settings) is { Glass: true, Motion: true } theme
+        && BlockLook.LavaOpacity(theme.Tint) is not null;
 
     // Новая обложка: блоки меняют оттенок. Пока вид не применён ни разу, это сделает ближайший ApplyLook.
     private void ApplyTint()

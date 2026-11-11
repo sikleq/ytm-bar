@@ -155,6 +155,12 @@ public partial class TaskbarWidget : TaskbarChildWindow
         var edge = new Thickness(look.Edge is null ? 0 : 1);
         foreach (var block in new[] { Info, ControlsBlock })
         {
+            // Свой размер у каждого блока: лава под стеклом не растягивается (BlockLook.ForAspect).
+            look.Fit(block, (fill, hover) =>
+            {
+                block.Resources["Block"] = fill;
+                block.Resources["BlockHover"] = hover;
+            });
             block.CornerRadius = radius;
             block.BorderThickness = edge;
             block.BorderBrush = look.Edge;

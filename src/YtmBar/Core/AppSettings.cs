@@ -35,6 +35,8 @@ public enum BarsMode
     Glow,
     /// <summary>Искры взлетают с полос и гаснут.</summary>
     Sparks,
+    /// <summary>Лавовая лампа во весь блок (<see cref="LavaSim"/>); на звук не отвечает, цвета — из настроек лавы.</summary>
+    Lava,
 }
 
 public enum BarsThickness
@@ -153,6 +155,19 @@ public sealed record AppSettings
     /// <summary>Цвет обложки медленно перетекает внутри стекла, пока играет музыка.</summary>
     public bool GlassMotion { get; init; } = true;
 
+    /// <summary>Цвета лавы в стекле и в визуализаторе «Лава» (<see cref="LavaPalettes"/>).</summary>
+    public LavaPalette LavaPalette { get; init; } = LavaPalette.Cover;
+
+    /// <summary>Свои цвета лавы, «RRGGBB»: шарики (воск), вода и фон сверху.</summary>
+    public string LavaWax { get; init; } = "FF8A1F";
+
+    public string LavaLiquid { get; init; } = "2C4ED6";
+
+    public string LavaBackground { get; init; } = "070C1D";
+
+    /// <summary>Скорость лавы, 1 — как в наброске; от <see cref="LavaPalettes.MinSpeed"/> до <see cref="LavaPalettes.MaxSpeed"/>.</summary>
+    public double LavaSpeed { get; init; } = 1;
+
     /// <summary>Стеклянная тема и в окне программы: размытая обложка за полупрозрачными панелями сайта.</summary>
     public bool GlassPage { get; init; } = true;
 
@@ -184,6 +199,16 @@ public sealed record AppSettings
     public bool ShowVolumeBlock { get; init; } = true;
 
     public LastSession? LastSession { get; init; }
+
+    /// <summary>
+    /// Звук был выключен, когда программа работала последний раз. Сайт этого не помнит, а на время восстановления песни звук
+    /// выключает сама программа и потом включает: после выхода выключенный звук включался (жалоба владельца 11.11.2026).
+    /// </summary>
+    public bool LastMuted { get; init; }
+
+    /// <summary>Запомнить выключенный звук: только когда песня есть и не восстанавливается (тогда звук выключен программой).</summary>
+    public static bool ShouldRememberMuted(PlayerState state, bool saved, bool restoreAsked) =>
+        restoreAsked && state is { HasTrack: true, Restoring: false } && state.Muted != saved;
 
     /// <summary>Куда пользователь перетащил мини-экран клипа (пиксели экрана); null: у левого края над панелью.</summary>
     public int? MiniLeft { get; init; }

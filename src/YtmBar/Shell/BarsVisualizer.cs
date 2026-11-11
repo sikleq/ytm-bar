@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using YtmBar.Core;
 
@@ -65,6 +66,11 @@ public sealed class BarsVisualizer : FrameworkElement
     private Masks? _masks;
     private bool _trafficLed;
     private double _scale = 1;
+    // Лава: своя лампа под размер блока, свой таймер кадров (LavaSurface); таймер полосок ей не нужен.
+    private LavaSurface? _lava;
+    private ImageBrush? _lavaBrush;
+    private LavaColors? _lavaColors;
+    private double _lavaSpeed = 1;
 
     public BarsVisualizer()
     {
@@ -77,6 +83,7 @@ public sealed class BarsVisualizer : FrameworkElement
         {
             if (IsVisible && !_stopped)
                 Start();
+            UpdateLava();
         };
     }
 
@@ -87,6 +94,9 @@ public sealed class BarsVisualizer : FrameworkElement
         return brush;
     }
 
+    /// <summary>Кадр полосок посчитан: лава под ними рисует свой в тот же кадр (<see cref="LavaSurface.Follows"/>).</summary>
+    public event Action? Stepped;
+
     public bool Playing
     {
         set
@@ -94,6 +104,7 @@ public sealed class BarsVisualizer : FrameworkElement
             _playing = value;
             _stopped = false;
             Start();
+            UpdateLava();
         }
     }
 
@@ -112,6 +123,7 @@ public sealed class BarsVisualizer : FrameworkElement
         _stopped = true;
         _audio = null;
         _timer.Stop();
+        UpdateLava();
     }
 
     /// <summary>null: без реакции на звук (случайная анимация).</summary>
@@ -132,7 +144,7 @@ public sealed class BarsVisualizer : FrameworkElement
             return;
         _options = options;
         Resize();
-        InvalidateVisual();
+        Redraw();
     }
 
     public void SetLook(Brush brush, BarsMode mode, IReadOnlyList<(Color Color, double Offset)>? spread = null, bool trafficLed = false)
@@ -142,11 +154,15 @@ public sealed class BarsVisualizer : FrameworkElement
         _spreadWidth = -1;
         SetPaint(brush);
         _mode = mode;
-        InvalidateVisual();
+        UpdateLava();
+        Redraw();
     }
 
     private void SetPaint(Brush brush)
     {
+        _waveColumns = null;
+        _fadedBrushes.Clear();
+        _fadedPens.Clear();
         _brush = brush;
         _pen = RoundPen(brush, 1.8);
         _thinPen = RoundPen(brush, 1.4);
@@ -178,15 +194,70 @@ public sealed class BarsVisualizer : FrameworkElement
 
     private int BandCount => Math.Max(4, (int)((ActualWidth + Gap) / (BarWidth + Gap)));
 
+    /// <summary>Бас 0..1: средний уровень нижней четверти полос, пока играет музыка. Под него подпрыгивает лава.</summary>
+    public double Beat
+    {
+        get
+        {
+            if (!_playing || _motion.Count == 0)
+                return 0;
+            var levels = _motion.Levels;
+            var low = Math.Max(1, levels.Length / 4);
+            var sum = 0.0;
+            for (var i = 0; i < low; i++)
+                sum += levels[i];
+            return Math.Clamp((sum / low - BeatFloor) / (1 - BeatFloor), 0, 1);
+        }
+    }
+
+    // Ниже этого уровня полосы просто «дышат»: лава от тихого фона не дёргается.
+    private const double BeatFloor = 0.2;
+
+    /// <summary>Цвета и скорость стиля «Лава».</summary>
+    public void SetLava(LavaColors colors, double speed)
+    {
+        _lavaColors = colors;
+        _lavaSpeed = speed;
+        UpdateLava();
+    }
+
+    // Лампа живёт, только пока выбран стиль «Лава» и блок виден; ширина лампы — по блоку при высоте 40.
+    private void UpdateLava()
+    {
+        if (_mode != BarsMode.Lava || ActualWidth < 1 || ActualHeight < 1)
+        {
+            if (_lava is not null)
+                _lava.Running = false;
+            _lava = null;
+            _lavaBrush = null;
+            return;
+        }
+        var width = ActualWidth * LavaSim.Height / ActualHeight;
+        if (_lava is null || Math.Abs(_lava.Bitmap.PixelWidth - Math.Round(width * 2)) > 1)
+        {
+            if (_lava is not null)
+                _lava.Running = false;
+            _lava = new LavaSurface(width);
+            // Кистью, а не самой картинкой: кисть со связью на картинку никто не заморозит (см. LavaSurface.CreateBrush).
+            _lavaBrush = _lava.CreateBrush(1, ActualWidth / ActualHeight);
+            _lava.Beat = () => Beat;
+            Redraw();
+        }
+        _lava.Speed = _lavaSpeed;
+        _lava.SetColors(_lavaColors ?? LavaPalettes.FromCover([]));
+        _lava.Running = _playing && !_stopped && IsVisible;
+    }
+
     private void Resize()
     {
+        UpdateLava();
         var count = BandCount;
         _masks = null;
         if (count == _motion.Count)
             return;
         _motion.Resize(count, IdleLevel);
         _targets = Enumerable.Repeat(IdleLevel, count).ToArray();
-        InvalidateVisual();
+        Redraw();
     }
 
     private void Step()
@@ -215,7 +286,8 @@ public sealed class BarsVisualizer : FrameworkElement
         }
         if (_playing)
             _phase += WavePhasePerSecond * seconds * (WaveCalmSpeed + WaveLoudSpeed * Average(_motion.Levels));
-        InvalidateVisual();
+        Redraw();
+        Stepped?.Invoke();
         if (CanSleep(_playing, settled, _mode, _scopeLive))
             _timer.Stop();
     }
@@ -225,7 +297,7 @@ public sealed class BarsVisualizer : FrameworkElement
     /// её отметка оставалась бы «живой», и таймер крутился бы 60 раз в секунду без звука.
     /// </summary>
     public static bool CanSleep(bool playing, bool settled, BarsMode mode, bool scopeLive) =>
-        !playing && settled && (mode != BarsMode.Scope || !scopeLive);
+        mode == BarsMode.Lava || !playing && settled && (mode != BarsMode.Scope || !scopeLive);
 
     private void FillTargets(double seconds)
     {
@@ -283,7 +355,26 @@ public sealed class BarsVisualizer : FrameworkElement
         _scopeLive = !settled;
     }
 
+    // Кадр рисуется в готовый рисунок, а не через InvalidateVisual: тот заодно сбрасывает раскладку, и 60 раз в секунду
+    // весь поток окон пересчитывал раскладку, а скрытое окно сайта (WebView2) каждый раз получало свои границы заново
+    // межпроцессным вызовом (профиль 11.11.2026: ~5% нагрузки программы). Новый рисунок в DrawingGroup раскладку не трогает.
+    private readonly DrawingGroup _drawing = new();
+
     protected override void OnRender(DrawingContext dc)
+    {
+        Redraw();
+        dc.DrawDrawing(_drawing);
+    }
+
+
+    private void Redraw()
+    {
+        PerfProbe.BarsFrames++;
+        using var dc = _drawing.Open();
+        Draw(dc);
+    }
+
+    private void Draw(DrawingContext dc)
     {
         if (_motion.Count == 0 || ActualWidth < 1 || ActualHeight < 1)
             return;
@@ -299,6 +390,7 @@ public sealed class BarsVisualizer : FrameworkElement
             case BarsMode.Scope: RenderScope(dc); break;
             case BarsMode.Glow: RenderGlow(dc); break;
             case BarsMode.Sparks: RenderSparks(dc); break;
+            case BarsMode.Lava: RenderLava(dc); break;
             default: RenderBars(dc); break;
         }
     }
@@ -352,6 +444,17 @@ public sealed class BarsVisualizer : FrameworkElement
     }
 
     // Огни: высота не меняется, громкость — это яркость, как у ламп на пульте. Тихая полоса едва тлеет, громкая горит.
+    // Картинка лампы меняется сама: перерисовывать элемент на каждом кадре не нужно.
+    private void RenderLava(DrawingContext dc)
+    {
+        if (_lavaBrush is null)
+            return;
+        dc.DrawRoundedRectangle(_lavaBrush, null, new Rect(0, 0, ActualWidth, ActualHeight), LavaCorner, LavaCorner);
+    }
+
+    /// <summary>Скругление лавы: она занимает весь блок, и углы повторяют углы блока.</summary>
+    public double LavaCorner { get; set; } = 6;
+
     private void RenderGlow(DrawingContext dc)
     {
         var levels = _motion.Levels;
@@ -360,9 +463,8 @@ public sealed class BarsVisualizer : FrameworkElement
         {
             var x = BarX(i, levels.Length, BarWidth, Gap);
             var light = Math.Pow(Math.Clamp((levels[i] - IdleLevel) / (1 - IdleLevel), 0, 1), 1.4);
-            dc.PushOpacity(GlowRestOpacity + (1 - GlowRestOpacity) * light);
-            dc.DrawRoundedRectangle(_brush, null, new Rect(x, 0, BarWidth, height), BarWidth / 2, BarWidth / 2);
-            dc.Pop();
+            var brush = Faded(_brush, GlowRestOpacity + (1 - GlowRestOpacity) * light);
+            dc.DrawRoundedRectangle(brush, null, new Rect(x, 0, BarWidth, height), BarWidth / 2, BarWidth / 2);
         }
     }
 
@@ -383,9 +485,7 @@ public sealed class BarsVisualizer : FrameworkElement
         {
             var r = spark.Size / 2;
             var center = new Point(width * spark.X, height - EmberHeight - (height - EmberHeight) * spark.Y);
-            dc.PushOpacity(spark.Glow);
-            dc.DrawEllipse(_brush, null, center, r, r);
-            dc.Pop();
+            dc.DrawEllipse(Faded(_brush, spark.Glow), null, center, r, r);
         }
     }
 
@@ -406,9 +506,8 @@ public sealed class BarsVisualizer : FrameworkElement
             {
                 var rect = new Rect(x, top + (rows - 1 - r) * (LedSegment + 1), LedWidth, LedSegment);
                 var on = r < lit || _options.Peaks && r == peak && peak > 0;
-                dc.PushOpacity(on ? 0.55 + 0.45 * (r + 1) / rows : LedOffOpacity);
-                dc.DrawRoundedRectangle(traffic && on ? LedBrush(r, rows) : _brush, null, rect, 0.8, 0.8);
-                dc.Pop();
+                var opacity = on ? 0.55 + 0.45 * (r + 1) / rows : LedOffOpacity;
+                dc.DrawRoundedRectangle(Faded(traffic && on ? LedBrush(r, rows) : _brush, opacity), null, rect, 0.8, 0.8);
             }
         }
     }
@@ -421,9 +520,7 @@ public sealed class BarsVisualizer : FrameworkElement
     {
         var width = ActualWidth;
         var middle = ActualHeight / 2;
-        dc.PushOpacity(ScopeAxisOpacity);
-        dc.DrawLine(_thinPen, new Point(0, Snap(middle) + 0.5), new Point(width, Snap(middle) + 0.5));
-        dc.Pop();
+        dc.DrawLine(Faded(_thinPen, ScopeAxisOpacity), new Point(0, Snap(middle) + 0.5), new Point(width, Snap(middle) + 0.5));
         if (_scope.Length < 2)
             return;
         var geometry = new StreamGeometry();
@@ -447,14 +544,45 @@ public sealed class BarsVisualizer : FrameworkElement
     private void DrawGlowing(DrawingContext dc, Geometry geometry, Pen pen, double opacity)
     {
         if (_options.Glow)
+            dc.DrawGeometry(null, Faded(_glowPen, GlowOpacity * opacity), geometry);
+        dc.DrawGeometry(null, Faded(pen, opacity), geometry);
+    }
+
+    // Прозрачность — в самой кисти, а не PushOpacity: PushOpacity WPF рисует через отдельный временный слой, и «Волна» с шестью
+    // такими слоями на кадр тратила на окно 64×48 около 4 млн тактов процессора за кадр (замер 11.11.2026). Для одной фигуры
+    // картинка та же. Кисти копятся по уровню прозрачности: новая кисть на каждом кадре заново считала бы градиент обложки.
+    private const int FadeLevels = 64;
+    private readonly Dictionary<(Brush, int), Brush> _fadedBrushes = [];
+    private readonly Dictionary<(Pen, int), Pen> _fadedPens = [];
+
+    private Brush Faded(Brush brush, double opacity)
+    {
+        var level = (int)Math.Round(Math.Clamp(opacity, 0, 1) * FadeLevels);
+        if (level == FadeLevels)
+            return brush;
+        if (!_fadedBrushes.TryGetValue((brush, level), out var faded))
         {
-            dc.PushOpacity(GlowOpacity * opacity);
-            dc.DrawGeometry(null, _glowPen, geometry);
-            dc.Pop();
+            faded = brush.Clone();
+            faded.Opacity = brush.Opacity * level / FadeLevels;
+            faded.Freeze();
+            _fadedBrushes[(brush, level)] = faded;
         }
-        dc.PushOpacity(opacity);
-        dc.DrawGeometry(null, pen, geometry);
-        dc.Pop();
+        return faded;
+    }
+
+    private Pen Faded(Pen pen, double opacity)
+    {
+        var level = (int)Math.Round(Math.Clamp(opacity, 0, 1) * FadeLevels);
+        if (level == FadeLevels)
+            return pen;
+        if (!_fadedPens.TryGetValue((pen, level), out var faded))
+        {
+            faded = pen.Clone();
+            faded.Brush = Faded(pen.Brush, (double)level / FadeLevels);
+            faded.Freeze();
+            _fadedPens[(pen, level)] = faded;
+        }
+        return faded;
     }
 
     /// <summary>Уровень в доле ширины 0..1 (для видов, у которых своё число столбцов).</summary>
@@ -512,9 +640,71 @@ public sealed class BarsVisualizer : FrameworkElement
         ctx.LineTo(points[^1], true, true);
     }
 
+    // Волна в пикселях (WaveRaster): та же форма, толщины и прозрачности, что у векторной ниже; цвет — сплошной или по градиенту
+    // слева направо. Другие кисти (градиент сверху вниз по фигуре) остаются векторными.
+    private WaveRaster? _raster;
+    private WriteableBitmap? _waveBitmap;
+    private int[]? _waveColumns;
+    private readonly double[] _waveX = new double[WaveSamples + 1];
+    private readonly double[] _waveY = new double[WaveSamples + 1];
+
+    private bool TryRasterWave(DrawingContext dc)
+    {
+        var width = (int)Math.Round(ActualWidth * _scale);
+        var height = (int)Math.Round(ActualHeight * _scale);
+        if (width < 2 || height < 2)
+            return false;
+        if (_waveColumns is null || _waveColumns.Length != width)
+        {
+            IReadOnlyList<(Rgb, double)>? stops = _spread is { } spread
+                ? spread.Select(s => (new Rgb(s.Color.R, s.Color.G, s.Color.B), s.Offset)).ToList()
+                : _brush is SolidColorBrush { Opacity: 1 } solid ? [(new Rgb(solid.Color.R, solid.Color.G, solid.Color.B), 0)] : null;
+            if (stops is null)
+                return false;
+            _waveColumns = WaveRaster.Columns(stops, width);
+        }
+        _raster ??= new WaveRaster();
+        _raster.Resize(width, height);
+        if (_waveBitmap is null || _waveBitmap.PixelWidth != width || _waveBitmap.PixelHeight != height)
+            _waveBitmap = new WriteableBitmap(width, height, 96 * _scale, 96 * _scale, PixelFormats.Pbgra32, null);
+        _raster.Clear();
+        var levels = _motion.Levels;
+        var middle = ActualHeight / 2;
+        var third = Math.Max(1, levels.Length / 3);
+        for (var wave = 2; wave >= 0; wave--)
+        {
+            var from = wave * third;
+            var to = wave == 2 ? levels.Length : from + third;
+            var loudest = 0.0;
+            for (var i = from; i < to; i++)
+                loudest = Math.Max(loudest, levels[i]);
+            var amplitude = (middle - 2) * loudest;
+            for (var s = 0; s <= WaveSamples; s++)
+            {
+                var t = (double)s / WaveSamples;
+                var envelope = Math.Sin(Math.PI * t);
+                _waveX[s] = ActualWidth * t * _scale;
+                _waveY[s] = (middle + amplitude * envelope * Math.Sin(t * Math.PI * (3 + wave * 1.6) + _phase * (1 + wave * 0.45))) * _scale;
+            }
+            var opacity = wave == 0 ? 1 : wave == 1 ? 0.6 : 0.35;
+            if (_options.Glow)
+                _raster.Stroke(_waveX, _waveY, GlowThickness * _scale, _waveColumns, GlowOpacity * opacity);
+            _raster.Stroke(_waveX, _waveY, (wave == 0 ? WaveLine : WaveThinLine) * _scale, _waveColumns, opacity);
+        }
+        _waveBitmap.WritePixels(new Int32Rect(0, 0, width, height), _raster.Pixels, width * 4, 0);
+        dc.DrawImage(_waveBitmap, new Rect(0, 0, ActualWidth, ActualHeight));
+        return true;
+    }
+
+    // Толщины перьев волны (как у _pen и _thinPen).
+    private const double WaveLine = 1.8;
+    private const double WaveThinLine = 1.4;
+
     // Три волны: от низких частот (удары), средних (голос) и высоких (тарелки). Чем выше частота, тем чаще и бледнее волна.
     private void RenderWave(DrawingContext dc)
     {
+        if (TryRasterWave(dc))
+            return;
         var levels = _motion.Levels;
         var width = ActualWidth;
         var middle = ActualHeight / 2;

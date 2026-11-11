@@ -90,9 +90,12 @@ public sealed class TaskbarVolume : TaskbarChildWindow
         _block.CornerRadius = new CornerRadius(look.Theme.Radius);
         _block.BorderThickness = new Thickness(look.Edge is null ? 0 : 1);
         _block.BorderBrush = look.Edge;
-        _blockBrush = look.Block;
-        _hoverBrush = look.BlockHover;
-        _block.Background = _block.IsMouseOver ? look.BlockHover : look.Block;
+        look.Fit(_block, (fill, hover) =>
+        {
+            _blockBrush = fill;
+            _hoverBrush = hover;
+            _block.Background = _block.IsMouseOver ? hover : fill;
+        });
     }
 
     private void Apply(PlayerState state)

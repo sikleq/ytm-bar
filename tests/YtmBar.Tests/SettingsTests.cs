@@ -186,6 +186,117 @@ public sealed class SettingsSectionsTests
     private static IEnumerable<YtmBar.Shell.SettingsEntry> Flat(IEnumerable<YtmBar.Shell.SettingsEntry> entries) =>
         entries.SelectMany(e => new[] { e }.Concat(Flat(e.Children ?? [])));
 
+    private static YtmBar.Shell.SettingsSection Part(AppSettings settings, string title) =>
+        Menu(settings).Sections().Single(s => s.Title == YtmBar.Shell.SettingsMenu.LookSectionTitle).Parts!.Single(p => p.Title == title);
+
+    // Лава под стеклом настраивается у виджета своей карточкой; со стандартной темой лавы нет.
+    [Fact]
+    public void Widget_HasLavaCard_OnlyWithGlass()
+    {
+        var glass = Part(new AppSettings { GlassWidgets = true }, "Виджет");
+        var standard = Part(new AppSettings { GlassWidgets = false }, "Виджет");
+
+        var lava = glass.Entries.Single(e => e.Text == YtmBar.Shell.SettingsMenu.LavaTitle);
+        Assert.Contains(lava.Children!, e => e.Text == YtmBar.Shell.SettingsMenu.LavaColorsTitle);
+        Assert.Contains(lava.Children!, e => e.Slider is not null);
+        Assert.DoesNotContain(standard.Entries, e => e.Text == YtmBar.Shell.SettingsMenu.LavaTitle);
+    }
+
+    [Fact]
+    public void LavaColors_AreSwatches_WithCurrentChecked()
+    {
+        var lava = Part(new AppSettings { LavaPalette = LavaPalette.Purple }, "Виджет").Entries.Single(e => e.Text == YtmBar.Shell.SettingsMenu.LavaTitle);
+        var colors = lava.Children!.Single(e => e.Text == YtmBar.Shell.SettingsMenu.LavaColorsTitle);
+
+        Assert.All(colors.Children!, o => Assert.NotNull(o.Swatch));
+        Assert.Equal("Фиолетовый", colors.Children!.Single(o => o.Checked == true).Text);
+    }
+
+    // Кружок «Под цвет обложки» — в цветах песни, что играет: в постоянных цветах владелец его не узнал (11.11.2026).
+    [Fact]
+    public void LavaCoverSwatch_ShowsTheCurrentCover()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                Rgb blue = new(10, 20, 200), orange = new(250, 140, 20), pink = new(250, 80, 150);
+                var look = YtmBar.Shell.BlockLook.Create(BlockTheme.From(new AppSettings()), [blue, orange, pink], System.Windows.Media.Colors.White);
+                var file = Path.Combine(Path.GetTempPath(), "ytmbar-cover-" + Guid.NewGuid().ToString("N") + ".json");
+                var store = new SettingsStore(file);
+                store.Save(new AppSettings());
+                var scene = new YtmBar.Shell.EditorScene(() => PlayerState.Empty, () => look, () => true);
+                var menu = new YtmBar.Shell.SettingsMenu(new SettingsService(store), () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, _ => null, scene);
+                var lava = menu.Sections().Single(s => s.Title == YtmBar.Shell.SettingsMenu.LookSectionTitle).Parts!.Single(p => p.Title == "Виджет")
+                    .Entries.Single(e => e.Text == YtmBar.Shell.SettingsMenu.LavaTitle);
+                var cover = lava.Children!.Single(e => e.Text == YtmBar.Shell.SettingsMenu.LavaColorsTitle).Children![0];
+
+                var expected = LavaPalettes.FromCover([blue, orange, pink]);
+                Assert.Equal([expected.Wax, expected.Liquid, expected.Background], cover.Swatch!);
+                Assert.Equal("Под цвет обложки", cover.Text);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        Assert.Null(failure);
+    }
+
+    // Свои цвета: шарики, вода и фон — по своему выбору цвета; у готовых ламп их нет.
+    [Fact]
+    public void LavaCustom_ShowsThreeColorPickers()
+    {
+        static IEnumerable<string> Pickers(LavaPalette palette) =>
+            Part(new AppSettings { LavaPalette = palette }, "Виджет").Entries.Single(e => e.Text == YtmBar.Shell.SettingsMenu.LavaTitle)
+                .Children!.Where(e => e.PickColor is not null).Select(e => e.Text);
+
+        Assert.Equal(["Шарики", "Вода", "Фон"], Pickers(LavaPalette.Custom));
+        Assert.Empty(Pickers(LavaPalette.Classic));
+    }
+
+    // У визуализатора «Лава» вместо цвета полос и звука — лава; движение и «насколько видна» — только у стекла.
+    [Fact]
+    public void LavaVisualizer_ShowsLavaInsteadOfBarColors()
+    {
+        var lava = Part(new AppSettings { BarsMode = BarsMode.Lava }, "Визуализатор");
+        var bars = Part(new AppSettings { BarsMode = BarsMode.Bars }, "Визуализатор");
+
+        var card = lava.Entries.Single(e => e.Text == YtmBar.Shell.SettingsMenu.LavaTitle);
+        Assert.DoesNotContain(card.Children!, e => e.Checked is not null);
+        Assert.DoesNotContain(lava.Entries, e => e.Text == "Звук и эффекты");
+        Assert.DoesNotContain(bars.Entries, e => e.Text == YtmBar.Shell.SettingsMenu.LavaTitle);
+        Assert.Contains(YtmBar.Shell.SettingsMenu.BarsStyles, s => s.Mode == BarsMode.Lava);
+    }
+
+    // ПКМ по значку в трее: «Настройки» — сразу вкладка, а не выпадающий список.
+    [Fact]
+    public void TrayMenu_SettingsOpensTheTab()
+    {
+        var opened = 0;
+        var file = Path.Combine(Path.GetTempPath(), "ytmbar-tray-" + Guid.NewGuid().ToString("N") + ".json");
+        var store = new SettingsStore(file);
+        store.Save(new AppSettings());
+        var menu = new YtmBar.Shell.SettingsMenu(new SettingsService(store), () => { }, () => { }, () => { }, () => { }, () => opened++, () => { }, _ => null, YtmBar.Shell.EditorScene.Empty);
+
+        var settings = menu.TrayEntries([new YtmBar.Shell.TrayItem("Играть")]).Single(e => e.Text == YtmBar.Shell.SettingsMenu.TraySettingsTitle);
+        settings.Click!();
+
+        Assert.Null(settings.Children);
+        Assert.Equal(1, opened);
+    }
+
+    [Theory]
+    [InlineData(1, "×1")]
+    [InlineData(0.5, "×0,5")]
+    [InlineData(2.25, "×2,25")]
+    public void LavaSpeed_ReadsLikeAMultiplier(double speed, string text) =>
+        Assert.Equal(text, YtmBar.Shell.SettingsMenu.SpeedText(speed));
+
     [Fact]
     public void Sections_CoverBothThemesAndBars()
     {
@@ -280,11 +391,10 @@ public sealed class SettingsSectionsTests
 
 public sealed class BlockThemeTests
 {
-    // Кисти в ресурсах окна замораживаются; смена вида не должна падать ни в игре, ни на паузе (падало 01.11.2026).
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void BlockLook_SurvivesResourcesAndReplacement(bool playing)
+    // Кисти в ресурсах окна замораживаются (падало 01.11.2026). Лава под стеклом — живая картинка: и в ресурсах, и на блоке
+    // она должна оставаться незамороженной и принимать новые кадры и цвета после смены вида.
+    [Fact]
+    public void BlockLook_KeepsLavaAliveInResources()
     {
         Exception? failure = null;
         var thread = new Thread(() =>
@@ -292,20 +402,101 @@ public sealed class BlockThemeTests
             try
             {
                 var theme = BlockTheme.From(new AppSettings());
-                var resources = new System.Windows.ResourceDictionary();
-                var first = YtmBar.Shell.BlockLook.Create(theme, [new Rgb(255, 0, 0)], System.Windows.Media.Colors.White, playing);
-                resources["Block"] = first.Block;
-                resources["BlockHover"] = first.BlockHover;
-                first.StopMotion();
-                var second = YtmBar.Shell.BlockLook.Create(theme, [], System.Windows.Media.Colors.White, !playing);
-                resources["Block"] = second.Block;
-                second.StopMotion();
-                // Цвет новой песни перетекает из прежнего и на паузе: кисть в ресурсах не должна мешать анимации.
-                var third = YtmBar.Shell.BlockLook.Create(theme, [new Rgb(255, 0, 0)], System.Windows.Media.Colors.White, playing, first);
-                var fourth = YtmBar.Shell.BlockLook.Create(theme, [new Rgb(0, 0, 255)], System.Windows.Media.Colors.White, playing, third);
-                resources["Block"] = fourth.Block;
-                resources["BlockHover"] = fourth.BlockHover;
-                fourth.StopMotion();
+                var host = new System.Windows.Controls.Border { Width = 200, Height = 40 };
+                var first = YtmBar.Shell.BlockLook.Create(theme, [new Rgb(255, 0, 0)], System.Windows.Media.Colors.White);
+                host.Resources["Block"] = first.Block;
+                host.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "Block");
+                host.Measure(new System.Windows.Size(200, 40));
+                host.Arrange(new System.Windows.Rect(0, 0, 200, 40));
+                var second = YtmBar.Shell.BlockLook.Create(theme, [], System.Windows.Media.Colors.White);
+                host.Resources["Block"] = second.Block;
+                host.Resources["BlockHover"] = second.BlockHover;
+                var lava = YtmBar.Shell.LavaSurface.Widget;
+                lava.SetColors(LavaPalettes.Preset(LavaPalette.Purple));
+                lava.SetColors(LavaPalettes.Preset(LavaPalette.Classic));
+                Assert.False(lava.Bitmap.IsFrozen);
+                Assert.False(second.Block.IsFrozen);
+                // Кисть блока с лавой нельзя заморозить: иначе замёрзла бы и картинка, и следующий кадр упал бы.
+                Assert.False(second.Block.CanFreeze);
+                Assert.False(second.BlockHover.CanFreeze);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        Assert.Null(failure);
+    }
+
+    // Шары не растягиваются: блок любой формы берёт из картинки кусок той же формы (11.11.2026 в узких блоках шары тянулись вширь).
+    [Theory]
+    [InlineData(1, 0.4, 0, 0.2, 1)]
+    [InlineData(5, 0, 0, 1, 1)]
+    [InlineData(10, 0, 0.5, 1, 0.5)]
+    public void LavaBrush_KeepsBlobsRound(double aspect, double x, double y, double width, double height)
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var view = YtmBar.Shell.LavaSurface.Widget.CreateBrush(1, aspect).Viewbox;
+                Assert.Equal(x, view.X, 3);
+                Assert.Equal(y, view.Y, 3);
+                Assert.Equal(width, view.Width, 3);
+                Assert.Equal(height, view.Height, 3);
+                // Кусок картинки той же формы, что блок: ширина к высоте в пикселях картинки равна пропорциям блока.
+                Assert.Equal(aspect, view.Width / view.Height * YtmBar.Shell.LavaSurface.WidgetAspect, 3);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        Assert.Null(failure);
+    }
+
+    // Под визуализатором стекло без лавы (11.11.2026 лава под полосками и в свёрнутой кнопке выглядела странно).
+    [Fact]
+    public void BlockLook_PlainGlass_HasNoLava()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var look = YtmBar.Shell.BlockLook.Create(BlockTheme.From(new AppSettings()), [], System.Windows.Media.Colors.White);
+                Assert.False(look.Block.CanFreeze);
+                Assert.True(look.Plain.Block.IsFrozen);
+                Assert.True(look.Plain.Hover.IsFrozen);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        Assert.Null(failure);
+    }
+
+    [Fact]
+    public void BlockLook_WithoutLava_IsFrozen()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var look = YtmBar.Shell.BlockLook.Create(BlockTheme.From(new AppSettings { GlassTint = TintLevel.Off }), [], System.Windows.Media.Colors.White);
+                Assert.True(look.Block.IsFrozen);
             }
             catch (Exception ex)
             {
@@ -404,32 +595,6 @@ public sealed class GlassTests
             File.Delete(file);
         }
     }
-
-    // Вид создаётся заново на паузе и на новой песне: пятно должно продолжать с той же точки и без рывка на границе круга.
-    [Fact]
-    public void Lava_MovesWithoutJumps()
-    {
-        foreach (var path in LavaLamp.Paths)
-        {
-            var step = TimeSpan.FromSeconds(0.05);
-            var previous = path.At(TimeSpan.Zero);
-            for (var t = step; t < path.Period * 2; t += step)
-            {
-                var now = path.At(t);
-                Assert.True(Math.Abs(now.X - previous.X) < 0.02 && Math.Abs(now.Y - previous.Y) < 0.02, $"рывок на {t}");
-                previous = now;
-            }
-            Assert.Equal(path.Points[0].X, path.At(path.Period).X, precision: 6);
-            Assert.Equal(path.Points[1].Y, path.At(path.Period / path.Points.Count).Y, precision: 6);
-        }
-    }
-
-    [Fact]
-    public void Lava_RepeatsCoverColors_WhenThereAreFewerThanBlobs() =>
-        Assert.Equal([Red, Blue, Red], LavaLamp.Colors([Red, Blue]));
-
-    [Fact]
-    public void Lava_HasNoBlobs_WithoutCover() => Assert.Empty(LavaLamp.Colors([]));
 
     [Fact]
     public void Marquee_StandsStill_WhenTextFits()

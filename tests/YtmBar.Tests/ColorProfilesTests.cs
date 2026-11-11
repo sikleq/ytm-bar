@@ -64,23 +64,6 @@ public sealed class ColorProfilesTests
     public void ShareLink_IsNull_ForBadId(string id) => Assert.Null(YtmUrls.ShareLink(id));
 
     [Fact]
-    public void LavaSwing_ReturnsToStart_AfterFullPeriod()
-    {
-        var swing = new LavaSwing(TimeSpan.FromSeconds(10), 0.2, 0.4);
-
-        Assert.Equal(0.2, swing.At(TimeSpan.Zero), 6);
-        Assert.Equal(0.4, swing.At(TimeSpan.FromSeconds(5)), 6);
-        Assert.Equal(0.2, swing.At(TimeSpan.FromSeconds(10)), 6);
-    }
-
-    [Fact]
-    public void LavaBlobs_EachHaveWidthAndTilt()
-    {
-        Assert.Equal(LavaLamp.Paths.Count, LavaLamp.Widths.Count);
-        Assert.Equal(LavaLamp.Paths.Count, LavaLamp.Tilts.Count);
-    }
-
-    [Fact]
     public void SeekPosition_IsZero_WhenTrackHasNoWidth() =>
         Assert.Equal(0, SeekPosition.ValueAt(5, 10, 12, 100));
 }

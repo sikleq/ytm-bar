@@ -18,15 +18,19 @@ dotnet publish (Join-Path $root 'src\YtmBar\YtmBar.csproj') -c Release -r win-x6
 if ($LASTEXITCODE -ne 0) { throw "Сборка не удалась (код $LASTEXITCODE)" }
 
 # Запущенная программа держит свой файл: закрываем её, иначе новый exe не встанет.
+# Ждём, пока процесс правда выйдет: через 1 с файл бывал ещё занят, копирование падало, и установка удавалась только со второго раза (11.11.2026).
 Get-Process YtmBar -ErrorAction SilentlyContinue | Stop-Process -Force
-Start-Sleep -Seconds 1
+Get-Process YtmBar -ErrorAction SilentlyContinue | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
 
-$copy = "Copy-Item -LiteralPath '$staging\YtmBar.exe' -Destination '$exe' -Force"
+# Копия с повтором: Windows отпускает файл не сразу после выхода процесса.
+$copy = "`$ErrorActionPreference = 'Stop'; foreach (`$try in 1..20) { try { Copy-Item -LiteralPath '$staging\YtmBar.exe' -Destination '$exe' -Force; exit 0 } catch { Start-Sleep -Milliseconds 500 } }; exit 1"
 $process = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', $copy
 if ($process.ExitCode -ne 0) { throw "Файл не заменён (код $($process.ExitCode))" }
 Remove-Item $staging -Recurse -Force
 
-# Через Проводник, а не напрямую: запущенное из приложения Claude (пакет Microsoft Store) видело бы вместо настоящей
+# Через WMI, а не напрямую: запущенное из приложения Claude (пакет Microsoft Store) видело бы вместо настоящей
 # %LOCALAPPDATA%\YtmBar личную копию в пакете Claude — со своим входом и настройками (см. CLAUDE.md).
-Start-Process explorer.exe $exe
+# Сразу в трей, как при входе в Windows: через Проводник ключ --tray не передать, и после установки открывалось окно (11.11.2026).
+$started = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "cmd /c start `"`" `"$exe`" --tray" }
+if ($started.ReturnValue -ne 0) { Start-Process explorer.exe $exe }
 Write-Output "Установлено: $exe"
