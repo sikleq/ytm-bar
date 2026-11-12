@@ -564,6 +564,7 @@
   // Размытие за верхней панелью и плеером только там, где под ними прокручивается страница: оно самое дорогое.
   const GLASS_CLASS = 'ytm-bar-glass';
   const LAVA_CLASS = 'ytm-bar-lava';
+  const LAVA_ID = 'ytm-bar-lava-canvas';
   const GLASS_ROOT = `html.${GLASS_CLASS}:not(.${MINI_CLASS})`;
   // В мини-экране панели нет: там действуют правила сайта и мини-экрана.
   const BAR = `html:not(.${MINI_CLASS}) ytmusic-player-bar`;
@@ -579,10 +580,13 @@
       background: var(--ytm-bar-cover, none) center / cover no-repeat;
       filter: blur(90px) saturate(1.8) contrast(1.25) brightness(0.4);
     }
-    /* Лава как под стеклом виджета: маленький кадр программы растянут на окно; размытие мягкое, капли остаются каплями. */
-    ${GLASS_ROOT}.${LAVA_CLASS} body::before {
-      inset: -12px;
-      background: var(--ytm-bar-lava, none) center / cover no-repeat;
+    /* Лава как под стеклом виджета: маленький кадр программы растянут на окно; размытие мягкое, капли остаются каплями.
+       Холст, а не картинка фона: на нём кадры перетекают один в другой (12 кадров в секунду сменой картинки шли рывками). */
+    #${LAVA_ID} { display: none; }
+    ${GLASS_ROOT}.${LAVA_CLASS} body::before { display: none; }
+    ${GLASS_ROOT}.${LAVA_CLASS} #${LAVA_ID} {
+      display: block; position: fixed; left: -12px; top: -12px; z-index: -1; pointer-events: none;
+      width: calc(100% + 24px); height: calc(100% + 24px); object-fit: cover;
       filter: blur(5px) saturate(1.1);
       opacity: var(--ytm-bar-lava-opacity, 0.6);
     }
@@ -847,6 +851,11 @@
   // Сайт ставит паузу при переключении «Трек» ↔ «Видео»: если музыка играла, включаем её обратно.
   let modeResumeTimer = null;
 
+  // Клип — другое видео: сайт грузит его поток, и песня стоит, пока он не готов. Проверяем часто, чтобы запустить сразу;
+  // запас тот же, 5 с.
+  const MODE_RESUME_STEP_MS = 100;
+  const MODE_RESUME_TRIES = 50;
+
   function switchModeKeepingPlayback(video) {
     // Быстрое повторное переключение: прежнее ещё запускает песню, хотя на миг она на паузе. Остаётся одно: два нажимали бы «играть» по очереди.
     const wasPlaying = state().playing || modeResumeTimer !== null;
@@ -872,13 +881,13 @@
       const v = p && p.querySelector('video');
       if (v && !v.paused) {
         stop();
-      } else if (tries > 20) {
+      } else if (tries > MODE_RESUME_TRIES) {
         stop();
         report('mini', 'воспроизведение не возобновилось после переключения трек/видео');
       } else if (v && v.readyState >= 2) {
         click($('#play-pause-button'));
       }
-    }, 250);
+    }, MODE_RESUME_STEP_MS);
   }
 
   function setMiniSize(width, height) {
@@ -1341,11 +1350,81 @@
   }
 
   // Кадры лавы за стеклом окна: только картинка PNG в data:, иначе сообщение пропускается.
+  // Программа считает 12 кадров в секунду (больше — заметно дороже для процессора), а холст плавно переводит
+  // прошлый кадр в новый за время до следующего: капли движутся без рывков (просьба владельца 12.11.2026).
+  // Перерисовка не чаще 60 раз в секунду и только пока идёт переход: на паузе кадров нет, и холст стоит.
   const LAVA_FRAME = /^lava:(data:image\/png;base64,[A-Za-z0-9+/=]+)$/;
+  const LAVA_DRAW_MS = 16;
+  const LAVA_FADE_MIN_MS = 40;
+  const LAVA_FADE_MAX_MS = 250;
+  const lava = { canvas: null, ctx: null, snap: null, from: null, to: null, start: 0, fade: 0, arrived: 0, drawn: 0, raf: 0, seq: 0 };
+
+  function lavaCanvas(width, height) {
+    if (!lava.canvas || !lava.canvas.isConnected) {
+      if (!document.body) return false;
+      lava.canvas = document.createElement('canvas');
+      lava.canvas.id = LAVA_ID;
+      document.body.appendChild(lava.canvas);
+      lava.ctx = lava.canvas.getContext('2d');
+      lava.snap = document.createElement('canvas');
+      lava.from = null;
+      lava.to = null;
+    }
+    if (lava.canvas.width !== width || lava.canvas.height !== height) {
+      lava.canvas.width = lava.snap.width = width;
+      lava.canvas.height = lava.snap.height = height;
+      lava.from = null;
+    }
+    return !!lava.ctx;
+  }
+
+  function drawLava(now) {
+    lava.raf = 0;
+    const t = Math.min(1, (now - lava.start) / lava.fade);
+    if (t < 1 && now - lava.drawn < LAVA_DRAW_MS) {
+      lava.raf = requestAnimationFrame(drawLava);
+      return;
+    }
+    lava.drawn = now;
+    const ctx = lava.ctx;
+    ctx.globalAlpha = 1;
+    if (lava.from) ctx.drawImage(lava.from, 0, 0);
+    ctx.globalAlpha = lava.from ? t : 1;
+    ctx.drawImage(lava.to, 0, 0);
+    ctx.globalAlpha = 1;
+    if (t < 1) lava.raf = requestAnimationFrame(drawLava);
+  }
+
+  function showLavaFrame(img) {
+    if (!lavaCanvas(img.naturalWidth, img.naturalHeight)) return;
+    const now = performance.now();
+    // Переход ещё идёт: начинаем от того, что видно сейчас, а не от прошлого кадра, — без скачка.
+    if (lava.to) {
+      const snap = lava.snap.getContext('2d');
+      snap.clearRect(0, 0, lava.snap.width, lava.snap.height);
+      snap.drawImage(lava.canvas, 0, 0);
+      lava.from = lava.snap;
+    }
+    lava.fade = Math.min(LAVA_FADE_MAX_MS, Math.max(LAVA_FADE_MIN_MS, now - lava.arrived));
+    lava.arrived = now;
+    lava.to = img;
+    lava.start = now;
+    if (!lava.raf) lava.raf = requestAnimationFrame(drawLava);
+  }
+
+  function onLavaFrame(url) {
+    const seq = ++lava.seq;
+    const img = new Image();
+    // load, а не decode(): decode() ждёт отрисовки и в невидимой вкладке не завершается.
+    img.onload = () => { if (seq === lava.seq) showLavaFrame(img); };
+    img.onerror = () => report('lava', 'кадр не открылся');
+    img.src = url;
+  }
+
   try {
     window.chrome?.webview?.addEventListener('message', (e) => {
       const m = typeof e.data === 'string' ? LAVA_FRAME.exec(e.data) : null;
-      if (m) document.documentElement.style.setProperty('--ytm-bar-lava', `url("${m[1]}")`);
+      if (m) onLavaFrame(m[1]);
     });
   } catch (err) {
     report('lava', err);

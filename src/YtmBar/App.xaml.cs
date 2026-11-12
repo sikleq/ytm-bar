@@ -345,15 +345,16 @@ public partial class App : Application
 
     private PageLava? _pageLava;
     private TrackToastWindow? _toast;
-    private string _toastSeen = "";
+    private SeenSong? _toastSeen;
 
     // Новая песня — карточка над виджетом. Первая песня после запуска (её восстанавливают) и песня на паузе не в счёт.
+    // Трек сменился на свой клип (другой videoId) — та же песня: карточки нет, запоминаем новый номер.
     private void CheckTrackToast(PlayerState state)
     {
-        if (!state.HasTrack || state.VideoId == _toastSeen || !(state.Playing || state.Restoring || _toastSeen.Length == 0))
+        if (!state.HasTrack || state.VideoId == _toastSeen?.VideoId || !(state.Playing || state.Restoring || _toastSeen is null))
             return;
         var seen = _toastSeen;
-        _toastSeen = state.VideoId;
+        _toastSeen = SeenSong.Of(state);
         if (_settings is not { } settings || _taskbar?.WidgetPlacement() is not { } placement)
             return;
         var playerOpen = _flyout?.IsVisible == true || _window?.IsActive == true;
