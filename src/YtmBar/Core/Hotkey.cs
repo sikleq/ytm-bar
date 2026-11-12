@@ -11,7 +11,7 @@ public enum HotkeyModifiers
     Win = 8,
 }
 
-/// <summary>Что делает сочетание клавиш.</summary>
+/// <summary>Что делает сочетание клавиш. Номера не менять: это id сочетания в Windows.</summary>
 public enum HotkeyAction
 {
     PlayPause,
@@ -19,6 +19,17 @@ public enum HotkeyAction
     Previous,
     VolumeUp,
     VolumeDown,
+    Mute,
+    SeekForward,
+    SeekBack,
+    Shuffle,
+    Repeat,
+    Like,
+    Dislike,
+    ShowWindow,
+    ToggleFlyout,
+    ToggleMini,
+    SleepTimer,
 }
 
 /// <summary>Сочетание клавиш на всю систему: модификаторы и код клавиши Windows (virtual key).</summary>
@@ -117,17 +128,45 @@ public readonly record struct Hotkey(HotkeyModifiers Modifiers, int Key)
 /// <summary>Сочетания из настроек: что регистрировать в Windows.</summary>
 public static class HotkeyMap
 {
-    /// <summary>На сколько делений (из 100) меняет громкость одно нажатие.</summary>
+    /// <summary>На сколько делений (из 100) меняет громкость одно нажатие, если не задано своё.</summary>
     public const int VolumeStep = 5;
 
-    public static readonly IReadOnlyList<(HotkeyAction Action, string Text)> Actions =
+    public const int VolumeStepMin = 1;
+    public const int VolumeStepMax = 20;
+    public const int SeekStepMin = 5;
+    public const int SeekStepMax = 60;
+
+    public const string Music = "Музыка";
+    public const string Volume = "Громкость";
+    public const string Marks = "Отметки";
+    public const string Windows = "Окна и таймер";
+
+    /// <summary>Все действия по группам, в порядке вкладки настроек.</summary>
+    public static readonly IReadOnlyList<(HotkeyAction Action, string Text, string Group)> Actions =
     [
-        (HotkeyAction.PlayPause, "Играть или пауза"),
-        (HotkeyAction.Next, "Следующая песня"),
-        (HotkeyAction.Previous, "Предыдущая песня"),
-        (HotkeyAction.VolumeUp, "Громче"),
-        (HotkeyAction.VolumeDown, "Тише"),
+        (HotkeyAction.PlayPause, "Играть или пауза", Music),
+        (HotkeyAction.Next, "Следующая песня", Music),
+        (HotkeyAction.Previous, "Предыдущая песня", Music),
+        (HotkeyAction.SeekForward, "Перемотать вперёд", Music),
+        (HotkeyAction.SeekBack, "Перемотать назад", Music),
+        (HotkeyAction.Shuffle, "Перемешать", Music),
+        (HotkeyAction.Repeat, "Повтор", Music),
+        (HotkeyAction.VolumeUp, "Громче", Volume),
+        (HotkeyAction.VolumeDown, "Тише", Volume),
+        (HotkeyAction.Mute, "Выключить или включить звук", Volume),
+        (HotkeyAction.Like, "Нравится", Marks),
+        (HotkeyAction.Dislike, "Не нравится", Marks),
+        (HotkeyAction.ShowWindow, "Открыть окно программы", Windows),
+        (HotkeyAction.ToggleFlyout, "Всплывающий плеер", Windows),
+        (HotkeyAction.ToggleMini, "Мини-экран клипа", Windows),
+        (HotkeyAction.SleepTimer, "Таймер сна: включить или выключить", Windows),
     ];
+
+    public static string Text(HotkeyAction action) => Actions.First(a => a.Action == action).Text;
+
+    /// <summary>Повтор при удержании: громкость и перемотку удобно держать, а песни перелистывались бы пачкой.</summary>
+    public static bool Repeats(HotkeyAction action) =>
+        action is HotkeyAction.VolumeUp or HotkeyAction.VolumeDown or HotkeyAction.SeekForward or HotkeyAction.SeekBack;
 
     public static string Get(AppSettings settings, HotkeyAction action) => action switch
     {
@@ -136,18 +175,43 @@ public static class HotkeyMap
         HotkeyAction.Previous => settings.HotkeyPrevious,
         HotkeyAction.VolumeUp => settings.HotkeyVolumeUp,
         HotkeyAction.VolumeDown => settings.HotkeyVolumeDown,
-        _ => "",
+        _ => More(settings.HotkeysMore).GetValueOrDefault(action, ""),
     };
 
-    private static AppSettings With(AppSettings settings, HotkeyAction action, string value) => action switch
+    // «Mute=Ctrl+Alt+M;Like=Ctrl+Alt+L»: непонятные части пропускаются.
+    private static Dictionary<HotkeyAction, string> More(string text)
     {
-        HotkeyAction.PlayPause => settings with { HotkeyPlayPause = value },
-        HotkeyAction.Next => settings with { HotkeyNext = value },
-        HotkeyAction.Previous => settings with { HotkeyPrevious = value },
-        HotkeyAction.VolumeUp => settings with { HotkeyVolumeUp = value },
-        HotkeyAction.VolumeDown => settings with { HotkeyVolumeDown = value },
-        _ => settings,
-    };
+        var map = new Dictionary<HotkeyAction, string>();
+        foreach (var part in text.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var eq = part.IndexOf('=');
+            if (eq > 0 && Enum.TryParse<HotkeyAction>(part[..eq], out var action) && Enum.IsDefined(action)
+                && Hotkey.Parse(part[(eq + 1)..]) is { } hotkey)
+                map[action] = hotkey.Format();
+        }
+        return map;
+    }
+
+    private static AppSettings With(AppSettings settings, HotkeyAction action, string value)
+    {
+        switch (action)
+        {
+            case HotkeyAction.PlayPause: return settings with { HotkeyPlayPause = value };
+            case HotkeyAction.Next: return settings with { HotkeyNext = value };
+            case HotkeyAction.Previous: return settings with { HotkeyPrevious = value };
+            case HotkeyAction.VolumeUp: return settings with { HotkeyVolumeUp = value };
+            case HotkeyAction.VolumeDown: return settings with { HotkeyVolumeDown = value };
+        }
+        var more = More(settings.HotkeysMore);
+        if (value.Length == 0)
+            more.Remove(action);
+        else
+            more[action] = value;
+        return settings with
+        {
+            HotkeysMore = string.Join(";", Actions.Where(a => more.ContainsKey(a.Action)).Select(a => $"{a.Action}={more[a.Action]}")),
+        };
+    }
 
     /// <summary>
     /// Назначить действию сочетание (пустая строка — убрать). У другого действия такое же сочетание снимается:
@@ -158,7 +222,7 @@ public static class HotkeyMap
         var hotkey = Hotkey.Parse(value);
         if (hotkey is { } taken)
         {
-            foreach (var (other, _) in Actions)
+            foreach (var (other, _, _) in Actions)
             {
                 if (other != action && Hotkey.Parse(Get(settings, other)) == taken)
                     settings = With(settings, other, "");
@@ -167,13 +231,36 @@ public static class HotkeyMap
         return With(settings, action, hotkey?.Format() ?? "");
     }
 
+    /// <summary>Все сочетания как после установки, шаги громкости и перемотки тоже.</summary>
+    public static AppSettings Reset(AppSettings settings)
+    {
+        var fresh = new AppSettings();
+        return settings with
+        {
+            HotkeyPlayPause = fresh.HotkeyPlayPause,
+            HotkeyNext = fresh.HotkeyNext,
+            HotkeyPrevious = fresh.HotkeyPrevious,
+            HotkeyVolumeUp = fresh.HotkeyVolumeUp,
+            HotkeyVolumeDown = fresh.HotkeyVolumeDown,
+            HotkeysMore = fresh.HotkeysMore,
+            HotkeyVolumeStep = fresh.HotkeyVolumeStep,
+            HotkeySeekStep = fresh.HotkeySeekStep,
+        };
+    }
+
+    /// <summary>Шаг громкости из настроек, в пределах 1–20.</summary>
+    public static int VolumeStepOf(AppSettings settings) => Math.Clamp(settings.HotkeyVolumeStep, VolumeStepMin, VolumeStepMax);
+
+    /// <summary>Шаг перемотки из настроек, секунд, в пределах 5–60.</summary>
+    public static int SeekStepOf(AppSettings settings) => Math.Clamp(settings.HotkeySeekStep, SeekStepMin, SeekStepMax);
+
     /// <summary>Что регистрировать: выключено — ничего; непонятные сочетания и повторы пропускаются.</summary>
     public static IReadOnlyList<(HotkeyAction Action, Hotkey Hotkey)> Active(AppSettings settings)
     {
         var active = new List<(HotkeyAction, Hotkey)>();
         if (!settings.HotkeysEnabled)
             return active;
-        foreach (var (action, _) in Actions)
+        foreach (var (action, _, _) in Actions)
         {
             if (Hotkey.Parse(Get(settings, action)) is { } hotkey && active.All(a => a.Item2 != hotkey))
                 active.Add((action, hotkey));

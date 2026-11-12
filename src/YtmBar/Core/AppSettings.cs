@@ -60,19 +60,10 @@ public sealed record BarsOptions(double BarWidth, double Gap, double Gain, bool 
 
     public static BarsOptions From(AppSettings settings)
     {
-        var (width, gap) = settings.BarsThickness switch
-        {
-            BarsThickness.Thin => (2.0, 2.0),
-            BarsThickness.Thick => (4.0, 2.0),
-            _ => (3.0, 2.0),
-        };
-        var gain = settings.BarsSensitivity switch
-        {
-            BarsSensitivity.Low => 0.75,
-            BarsSensitivity.High => 1.35,
-            _ => 1.0,
-        };
-        return new BarsOptions(width, gap, gain, settings.BarsPeaks, settings.BarsGlow);
+        // Зазор растёт с толщиной медленно: у толстых полос он 2–3 точки, у тонких 1–2.
+        var width = Tuning.BarWidth(settings);
+        var gap = width <= 1 ? 1.0 : width >= 6 ? 3.0 : 2.0;
+        return new BarsOptions(width, gap, Tuning.Gain(settings) / 100, settings.BarsPeaks, settings.BarsGlow);
     }
 
     /// <summary>Уровень с усилением: громче потолка не бывает, тишина остаётся тишиной.</summary>
@@ -171,6 +162,9 @@ public sealed record AppSettings
     /// <summary>Стеклянная тема и в окне программы: размытая обложка за полупрозрачными панелями сайта.</summary>
     public bool GlassPage { get; init; } = true;
 
+    /// <summary>За стеклом окна программы — та же лава, что под стеклом виджета, а не размытая обложка (12.11.2026).</summary>
+    public bool PageLava { get; init; } = true;
+
     public TintLevel StandardTint { get; init; } = TintLevel.Off;
 
     public FillLevel StandardFill { get; init; } = FillLevel.Medium;
@@ -246,6 +240,50 @@ public sealed record AppSettings
     public string HotkeyVolumeUp { get; init; } = "Ctrl+Alt+Up";
 
     public string HotkeyVolumeDown { get; init; } = "Ctrl+Alt+Down";
+
+    /// <summary>Сочетания остальных действий (<see cref="HotkeyMap"/>): «Mute=Ctrl+Alt+M;Like=…». Сначала у них сочетаний нет.</summary>
+    public string HotkeysMore { get; init; } = "";
+
+    /// <summary>На сколько меняет громкость одно нажатие сочетания, 1–20.</summary>
+    public int HotkeyVolumeStep { get; init; } = HotkeyMap.VolumeStep;
+
+    /// <summary>На сколько секунд перематывает сочетание «вперёд / назад», 5–60.</summary>
+    public int HotkeySeekStep { get; init; } = 10;
+
+    /// <summary>Своё время таймера сна, минут: запоминается для следующего раза.</summary>
+    public int SleepCustomMinutes { get; init; } = 45;
+
+    /// <summary>Сколько песен доиграть у варианта «Через несколько песен».</summary>
+    public int SleepCustomTracks { get; init; } = 3;
+
+    /// <summary>Карточка новой песни над панелью задач (<see cref="TrackToast"/>).</summary>
+    public bool TrackToast { get; init; } = true;
+
+    /// <summary>Сколько секунд видна карточка новой песни, 2–15.</summary>
+    public int TrackToastSeconds { get; init; } = 4;
+
+    /// <summary>Таймер сна плавно убавляет громкость в последнюю минуту, потом ставит паузу и возвращает громкость.</summary>
+    public bool SleepFade { get; init; } = true;
+
+    // Числа ползунков (Tuning). null — не трогали: значение берётся из прежнего варианта выше.
+
+    public double? BarsWidthDip { get; init; }
+
+    public double? BarsBarWidth { get; init; }
+
+    public double? BarsGainPercent { get; init; }
+
+    public double? GlassTintPercent { get; init; }
+
+    public double? StandardTintPercent { get; init; }
+
+    public double? GlassFillPercent { get; init; }
+
+    public double? StandardFillPercent { get; init; }
+
+    public double? GlassRadius { get; init; }
+
+    public double? StandardRadius { get; init; }
 }
 
 /// <summary>Сохранённые наборы своих цветов визуализатора.</summary>

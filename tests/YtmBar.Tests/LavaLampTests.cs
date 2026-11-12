@@ -70,6 +70,36 @@ public sealed class LavaLampTests
         Assert.All(lamp.Blobs, b => Assert.InRange(b.Top, -2, LavaSim.Height + b.Radius));
     }
 
+    // 11.11.2026 капля висела под крышкой 12 с, и движение на панели было почти не видно: теперь не дольше 8 с за 10 минут,
+    // и каждая капля поднимается хотя бы раз в минуту.
+    [Theory]
+    [InlineData(64)]
+    [InlineData(320)]
+    public void Blob_DoesNotHangUnderTheLid(double width)
+    {
+        var lamp = new LavaSim(width);
+        var underLid = new double[lamp.Blobs.Count];
+        var longest = 0.0;
+        var trips = new int[lamp.Blobs.Count];
+        const double dt = 1.0 / 24;
+        for (var t = 0.0; t < 600; t += dt)
+        {
+            lamp.Step(dt);
+            for (var i = 0; i < lamp.Blobs.Count; i++)
+            {
+                var b = lamp.Blobs[i];
+                var atLid = b.Top < b.Radius * 0.8 + 6;
+                if (atLid && underLid[i] == 0)
+                    trips[i]++;
+                underLid[i] = atLid ? underLid[i] + dt : 0;
+                longest = Math.Max(longest, underLid[i]);
+            }
+        }
+
+        Assert.True(longest < 8, $"под крышкой {longest:0.0} с");
+        Assert.All(trips, n => Assert.True(n >= 10, $"подъёмов за 10 минут: {n}"));
+    }
+
     // Вид блоков создаётся заново на каждой песне: та же лампа с тем же зерном рисует то же самое.
     [Fact]
     public void SameSeed_DrawsTheSamePicture()

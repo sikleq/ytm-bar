@@ -58,14 +58,67 @@ public sealed class HotkeyTests
         Assert.DoesNotContain(HotkeyMap.Active(after), a => a.Action == HotkeyAction.VolumeUp);
     }
 
+    // После установки сочетания есть у пяти главных действий; остальные человек назначает сам.
     [Fact]
-    public void Active_DefaultsCoverEveryAction()
+    public void Active_DefaultsCoverTheMainFive()
     {
         var active = HotkeyMap.Active(new AppSettings());
 
-        Assert.Equal(HotkeyMap.Actions.Select(a => a.Action), active.Select(a => a.Action));
+        Assert.Equal([HotkeyAction.PlayPause, HotkeyAction.Next, HotkeyAction.Previous, HotkeyAction.VolumeUp, HotkeyAction.VolumeDown],
+            active.Select(a => a.Action).Order());
         Assert.Equal(active.Count, active.Select(a => a.Hotkey).Distinct().Count());
     }
+
+    [Fact]
+    public void Set_StoresNewActionsAndTakesFromOldOnes()
+    {
+        var settings = HotkeyMap.Set(new AppSettings(), HotkeyAction.Mute, "ctrl+alt+m");
+        settings = HotkeyMap.Set(settings, HotkeyAction.Like, "Ctrl+Alt+Space");
+
+        Assert.Equal("Ctrl+Alt+M", HotkeyMap.Get(settings, HotkeyAction.Mute));
+        Assert.Equal("Ctrl+Alt+Space", HotkeyMap.Get(settings, HotkeyAction.Like));
+        Assert.Equal("", settings.HotkeyPlayPause);
+        Assert.Equal("Mute=Ctrl+Alt+M;Like=Ctrl+Alt+Space", settings.HotkeysMore);
+        Assert.Contains(HotkeyMap.Active(settings), a => a.Action == HotkeyAction.Mute);
+
+        var cleared = HotkeyMap.Set(settings, HotkeyAction.Mute, "");
+        Assert.Equal("Like=Ctrl+Alt+Space", cleared.HotkeysMore);
+    }
+
+    [Fact]
+    public void More_SkipsGarbageFromAHandEditedFile()
+    {
+        var settings = new AppSettings { HotkeysMore = "Mute=что-то;Nope=Ctrl+Alt+N;;Like=Ctrl+Alt+L;99=Ctrl+Alt+9" };
+
+        Assert.Equal("", HotkeyMap.Get(settings, HotkeyAction.Mute));
+        Assert.Equal("Ctrl+Alt+L", HotkeyMap.Get(settings, HotkeyAction.Like));
+    }
+
+    [Fact]
+    public void Reset_BringsBackDefaultsAndSteps()
+    {
+        var changed = HotkeyMap.Set(new AppSettings { HotkeyVolumeStep = 12, HotkeySeekStep = 30 }, HotkeyAction.Mute, "Ctrl+Alt+M");
+        changed = HotkeyMap.Set(changed, HotkeyAction.Next, "");
+
+        var reset = HotkeyMap.Reset(changed);
+
+        Assert.Equal(new AppSettings().HotkeyNext, reset.HotkeyNext);
+        Assert.Equal("", reset.HotkeysMore);
+        Assert.Equal(HotkeyMap.VolumeStep, reset.HotkeyVolumeStep);
+        Assert.Equal(10, reset.HotkeySeekStep);
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(7, 7)]
+    [InlineData(99, 20)]
+    public void VolumeStep_StaysInBounds(int saved, int expected) =>
+        Assert.Equal(expected, HotkeyMap.VolumeStepOf(new AppSettings { HotkeyVolumeStep = saved }));
+
+    // Номер действия — id сочетания в Windows: у каждого свой, и все действия есть во вкладке.
+    [Fact]
+    public void Actions_ListEveryActionOnce() =>
+        Assert.Equal(Enum.GetValues<HotkeyAction>().Order(), HotkeyMap.Actions.Select(a => a.Action).Order());
 
     [Fact]
     public void Active_IsEmptyWhenTurnedOff()
@@ -94,12 +147,25 @@ public sealed class SleepTimerTests
     public void Minutes_AreDueOnceAfterTheTime()
     {
         var timer = new SleepTimer();
-        timer.Set(SleepChoice.Minutes15, Start, "a");
+        timer.Set(SleepChoice.Minutes, 15, Start, "a");
 
         Assert.False(timer.Due(Start.AddMinutes(14), "b"));
         Assert.True(timer.Due(Start.AddMinutes(15), "b"));
         Assert.Equal(SleepChoice.Off, timer.Choice);
         Assert.False(timer.Due(Start.AddMinutes(16), "b"));
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(95, 95)]
+    [InlineData(100000, SleepTimer.MaxMinutes)]
+    public void Minutes_AnyNumberWithinBounds(int asked, int expected)
+    {
+        var timer = new SleepTimer();
+        timer.Set(SleepChoice.Minutes, asked, Start, "a");
+
+        Assert.Equal(expected, timer.Amount);
+        Assert.Equal(TimeSpan.FromMinutes(expected), timer.Remaining(Start));
     }
 
     [Fact]
@@ -108,34 +174,59 @@ public sealed class SleepTimerTests
         var timer = new SleepTimer();
         Assert.Null(timer.Remaining(Start));
 
-        timer.Set(SleepChoice.Minutes30, Start, "a");
+        timer.Set(SleepChoice.Minutes, 30, Start, "a");
         Assert.Equal(TimeSpan.FromMinutes(20), timer.Remaining(Start.AddMinutes(10)));
 
-        timer.Set(SleepChoice.EndOfTrack, Start, "a");
+        timer.Set(SleepChoice.Tracks, 1, Start, "a");
         Assert.Null(timer.Remaining(Start));
     }
 
     [Fact]
-    public void EndOfTrack_IsDueWhenTheSongChanges()
+    public void OneTrack_IsDueWhenTheSongChanges()
     {
         var timer = new SleepTimer();
-        timer.Set(SleepChoice.EndOfTrack, Start, "a");
+        timer.Set(SleepChoice.Tracks, 1, Start, "a");
 
         Assert.False(timer.Due(Start.AddHours(2), "a"));
         Assert.True(timer.Due(Start.AddHours(2), "b"));
         Assert.Equal(SleepChoice.Off, timer.Choice);
     }
 
-    // Таймер включили до первой песни: ждёт конца той, что заиграет первой.
     [Fact]
-    public void EndOfTrack_WithoutSong_WaitsForTheFirstOne()
+    public void Tracks_CountEverySongChange()
     {
         var timer = new SleepTimer();
-        timer.Set(SleepChoice.EndOfTrack, Start, "");
+        timer.Set(SleepChoice.Tracks, 3, Start, "a");
+
+        Assert.False(timer.Due(Start, "b"));
+        Assert.Equal(2, timer.TracksLeft);
+        Assert.False(timer.Due(Start, "b"));
+        Assert.False(timer.Due(Start, "c"));
+        Assert.True(timer.Due(Start, "d"));
+    }
+
+    // Таймер включили до первой песни: ждёт конца той, что заиграет первой.
+    [Fact]
+    public void Tracks_WithoutSong_WaitForTheFirstOne()
+    {
+        var timer = new SleepTimer();
+        timer.Set(SleepChoice.Tracks, 1, Start, "");
 
         Assert.False(timer.Due(Start, ""));
         Assert.False(timer.Due(Start, "a"));
         Assert.True(timer.Due(Start, "b"));
+    }
+
+    [Fact]
+    public void Fade_LowersOnlyInTheLastMinute()
+    {
+        var timer = new SleepTimer();
+        timer.Set(SleepChoice.Minutes, 10, Start, "a");
+
+        Assert.Equal(1, timer.FadeShare(Start.AddMinutes(8)));
+        Assert.Equal(0.5, timer.FadeShare(Start.AddMinutes(10).AddSeconds(-30)), 3);
+        timer.Set(SleepChoice.Tracks, 1, Start, "a");
+        Assert.Equal(1, timer.FadeShare(Start));
     }
 
     [Fact]
@@ -145,7 +236,7 @@ public sealed class SleepTimerTests
         var raised = 0;
         timer.Changed += (_, _) => raised++;
 
-        timer.Set(SleepChoice.Minutes60, Start, "a");
+        timer.Set(SleepChoice.Minutes, 60, Start, "a");
         timer.Due(Start.AddHours(1), "a");
 
         Assert.Equal(2, raised);

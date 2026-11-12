@@ -51,9 +51,32 @@ public sealed class TaskbarLayoutTests
     [InlineData(BarsWidth.Wide)]
     public void BarsWidth_IsSmallButton_WhenCollapsed(BarsWidth width)
     {
-        Assert.Equal(TaskbarBars.CollapsedWidthDip, TaskbarBars.WidthDip(width, collapsed: true));
-        Assert.True(TaskbarBars.WidthDip(width, collapsed: false) > TaskbarBars.CollapsedWidthDip);
+        Assert.Equal(TaskbarBars.CollapsedWidthDip, TaskbarBars.WidthDip(new AppSettings { BarsWidth = width, BarsCollapsed = true }));
+        Assert.True(TaskbarBars.WidthDip(new AppSettings { BarsWidth = width }) > TaskbarBars.CollapsedWidthDip);
     }
+
+    // Тесно у трея: блок ужимается до свободного места, а не пропадает и не уезжает (просьба владельца 10.11.2026).
+    [Fact]
+    public void FitBarsWidth_ShrinksToTheFreeGap()
+    {
+        var frame = new Span(0, 1000);
+        var occupied = new List<Span> { new(0, 700), new(900, 1000) };
+
+        var fit = TaskbarLayout.FitBarsWidth(frame, occupied, 900, null, 400, 40, BarsPlacement.NearTray);
+
+        Assert.NotNull(fit);
+        Assert.InRange(fit.Value, 40, 199);
+        Assert.NotNull(TaskbarLayout.FindBarsSlot(frame, occupied, 900, null, fit.Value, BarsPlacement.NearTray));
+        Assert.Null(TaskbarLayout.FindBarsSlot(frame, occupied, 900, null, fit.Value + 4, BarsPlacement.NearTray));
+    }
+
+    [Fact]
+    public void FitBarsWidth_KeepsWantedWidth_WhenItFits() =>
+        Assert.Equal(64, TaskbarLayout.FitBarsWidth(new Span(0, 1000), [new Span(0, 300), new Span(900, 1000)], 900, null, 64, 40, BarsPlacement.NearTray));
+
+    [Fact]
+    public void FitBarsWidth_NoRoomEvenForTheSmallest() =>
+        Assert.Null(TaskbarLayout.FitBarsWidth(new Span(0, 1000), [new Span(0, 870), new Span(900, 1000)], 900, null, 64, 40, BarsPlacement.NearTray));
 
     [Fact]
     public void FindSlot_HugsTray_WhenOnlyTrayGapFits()

@@ -108,7 +108,7 @@ public sealed class WidgetButtonsTests
     [Fact]
     public void Settings_KeepButtonLayouts()
     {
-        var path = Path.Combine(Path.GetTempPath(), "ytmbar-tests", Guid.NewGuid() + ".json");
+        var path = TestFiles.File("buttons");
         var store = new SettingsStore(path);
 
         store.Save(new AppSettings { WidgetButtons = "mix;play", FlyoutRows = "cover,title;play", PageButtons = "mix;;;" });

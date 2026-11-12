@@ -79,14 +79,21 @@ public partial class App : Application
         var menu = new SettingsMenu(_settings, ShowMainWindow, ExitApp, () => BarsColorsWindow.Edit(_settings),
             ToggleHistory, ShowSettingsPage, OpenDataFolder, mode => _taskbar?.BarsPreview(mode),
             new EditorScene(() => _player?.State ?? PlayerState.Empty, () => _taskbar?.CurrentLook, () => _taskbar?.WidgetCompact ?? true),
-            new SleepControl(_sleep, () => _player?.State.VideoId ?? ""));
+            new SleepControl(_sleep, () => _player?.State.VideoId ?? ""), () => _taskbar?.MaxBarsWidthDip ?? Tuning.BarsWidthMax);
         _hotkeys = new GlobalHotkeys();
         _hotkeys.Pressed += OnHotkey;
         _hotkeys.Apply(_settings.Current);
         menu.SuspendHotkeys = suspended => _hotkeys.Suspended = suspended;
+        menu.HotkeyBusy = action => _hotkeys.IsBusy(action);
         _sleepTick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _sleepTick.Tick += (_, _) => CheckSleep();
-        _sleep.Changed += (_, _) => _sleepTick.IsEnabled = _sleep.Choice != SleepChoice.Off;
+        _sleep.Changed += (_, _) =>
+        {
+            _sleepTick.IsEnabled = _sleep.Choice != SleepChoice.Off;
+            // Выключили посреди затихания: громкость возвращается сразу.
+            if (_sleep.Choice == SleepChoice.Off)
+                CheckSleep();
+        };
         _window.AttachSettings(menu, _settings);
         _tray = new TrayIcon(ShowMainWindow, menu);
         _flyout = new FlyoutWindow(new FlyoutActions(ShowMainWindow, ToggleMiniAsync, UndoAsync), _settings);
@@ -100,6 +107,9 @@ public partial class App : Application
         _window.PlayerReady += (_, player) =>
         {
             _player = player;
+            _pageLava ??= new PageLava(
+                () => _window is { IsVisible: true, IsParked: false, IsMini: false } w && w.WindowState != WindowState.Minimized,
+                () => _settings.Current, () => player.State, () => _taskbar?.CurrentLook?.CoverColors ?? [], player.PostLavaFrame);
             _tray.Attach(player);
             _taskbar.Attach(player);
             _flyout.Attach(player);
@@ -110,6 +120,7 @@ public partial class App : Application
                 RememberMuted(state);
                 _history.Observe(state, DateTime.Now);
                 CheckSleep();
+                CheckTrackToast(state);
             };
             player.CommandReceived += async (_, command) =>
             {
@@ -241,6 +252,8 @@ public partial class App : Application
             return;
         await _player.SetAudioOnlyAsync(!_settings.Current.ShowVideo);
         await _player.SetGlassPageAsync(_settings.Current is { GlassWidgets: true, GlassPage: true });
+        await _player.SetPageLavaAsync(PageLava.Wanted(_settings.Current));
+        _pageLava?.Invalidate();
         await _player.SetPageButtonsAsync(_settings.Current.PageButtons);
         await _player.SetAccentAsync(_taskbar?.AccentHex ?? "");
         // Последний трек открывается один раз за запуск: на паузе и с той же секунды.
@@ -269,28 +282,43 @@ public partial class App : Application
 
     private async void OnHotkey(HotkeyAction action)
     {
-        if (_player is not { } player)
+        // Окна открываются и без готовой страницы; управление музыкой — только с ней.
+        switch (action)
+        {
+            case HotkeyAction.ShowWindow:
+                ShowMainWindow();
+                return;
+            case HotkeyAction.ToggleFlyout:
+                ToggleFlyout();
+                return;
+            case HotkeyAction.SleepTimer:
+                ToggleSleepTimer();
+                return;
+        }
+        if (_player is not { } player || _settings is not { } settings)
             return;
         try
         {
-            switch (action)
+            var current = settings.Current;
+            var seek = HotkeyMap.SeekStepOf(current);
+            var step = HotkeyMap.VolumeStepOf(current);
+            _ = action switch
             {
-                case HotkeyAction.PlayPause:
-                    await player.PlayPauseAsync();
-                    break;
-                case HotkeyAction.Next:
-                    await player.NextAsync();
-                    break;
-                case HotkeyAction.Previous:
-                    await player.PreviousAsync();
-                    break;
-                case HotkeyAction.VolumeUp:
-                    await player.SetVolumeAsync(player.State.Volume + HotkeyMap.VolumeStep);
-                    break;
-                case HotkeyAction.VolumeDown:
-                    await player.SetVolumeAsync(player.State.Volume - HotkeyMap.VolumeStep);
-                    break;
-            }
+                HotkeyAction.PlayPause => await player.PlayPauseAsync(),
+                HotkeyAction.Next => await player.NextAsync(),
+                HotkeyAction.Previous => await player.PreviousAsync(),
+                HotkeyAction.VolumeUp => await player.SetVolumeAsync(player.State.Volume + step),
+                HotkeyAction.VolumeDown => await player.SetVolumeAsync(player.State.Volume - step),
+                HotkeyAction.Mute => await player.ToggleMuteAsync(),
+                HotkeyAction.SeekForward => await player.SeekAsync((int)player.State.Position + seek),
+                HotkeyAction.SeekBack => await player.SeekAsync((int)player.State.Position - seek),
+                HotkeyAction.Shuffle => await player.ShuffleAsync(),
+                HotkeyAction.Repeat => await player.CycleRepeatAsync(),
+                HotkeyAction.Like => await player.LikeAsync(),
+                HotkeyAction.Dislike => await player.DislikeAsync(),
+                HotkeyAction.ToggleMini => await ToggleMiniFromHotkeyAsync(),
+                _ => false,
+            };
         }
         catch (Exception ex)
         {
@@ -298,19 +326,82 @@ public partial class App : Application
         }
     }
 
+    private async Task<bool> ToggleMiniFromHotkeyAsync()
+    {
+        await ToggleMiniAsync();
+        return true;
+    }
+
+    // Сочетание таймера: идёт — выключить, нет — включить на своё время из вкладки.
+    private void ToggleSleepTimer()
+    {
+        if (_sleep.Choice != SleepChoice.Off)
+            _sleep.Stop(DateTime.Now);
+        else
+            _sleep.Set(SleepChoice.Minutes, _settings?.Current.SleepCustomMinutes ?? 30, DateTime.Now, _player?.State.VideoId ?? "");
+        Log.Info(_sleep.Choice == SleepChoice.Off ? "Таймер сна выключен сочетанием" : $"Таймер сна: {_sleep.Amount} мин (сочетание)");
+    }
+
+    private PageLava? _pageLava;
+    private TrackToastWindow? _toast;
+    private string _toastSeen = "";
+
+    // Новая песня — карточка над виджетом. Первая песня после запуска (её восстанавливают) и песня на паузе не в счёт.
+    private void CheckTrackToast(PlayerState state)
+    {
+        if (!state.HasTrack || state.VideoId == _toastSeen || !(state.Playing || state.Restoring || _toastSeen.Length == 0))
+            return;
+        var seen = _toastSeen;
+        _toastSeen = state.VideoId;
+        if (_settings is not { } settings || _taskbar?.WidgetPlacement() is not { } placement)
+            return;
+        var playerOpen = _flyout?.IsVisible == true || _window?.IsActive == true;
+        if (!TrackToast.ShouldShow(settings.Current, state, seen, playerOpen, TrackToastWindow.UserIsBusy()))
+            return;
+        _toast ??= new TrackToastWindow(ToggleFlyout);
+        _toast.ShowTrack(state, placement.Widget, placement.WorkArea, TrackToast.Duration(settings.Current));
+    }
+
+    // Громкость до затихания: вернуть её после паузы или когда таймер выключили посреди затихания.
+    private int? _fadeFrom;
+
     private async void CheckSleep()
     {
-        if (_player is not { } player || !_sleep.Due(DateTime.Now, player.State.VideoId))
+        if (_player is not { } player)
             return;
+        var now = DateTime.Now;
         try
         {
-            Log.Info("Таймер сна: пауза");
-            await player.PauseAsync();
+            if (_sleep.Due(now, player.State.VideoId))
+            {
+                Log.Info("Таймер сна: пауза");
+                await player.PauseAsync();
+                await RestoreFadeAsync(player);
+                return;
+            }
+            var share = _settings?.Current.SleepFade == true ? _sleep.FadeShare(now) : 1;
+            if (share >= 1)
+            {
+                await RestoreFadeAsync(player);
+                return;
+            }
+            _fadeFrom ??= player.State.Volume;
+            var volume = (int)Math.Round(_fadeFrom.Value * share);
+            if (volume != player.State.Volume)
+                await player.SetVolumeAsync(volume);
         }
         catch (Exception ex)
         {
             Log.Error("Таймер сна не поставил паузу", ex);
         }
+    }
+
+    private async Task RestoreFadeAsync(PlayerBridge player)
+    {
+        if (_fadeFrom is not { } volume)
+            return;
+        _fadeFrom = null;
+        await player.SetVolumeAsync(volume);
     }
 
     private async void OnSettingsChanged(object? sender, AppSettings settings)
@@ -325,6 +416,8 @@ public partial class App : Application
         {
             await _player.SetAudioOnlyAsync(!settings.ShowVideo);
             await _player.SetGlassPageAsync(settings is { GlassWidgets: true, GlassPage: true });
+            await _player.SetPageLavaAsync(PageLava.Wanted(settings));
+            _pageLava?.Invalidate();
             await _player.SetPageButtonsAsync(settings.PageButtons);
             await _player.SetMiniOnTopAsync(settings.MiniOnTop);
         }

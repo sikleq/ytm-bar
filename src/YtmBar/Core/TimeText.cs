@@ -30,6 +30,18 @@ public static class SeekPosition
     /// <summary>Секунда песни под курсором на полоске прогресса без ползунка (виджет): край слева — начало, справа — конец.</summary>
     public static int SecondAt(double x, double width, int duration) =>
         duration <= 0 ? 0 : (int)Math.Round(ValueAt(x, width, 0, duration));
+
+    public const int MaxGlideFrames = 15;
+
+    /// <summary>
+    /// Сколько кадров в секунду нужно линии прогресса, чтобы проехать <paramref name="fraction"/> длины за секунду: по кадру
+    /// на пиксель, не меньше одного и не больше 15. Каждый кадр прозрачного окна на панели стоит 1,5–3 млн тактов, а линия
+    /// трёхминутной песни в виджете шириной 400 пикселей сдвигается на 2 пикселя в секунду: 15 кадров были впустую (12.11.2026).
+    /// </summary>
+    public static int GlideFrames(double fraction, double widthPixels) =>
+        double.IsFinite(fraction) && double.IsFinite(widthPixels)
+            ? (int)Math.Clamp(Math.Ceiling(Math.Abs(fraction) * widthPixels), 1, MaxGlideFrames)
+            : 1;
 }
 
 public static class TimeText

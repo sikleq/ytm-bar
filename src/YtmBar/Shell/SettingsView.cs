@@ -220,7 +220,7 @@ public sealed class SettingsView : UserControl
     // Внутри карточки пункты идут плитками друг за другом, а не строкой во всю ширину (просьба владельца 09.11.2026).
     private void AddEntries(Panel target, IEnumerable<SettingsEntry> entries, string cardBrush)
     {
-        var blocks = new List<(string? Title, List<SettingsEntry> Items)>();
+        var blocks = new List<(string? Title, List<SettingsEntry> Items, bool Wide)>();
         List<SettingsEntry>? loose = null;
         foreach (var entry in entries)
         {
@@ -232,20 +232,21 @@ public sealed class SettingsView : UserControl
             if (entry.Children is { } children && !entry.Choice)
             {
                 loose = null;
-                blocks.Add((entry.Text, Flatten(children).ToList()));
+                blocks.Add((entry.Text, Flatten(children).ToList(), entry.Wide));
                 continue;
             }
             if (loose is null)
             {
                 loose = [];
-                blocks.Add((null, loose));
+                blocks.Add((null, loose, false));
             }
             loose.Add(entry);
         }
         if (blocks.Count == 0)
             return;
         var tiles = blocks.Select(b => Tiles(b.Items)).ToList();
-        var slots = CardGrid.Place(tiles.Select(t => t.Count > NarrowCardTiles).ToList());
+        // Строки (вкл/выкл, сочетания) карточку не расширяют: им хватает половины ширины.
+        var slots = CardGrid.Place(blocks.Select((b, i) => b.Wide || tiles[i].Count(t => !IsRow(t)) > NarrowCardTiles).ToList());
         var grid = new Grid { Margin = new Thickness(0, 0, 0, 4) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -281,7 +282,13 @@ public sealed class SettingsView : UserControl
             if (entry is { Choice: true, Children: { } options })
             {
                 run = null;
-                tiles.Add(Tile(entry.Text, options.All(o => o.Swatch is not null) ? Swatches(options) : Segmented(options)));
+                tiles.Add(ChoiceTile(entry, options));
+                continue;
+            }
+            if (entry.Number is { } number)
+            {
+                run = null;
+                tiles.Add(Row(entry.Text, entry.Note, NumberBox(entry.Text, number), entry.Enabled));
                 continue;
             }
             // Свои цвета подряд — одна плитка: кнопки рядом, на каждой образец и название.
@@ -299,13 +306,23 @@ public sealed class SettingsView : UserControl
             if (entry.Slider is { } slider)
             {
                 run = null;
-                tiles.Add(Tile(entry.Text, SliderRow(entry.Text, slider)));
+                // Ползунок — тоже строкой: подпись слева, ползунок и значение справа, как у переключателей.
+                var control = SliderRow(entry.Text, slider);
+                control.IsEnabled = entry.Enabled;
+                tiles.Add(Row(entry.Text, entry.Note, control, entry.Enabled));
                 continue;
             }
             if (entry.IsHotkey)
             {
                 run = null;
-                tiles.Add(Tile(entry.Text, HotkeyButton(entry)));
+                tiles.Add(HotkeyRow(entry));
+                continue;
+            }
+            // Вкл/выкл — строка с переключателем справа, как в «Параметрах» Windows 11 (просьба владельца 10.11.2026).
+            if (entry.Checked is { } on)
+            {
+                run = null;
+                tiles.Add(SwitchRow(entry, on));
                 continue;
             }
             var kind = entry.Checked is null ? 2 : 1;
@@ -345,10 +362,23 @@ public sealed class SettingsView : UserControl
                 Margin = new Thickness(0, 0, 0, 12),
             });
         }
-        var wrap = new WrapPanel();
+        // Плитки подряд — одна строка с переносом; строки-пункты — во всю ширину карточки.
+        WrapPanel? wrap = null;
         foreach (var tile in tiles)
+        {
+            if (IsRow(tile))
+            {
+                wrap = null;
+                body.Children.Add(tile);
+                continue;
+            }
+            if (wrap is null)
+            {
+                wrap = new WrapPanel();
+                body.Children.Add(wrap);
+            }
             wrap.Children.Add(tile);
-        body.Children.Add(wrap);
+        }
         return new Border
         {
             // Один вид карточек на всей вкладке (cardBrush остался для частей «Кнопок и вида» как запасной цвет).
@@ -404,6 +434,221 @@ public sealed class SettingsView : UserControl
         },
     };
 
+    private const string RowTag = "row";
+
+    private static bool IsRow(FrameworkElement tile) => Equals(tile.Tag, RowTag);
+
+    // Выбор: выпадающий список, карточки с рисунком, образцы цвета (вариант без образца — кнопка «+» после них) или сегменты.
+    private FrameworkElement ChoiceTile(SettingsEntry entry, IReadOnlyList<SettingsEntry> options)
+    {
+        if (entry.Look == ChoiceLook.Dropdown)
+            return Row(entry.Text, entry.Note, Dropdown(entry.Text, options), entry.Enabled);
+        if (entry.Look == ChoiceLook.Cards)
+            return Tile(entry.Text, ChoiceCards(options));
+        var withSwatch = options.Where(o => o.Swatch is not null).ToList();
+        if (withSwatch.Count > 0 && withSwatch.Count >= options.Count - 1)
+        {
+            var add = options.FirstOrDefault(o => o.Swatch is null) is { } extra ? AddSwatch(extra) : null;
+            return Tile(entry.Text, Swatches(withSwatch, add));
+        }
+        return Tile(entry.Text, Segmented(options));
+    }
+
+    // Строка: подпись (и пояснение под ней) слева, управление справа.
+    private Border Row(string title, string? note, FrameworkElement control, bool enabled = true)
+    {
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
+        text.Children.Add(new TextBlock { Text = title, FontSize = UiScale.Body, TextWrapping = TextWrapping.Wrap, Opacity = enabled ? 1 : 0.5 });
+        if (note is not null)
+            text.Children.Add(new TextBlock { Text = note, FontSize = UiScale.Small, TextWrapping = TextWrapping.Wrap, Foreground = (Brush)FindResource("MenuTextSubtle"), Margin = new Thickness(0, 2, 0, 0) });
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        control.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(control, 1);
+        grid.Children.Add(text);
+        grid.Children.Add(control);
+        return new Border { Style = (Style)FindResource("SettingsRow"), Child = grid, Tag = RowTag };
+    }
+
+    // Строка вкл/выкл: щелчок по всей строке тоже переключает.
+    private Border SwitchRow(SettingsEntry entry, bool isChecked)
+    {
+        var toggle = new ToggleButton { IsChecked = isChecked, Style = (Style)FindResource("SettingsSwitch"), IsEnabled = entry.Enabled };
+        System.Windows.Automation.AutomationProperties.SetName(toggle, entry.Text);
+        OnToggled(toggle, () => Invoke(entry));
+        var row = Row(entry.Text, entry.Note, toggle, entry.Enabled);
+        row.Cursor = entry.Enabled ? Cursors.Hand : null;
+        row.MouseLeftButtonUp += (_, e) =>
+        {
+            if (entry.Enabled && e.OriginalSource is DependencyObject source && !IsInside(source, toggle))
+                toggle.IsChecked = !toggle.IsChecked;
+        };
+        return row;
+    }
+
+    private static bool IsInside(DependencyObject node, DependencyObject parent)
+    {
+        for (var current = node; current is not null; current = VisualTreeHelper.GetParent(current) ?? LogicalTreeHelper.GetParent(current))
+        {
+            if (current == parent)
+                return true;
+        }
+        return false;
+    }
+
+    private ComboBox Dropdown(string title, IReadOnlyList<SettingsEntry> options)
+    {
+        var combo = new ComboBox { Style = (Style)FindResource("SettingsCombo") };
+        System.Windows.Automation.AutomationProperties.SetName(combo, title);
+        foreach (var option in options)
+            combo.Items.Add(new ComboBoxItem { Content = option.Text, IsEnabled = option.Enabled });
+        combo.SelectedIndex = options.ToList().FindIndex(o => o.Checked == true);
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (combo.SelectedIndex >= 0)
+                Invoke(options[combo.SelectedIndex]);
+        };
+        return combo;
+    }
+
+    // Карточки с рисунком варианта (Preview) и названием под ним: тема блоков.
+    private WrapPanel ChoiceCards(IReadOnlyList<SettingsEntry> options)
+    {
+        var row = new WrapPanel();
+        foreach (var option in options)
+        {
+            var body = new StackPanel();
+            if (option.Preview?.Invoke() is { } picture)
+                body.Children.Add(new Border { Child = picture, Margin = new Thickness(0, 0, 0, 10), HorizontalAlignment = HorizontalAlignment.Center });
+            body.Children.Add(new TextBlock { Text = option.Text, FontSize = UiScale.Body, HorizontalAlignment = HorizontalAlignment.Center });
+            if (option.Note is not null)
+                body.Children.Add(new TextBlock { Text = option.Note, FontSize = UiScale.Small, Foreground = (Brush)FindResource("MenuTextSubtle"), HorizontalAlignment = HorizontalAlignment.Center });
+            var card = new ToggleButton { Content = body, IsChecked = option.Checked == true, Style = (Style)FindResource("SettingsChoiceCard"), MinWidth = 200 };
+            System.Windows.Automation.AutomationProperties.SetName(card, option.Text);
+            OnToggled(card, () => Invoke(option));
+            row.Children.Add(card);
+        }
+        return row;
+    }
+
+    // «+» после образцов: свой вариант (визуализатор — окно своих цветов).
+    private Button AddSwatch(SettingsEntry entry)
+    {
+        var button = new Button
+        {
+            Style = (Style)FindResource("SettingsClear"),
+            Width = 38,
+            Height = 38,
+            Margin = new Thickness(0, 0, 6, 6),
+            ToolTip = entry.Text,
+            Content = null,
+        };
+        button.Template = AddTemplate();
+        System.Windows.Automation.AutomationProperties.SetName(button, entry.Text);
+        button.Click += (_, _) => Invoke(entry);
+        return button;
+    }
+
+    private static ControlTemplate AddTemplate()
+    {
+        var ring = new FrameworkElementFactory(typeof(Ellipse));
+        ring.SetValue(Shape.StrokeProperty, new SolidColorBrush(Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF)));
+        ring.SetValue(Shape.StrokeThicknessProperty, 1.5);
+        ring.SetValue(Shape.StrokeDashArrayProperty, new DoubleCollection([3, 2]));
+        ring.SetValue(FrameworkElement.MarginProperty, new Thickness(5));
+        var plus = new FrameworkElementFactory(typeof(Path));
+        plus.SetValue(Path.DataProperty, Geometry.Parse("M0,6 L12,6 M6,0 L6,12"));
+        plus.SetValue(Shape.StrokeProperty, new SolidColorBrush(Color.FromRgb(0xDD, 0xDD, 0xDD)));
+        plus.SetValue(Shape.StrokeThicknessProperty, 1.6);
+        plus.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        plus.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        var grid = new FrameworkElementFactory(typeof(Grid));
+        grid.SetValue(Panel.BackgroundProperty, Brushes.Transparent);
+        grid.AppendChild(ring);
+        grid.AppendChild(plus);
+        return new ControlTemplate(typeof(Button)) { VisualTree = grid };
+    }
+
+    // Образец палитры полос: полоски её цветов по кругу.
+    private static Grid StripesDrawing(IReadOnlyList<Rgb> colors)
+    {
+        var stops = new GradientStopCollection();
+        for (var i = 0; i < colors.Count; i++)
+        {
+            stops.Add(new GradientStop(Wpf(colors[i]), (double)i / colors.Count));
+            stops.Add(new GradientStop(Wpf(colors[i]), (double)(i + 1) / colors.Count));
+        }
+        return new Grid
+        {
+            Width = 28,
+            Height = 28,
+            Children =
+            {
+                new Ellipse { Fill = new LinearGradientBrush(stops, new Point(0, 0), new Point(1, 0)) },
+                new Ellipse { Stroke = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), StrokeThickness = 1 },
+            },
+        };
+    }
+
+    // Целое число с единицами; запись — по Enter или когда поле отпустили, неверное число возвращает прежнее.
+    private StackPanel NumberBox(string title, SettingsNumber spec)
+    {
+        var box = new TextBox { Text = spec.Value.ToString(), Style = (Style)FindResource("SettingsNumber"), MaxLength = 4 };
+        System.Windows.Automation.AutomationProperties.SetName(box, title);
+        box.PreviewTextInput += (_, e) => e.Handled = !e.Text.All(char.IsDigit);
+        void Commit()
+        {
+            if (int.TryParse(box.Text, out var value) && value != spec.Value)
+                spec.Set(Math.Clamp(value, spec.Min, spec.Max));
+            else
+                box.Text = spec.Value.ToString();
+        }
+        box.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+                Commit();
+        };
+        box.LostKeyboardFocus += (_, _) => Commit();
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Children =
+            {
+                box,
+                new TextBlock { Text = spec.Unit, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), Foreground = (Brush)FindResource("MenuTextSubtle") },
+            },
+        };
+    }
+
+    // Сочетание клавиш строкой: действие слева; справа «занято» (если так), клавиша и крестик «убрать».
+    private Border HotkeyRow(SettingsEntry entry)
+    {
+        var right = new StackPanel { Orientation = Orientation.Horizontal };
+        if (entry.Busy)
+        {
+            right.Children.Add(new TextBlock
+            {
+                Text = "занято другой программой",
+                FontSize = UiScale.Small,
+                Foreground = new SolidColorBrush(Color.FromRgb(0xF0, 0x9A, 0x6A)),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 10, 0),
+            });
+        }
+        right.Children.Add(HotkeyButton(entry));
+        var clear = new Button
+        {
+            Style = (Style)FindResource("SettingsClear"),
+            IsEnabled = entry.Enabled && !string.IsNullOrEmpty(entry.Value),
+            ToolTip = "Убрать сочетание",
+        };
+        System.Windows.Automation.AutomationProperties.SetName(clear, "Убрать: " + entry.Text);
+        clear.Click += (_, _) => Capture(entry, "");
+        right.Children.Add(clear);
+        return Row(entry.Text, entry.Note, right, entry.Enabled);
+    }
+
     // Выбор одного варианта — сегменты на общей тёмной дорожке, выбранный залит фиолетовым (просьба владельца 09.11.2026:
     // серые «таблетки» выглядели скучно).
     private Border Segmented(IReadOnlyList<SettingsEntry> options)
@@ -430,7 +675,7 @@ public sealed class SettingsView : UserControl
     }
 
     // Выбор цвета — круглые образцы с названием в подсказке (лава: шарик воска на воде, сверху фон); название выбранного — под ними.
-    private StackPanel Swatches(IReadOnlyList<SettingsEntry> options)
+    private StackPanel Swatches(IReadOnlyList<SettingsEntry> options, Button? add = null)
     {
         var row = new WrapPanel();
         foreach (var option in options)
@@ -440,12 +685,14 @@ public sealed class SettingsView : UserControl
                 IsChecked = option.Checked == true,
                 Style = (Style)FindResource("SettingsSwatch"),
                 ToolTip = option.Text,
-                Content = SwatchDrawing(option.Swatch!),
+                Content = option.Stripes ? StripesDrawing(option.Swatch!) : SwatchDrawing(option.Swatch!),
             };
             System.Windows.Automation.AutomationProperties.SetName(swatch, option.Text);
             OnToggled(swatch, () => Invoke(option));
             row.Children.Add(swatch);
         }
+        if (add is not null)
+            row.Children.Add(add);
         var chosen = new TextBlock
         {
             Text = options.FirstOrDefault(o => o.Checked == true)?.Text ?? "",
@@ -518,7 +765,7 @@ public sealed class SettingsView : UserControl
         return button;
     }
 
-    private const double SliderWidth = 240;
+    private const double SliderWidth = 200;
 
     // Ползунок и значение рядом. Значение записывается, когда ползунок отпустили: запись перестраивает вкладку,
     // и ползунок под мышью пропал бы посреди движения.
@@ -527,7 +774,7 @@ public sealed class SettingsView : UserControl
         var value = new TextBlock
         {
             Text = spec.Format(spec.Value),
-            MinWidth = 44,
+            MinWidth = 64,
             Margin = new Thickness(12, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -589,10 +836,9 @@ public sealed class SettingsView : UserControl
         var button = new Button
         {
             Content = string.IsNullOrEmpty(entry.Value) ? HotkeyEmpty : entry.Value,
-            Style = (Style)FindResource("DarkButton"),
+            Style = (Style)FindResource("SettingsKeycap"),
             IsEnabled = entry.Enabled,
-            MinWidth = 150,
-            Margin = new Thickness(0, 0, 6, 6),
+            Opacity = string.IsNullOrEmpty(entry.Value) ? 0.6 : 1,
             ToolTip = "Щёлкните и нажмите новое сочетание. Backspace убирает его, Esc отменяет",
         };
         System.Windows.Automation.AutomationProperties.SetName(button, entry.Text);

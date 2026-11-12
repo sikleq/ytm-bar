@@ -114,6 +114,24 @@ public sealed class PlayerBridge
 
     public Task<bool> SetGlassPageAsync(bool on) => CallAsync($"setPrefs({{ glassPage: {Js(on)} }})");
 
+    /// <summary>Лава за стеклом окна вместо размытой обложки (кадры шлёт <see cref="PostLavaFrame"/>).</summary>
+    public Task<bool> SetPageLavaAsync(bool on) => CallAsync($"setPrefs({{ lavaPage: {Js(on)} }})");
+
+    /// <summary>
+    /// Кадр лавы странице сообщением, а не скриптом: 12 раз в секунду по ~10 КБ, разбирать его как код незачем.
+    /// </summary>
+    public void PostLavaFrame(string dataUrl)
+    {
+        try
+        {
+            _core.PostWebMessageAsString("lava:" + dataUrl);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            Log.Warn($"Кадр лавы не дошёл до страницы: {ex.Message}");
+        }
+    }
+
     /// <summary>Расстановка кнопок программы на сайте (<see cref="PageButtons"/>), уже проверенная.</summary>
     public Task<bool> SetPageButtonsAsync(string layout) =>
         CallAsync($"setPrefs({{ buttons: {JsonSerializer.Serialize(PageButtons.Parse(layout).Format())} }})");

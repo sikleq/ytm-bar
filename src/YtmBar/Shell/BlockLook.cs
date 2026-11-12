@@ -124,13 +124,8 @@ public sealed record BlockLook(BlockTheme Theme, Brush Block, Brush BlockHover, 
     }
 
     /// <summary>Насколько видна лава под стеклом; «Оттенок обложки» выключен — лавы нет.</summary>
-    public static double? LavaOpacity(TintLevel tint) => tint switch
-    {
-        TintLevel.Weak => 0.45,
-        TintLevel.Medium => 0.7,
-        TintLevel.Strong => 0.92,
-        _ => null,
-    };
+    public static double? LavaOpacity(double tint) =>
+        tint < 0.5 ? null : Tuning.Lerp(tint, (0, 0.12), (33, 0.45), (67, 0.7), (100, 0.92));
 
     // Слои снизу вверх: цвет обложки, основа, блик и тёмная кромка.
     private static Brush Fill(BlockTheme theme, IReadOnlyList<Rgb> coverColors, Color ink, byte boost, ImageBrush? lava)

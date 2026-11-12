@@ -125,6 +125,11 @@ public sealed class LavaSim
     private const double LevelLow = 5.5;
     private const double LevelHigh = 10;
     private const double MaxStep = 0.05;
+    // Нагрев у дна и остывание под крышкой. С 0,20 и 0,050 капля стояла под крышкой до 12 с и делала два подъёма в минуту:
+    // на панели движение было почти не видно (владелец, 11.11.2026). С 0,6 и 0,15 под крышкой до 6 с, 2,4 подъёма в минуту
+    // (замер 12.11.2026, 600 с, ширина 64 и 320; тест Blob_DoesNotHangUnderTheLid).
+    private const double HeatRate = 0.6;
+    private const double CoolRate = 0.15;
     private static readonly double[] Sizes = [8, 12, 7, 10.5, 9, 11, 7.5];
 
     private readonly LavaBlob[] _blobs;
@@ -196,8 +201,8 @@ public sealed class LavaSim
             var zone = Smooth(Height - 15, Height - 3, b.Y);
             var bias = 0.13 * Math.Sin(t * b.F4 + b.P4) + 0.06 * Math.Sin(t * b.F4 * 2.7 + b.P1);
             var want = Math.Clamp(0.36 + 0.85 * Heat + bias, 0.12, 1);
-            b.Temp += zone * 0.20 * b.Kh * (0.35 + Heat) * (want - b.Temp) * dt;
-            b.Temp -= (1 - zone) * 0.050 * b.Kc * (0.2 + 0.8 * Math.Pow(Math.Clamp(1 - b.Y / Height, 0, 1), 1.5)) * dt;
+            b.Temp += zone * HeatRate * b.Kh * (0.35 + Heat) * (want - b.Temp) * dt;
+            b.Temp -= (1 - zone) * CoolRate * b.Kc * (0.2 + 0.8 * Math.Pow(Math.Clamp(1 - b.Y / Height, 0, 1), 1.5)) * dt;
             b.Temp = Math.Clamp(b.Temp, 0.12, 1);
             // Отрыв: воск держит каплю, пока она не прогреется; остывшую и упавшую ловит снова.
             if (!b.Free && b.Temp > b.Launch)

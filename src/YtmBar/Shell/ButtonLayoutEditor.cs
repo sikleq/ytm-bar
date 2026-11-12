@@ -123,8 +123,7 @@ public sealed class ButtonLayoutEditor : UserControl
         header.Children.Add(new TextBlock
         {
             Text = "Убрано",
-            FontSize = UiScale.Body,
-            FontWeight = FontWeights.SemiBold,
+            FontSize = UiScale.Small,
             Foreground = (Brush)FindResource("MenuTextSubtle"),
             VerticalAlignment = VerticalAlignment.Center,
         });

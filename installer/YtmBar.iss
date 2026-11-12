@@ -1,7 +1,8 @@
 ﻿; Установщик YTM Bar (Inno Setup 6). Собирается tools\build-release.ps1, руками: ISCC /DAppVersion=1.0.0 /DSourceDir=...
 ; Ставит с правами администратора в выбранную папку, по умолчанию C:\Program Files\YTM Bar, ярлык в «Пуск» по выбору, удаляется
 ; через «Приложения» Windows или unins000.exe в папке программы. Прежнюю установку из %LOCALAPPDATA%\Programs\YtmBar
-; (до 04.11.2026) убирает сама. Вход Google и настройки (%LOCALAPPDATA%\YtmBar) не трогает ни установка, ни удаление.
+; (до 04.11.2026) убирает сама. Вход Google и настройки (%LOCALAPPDATA%\YtmBar) установка не трогает; удаление — только
+; с галочкой «Удалить вход, настройки и журнал» (или с ключом /DELETEDATA при тихом удалении).
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -169,25 +170,83 @@ begin
     ExpandConstant('{sys}'), SW_HIDE, ewNoWait, Code);
 end;
 
-// После удаления спросить, стереть ли и данные: вход Google, настройки, журнал. По умолчанию «Нет» — чтобы после
-// переустановки не входить в аккаунт заново. Тихое удаление (/SILENT) данные не трогает.
+var
+  DeleteData: Boolean;
+
+// Перед удалением — окно с галочкой «Удалить вход, настройки и журнал» (просьба владельца 10.11.2026). По умолчанию галочки
+// нет: после переустановки не придётся входить в аккаунт заново. Тихое удаление трогает данные только с ключом /DELETEDATA.
+procedure InitializeUninstallProgressForm;
+var
+  Form: TSetupForm;
+  Info, Note: TNewStaticText;
+  Box: TNewCheckBox;
+  OkButton: TNewButton;
+begin
+  DeleteData := ExpandConstant('{param:DELETEDATA|0}') = '1';
+  if UninstallSilent then
+    Exit;
+  Form := CreateCustomForm(ScaleX(440), ScaleY(150), False, True);
+  try
+    Form.Caption := 'Удаление YTM Bar';
+
+    Info := TNewStaticText.Create(Form);
+    Info.Parent := Form;
+    Info.Left := ScaleX(16);
+    Info.Top := ScaleY(14);
+    Info.Caption := 'Файлы программы, ярлыки и автозапуск будут удалены.';
+
+    Box := TNewCheckBox.Create(Form);
+    Box.Parent := Form;
+    Box.Left := ScaleX(16);
+    Box.Top := ScaleY(42);
+    Box.Width := Form.ClientWidth - ScaleX(32);
+    Box.Height := ScaleY(20);
+    Box.Caption := 'Удалить вход, настройки и журнал';
+    Box.Checked := DeleteData;
+
+    Note := TNewStaticText.Create(Form);
+    Note.Parent := Form;
+    Note.Left := ScaleX(34);
+    Note.Top := ScaleY(64);
+    Note.Width := Form.ClientWidth - ScaleX(50);
+    Note.AutoSize := False;
+    Note.WordWrap := True;
+    Note.Height := ScaleY(32);
+    Note.Caption := 'Без галочки после новой установки входить в аккаунт Google заново не придётся.';
+
+    OkButton := TNewButton.Create(Form);
+    OkButton.Parent := Form;
+    OkButton.Caption := 'Удалить';
+    OkButton.Width := Form.CalculateButtonWidth([OkButton.Caption]);
+    OkButton.Height := ScaleY(23);
+    OkButton.Left := Form.ClientWidth - OkButton.Width - ScaleX(12);
+    OkButton.Top := Form.ClientHeight - ScaleY(23 + 12);
+    OkButton.ModalResult := mrOk;
+    OkButton.Default := True;
+    OkButton.Cancel := True;
+
+    Form.ActiveControl := OkButton;
+    Form.ShowModal();
+    DeleteData := Box.Checked;
+  finally
+    Form.Free();
+  end;
+end;
+
+// С галочкой стираются и данные: вход Google и браузер внутри программы, настройки, журнал (всё в %LOCALAPPDATA%\YtmBar).
+// Задание Планировщика, ярлык «Автозагрузки», записи Run и ярлык «Пуска» удаляются всегда (разделы выше).
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: String;
 begin
-  if CurUninstallStep = usPostUninstall then
-    RemoveAppFolderAfterExit;
-  if (CurUninstallStep <> usPostUninstall) or UninstallSilent then
+  if CurUninstallStep <> usPostUninstall then
     Exit;
+  RemoveAppFolderAfterExit;
   DataDir := ExpandConstant('{localappdata}\YtmBar');
-  if not DirExists(DataDir) then
-    Exit;
-  if MsgBox('Удалить также вход в аккаунт Google, настройки и журнал YTM Bar?' + #13#10#13#10 +
-      'Если оставить, после новой установки входить заново не придётся.',
-      mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES then
+  if not DeleteData or not DirExists(DataDir) then
     Exit;
   // Процессы встроенного браузера закрываются вслед за программой и ещё держат файлы профиля.
   Sleep(2000);
-  if not DelTree(DataDir, True, True, True) then
+  if not DelTree(DataDir, True, True, True) and not UninstallSilent then
     MsgBox('Часть данных удалить не удалось: ' + DataDir + #13#10 + 'Её можно удалить вручную.', mbInformation, MB_OK);
 end;

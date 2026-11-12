@@ -267,7 +267,7 @@ public sealed class AppPathsTests
     [Fact]
     public void Log_Rotate_KeepsFiveFilesAndDropsOldest()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "ytmbar-rotate-" + Guid.NewGuid().ToString("N"));
+        var dir = TestFiles.Dir("rotate");
         Directory.CreateDirectory(dir);
         try
         {

@@ -31,7 +31,6 @@ public partial class TaskbarWidget : TaskbarChildWindow
     private readonly WidgetActions _actions;
     private static readonly Duration ProgressGlide = TimeSpan.FromSeconds(1);
     private const double ProgressMaxGlide = 0.05;
-    private const int ProgressFramesPerSecond = 15;
     private double _blockRadius;
     private PlayerBridge? _player;
     private PlayerState _state = PlayerState.Empty;
@@ -130,7 +129,8 @@ public partial class TaskbarWidget : TaskbarChildWindow
         if (state.Playing && to >= from && to - from < ProgressMaxGlide)
         {
             var glide = new DoubleAnimation(to, ProgressGlide);
-            Timeline.SetDesiredFrameRate(glide, ProgressFramesPerSecond);
+            var pixels = ProgressLayer.ActualWidth * VisualTreeHelper.GetDpi(this).DpiScaleX;
+            Timeline.SetDesiredFrameRate(glide, SeekPosition.GlideFrames(to - from, pixels));
             ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, glide);
             return;
         }

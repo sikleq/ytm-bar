@@ -45,6 +45,10 @@ public sealed class TaskbarHost
     private PlayerBridge? _player;
     private Span? _groupSpan;
     private Span? _barsSpan;
+    private Func<double> _maxBarsWidth = () => Tuning.BarsWidthMax;
+
+    /// <summary>Самый широкий визуализатор, которому сейчас есть место на панели (точки); для ползунка ширины.</summary>
+    public double MaxBarsWidthDip => Math.Max(Tuning.BarsWidthMin, _maxBarsWidth());
     private (BarsPlacement, int)? _barsKey;
     private DateTime? _trayOverBarsSince;
     private string _lastProblem = "";
@@ -312,9 +316,16 @@ public sealed class TaskbarHost
 
         // «Рядом с виджетом» для полосок — после всей группы. Полоски тоже «липкие»: остаются на месте, пока оно свободно
         // и не поменялись их настройки (ширина, место).
-        var barsWidth = (int)(TaskbarBars.WidthDip(settings.BarsWidth, settings.BarsCollapsed) * scale);
-        var barsKey = (settings.BarsPlacement, barsWidth);
+        var wantedBars = (int)(TaskbarBars.WidthDip(settings) * scale);
+        var barsKey = (settings.BarsPlacement, wantedBars);
         var occupiedWithGroup = groupSlot is { } g ? snapshot.Occupied.Append(g).ToList() : snapshot.Occupied.ToList();
+        var occupied = snapshot.Occupied.ToList();
+        var minBars = (int)(Math.Min(Tuning.BarsWidthMin, TaskbarBars.WidthDip(settings)) * scale);
+        // Тесно: блок ужимается до места, что есть, но не уже Tuning.BarsWidthMin. Ползунок ширины берёт предел отсюда же.
+        var barsWidth = TaskbarLayout.FitBarsWidth(frame, occupied, snapshot.TrayLeft, groupSlot, wantedBars, minBars, settings.BarsPlacement)
+            ?? wantedBars;
+        _maxBarsWidth = () => (TaskbarLayout.FitBarsWidth(frame, occupied, snapshot.TrayLeft, groupSlot,
+            (int)(Tuning.BarsWidthMax * scale), (int)(Tuning.BarsWidthMin * scale), settings.BarsPlacement) ?? 0) / scale;
         var fresh = TaskbarLayout.FindBarsSlot(frame, snapshot.Occupied, snapshot.TrayLeft, groupSlot, barsWidth, settings.BarsPlacement);
         var previous = _barsKey == barsKey ? _barsSpan : null;
         var barsSlot = TaskbarLayout.KeepOrMoveBars(previous,

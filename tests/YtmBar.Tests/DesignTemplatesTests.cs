@@ -15,6 +15,11 @@ public sealed class DesignTemplatesTests
     [InlineData("Menus.xaml", "SettingsBack")]
     [InlineData("Menus.xaml", "SettingsNav")]
     [InlineData("Menus.xaml", "DarkButton")]
+    [InlineData("Menus.xaml", "SettingsSwitch")]
+    [InlineData("Menus.xaml", "SettingsChoiceCard")]
+    [InlineData("Menus.xaml", "SettingsKeycap")]
+    [InlineData("Menus.xaml", "SettingsClear")]
+    [InlineData("Menus.xaml", "SettingsCombo")]
     [InlineData("Controls.xaml", "SiteIconButton")]
     [InlineData("Controls.xaml", "IconButton")]
     public void ButtonTemplate_BuildsAndShowsKeyboardFocusRing(string file, string key)
@@ -37,7 +42,7 @@ public sealed class DesignTemplatesTests
                 host.Measure(new Size(300, 100));
                 host.Arrange(new Rect(0, 0, 300, 100));
 
-                if (file == "Menus.xaml")
+                if (file is "Menus.xaml")
                 {
                     var ring = new Control { Style = control.FocusVisualStyle };
                     Assert.True(ring.ApplyTemplate());

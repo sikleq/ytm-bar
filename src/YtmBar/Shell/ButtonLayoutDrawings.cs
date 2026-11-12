@@ -26,7 +26,6 @@ public static class ButtonLayoutDrawings
     private const double CompactWidgetWidth = 330;
     private const double WideWidgetWidth = 470;
     private const double FlyoutCardWidth = 394;
-    private const double PageWidth = 1120;
     private const double PageCenterWidth = 400;
     private const double SampleProgress = 0.35;
     private static readonly Brush DarkTaskbar = ButtonLayoutEditor.Frozen(Color.FromRgb(0x20, 0x20, 0x20));
@@ -118,11 +117,11 @@ public static class ButtonLayoutDrawings
         r["Active"] = Tint(Color.FromRgb(0xFF, 0x4E, 0x8C), 0xFF);
         var stage = new StackPanel();
         if (compact)
-            stage.Children.Add(StateCaption("Обычно", top: false));
+            stage.Children.Add(StateCaption("На панели задач", top: false));
         stage.Children.Add(Taskbar(light, WithVolume(e, WidgetBody(e, state, look, compact, hovered: false), look)));
         if (compact)
         {
-            stage.Children.Add(StateCaption("При наведении на название", top: true));
+            stage.Children.Add(StateCaption("Когда курсор над названием", top: true));
             stage.Children.Add(Taskbar(light, WithVolume(e, WidgetBody(e, state, look, compact, hovered: true), look)));
         }
         panel.Children.Add(e.Scene(stage, id => WidgetFace(e, id, inline: false, state.Playing), light ? LightTaskbar : DarkTaskbar));
@@ -161,13 +160,17 @@ public static class ButtonLayoutDrawings
     }
 
     // Подпись состояния над полосой панели: по центру, мелко.
+    // Подписи состояний и «Убрано» у полки — один шрифт, размер и строка: высота 28 и отступ 10, как у шапки полки
+    // (просьба владельца 10.11.2026).
     private static TextBlock StateCaption(string text, bool top) => new()
     {
         Text = text,
         FontSize = UiScale.Small,
         Foreground = (Brush)Application.Current.FindResource("MenuTextSubtle"),
         HorizontalAlignment = HorizontalAlignment.Center,
-        Margin = new Thickness(0, top ? 16 : 0, 0, 8),
+        Height = 28,
+        Padding = new Thickness(0, 6, 0, 0),
+        Margin = new Thickness(0, top ? 16 : 0, 0, 10),
     };
 
     // Кусок панели задач вокруг виджета: тот же цвет, что у панели в тёмной и светлой теме Windows.
@@ -508,8 +511,8 @@ public static class ButtonLayoutDrawings
     }
     // ---------- Окно программы ----------
 
-    // Как сайт с нашими правилами APP_CSS: верхняя панель с поиском, главная, панель плеера высотой 88 из трёх колонок.
-    // Рисуется в настоящих размерах окна шириной 1100 и уменьшается под ширину вкладки.
+    // Как сайт с нашими правилами APP_CSS: верхняя панель с поиском и панель плеера высотой 88 из трёх колонок.
+    // В натуральную величину, без середины страницы: уменьшенное целиком окно было мелким (просьба владельца 10.11.2026).
     private static FrameworkElement DrawPage(ButtonLayoutEditor e, EditorScene scene)
     {
         var state = scene.State();
@@ -522,42 +525,30 @@ public static class ButtonLayoutDrawings
         r["OnAccent"] = Tint(Colors.Black, 0xFF);
         Func<string, FrameworkElement> face = id => PageFace(e, id);
 
-        var window = new Grid { Width = PageWidth };
-        window.RowDefinitions.Add(new RowDefinition { Height = new GridLength(64) });
-        window.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        window.RowDefinitions.Add(new RowDefinition { Height = new GridLength(88) });
-        window.Children.Add(PageNav(e, face));
-        var home = PageHome();
-        Grid.SetRow(home, 1);
-        window.Children.Add(home);
-        var bar = PageBar(e, state, face);
-        Grid.SetRow(bar, 2);
-        window.Children.Add(bar);
-        var frame = new Border
+        var stage = new StackPanel();
+        stage.Children.Add(StateCaption("Верх окна", top: false));
+        stage.Children.Add(SiteStrip(PageNav(e, face), 64));
+        stage.Children.Add(StateCaption("Панель плеера внизу окна", top: true));
+        stage.Children.Add(SiteStrip(PageBar(e, state, face), 88));
+        panel.Children.Add(e.Scene(stage, face, SiteBar));
+        return panel;
+    }
+
+    // Полоса сайта в настоящую высоту: фон и рамка окна, скруглённые углы.
+    private static Border SiteStrip(FrameworkElement content, double height)
+    {
+        var strip = new Border
         {
             Background = SiteBackground,
             BorderBrush = SiteLine,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
-            Child = window,
+            Height = height,
+            MinWidth = 760,
+            Child = content,
         };
-        frame.SizeChanged += (_, a) => frame.Clip = new RectangleGeometry(new Rect(a.NewSize), 10, 10);
-
-        // Тень на внешней рамке: внутреннюю обрезают скруглённые углы, и тень пропала бы вместе с ними.
-        var shadowed = new Border
-        {
-            Background = SiteBackground,
-            CornerRadius = new CornerRadius(10),
-            Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 3, Opacity = 0.4, Color = Colors.Black },
-            Child = frame,
-        };
-        panel.Children.Add(e.Scene(new Viewbox
-        {
-            Child = shadowed,
-            Stretch = Stretch.Uniform,
-            StretchDirection = StretchDirection.DownOnly,
-        }, face, SiteBar));
-        return panel;
+        strip.SizeChanged += (_, a) => strip.Clip = new RectangleGeometry(new Rect(a.NewSize), 10, 10);
+        return strip;
     }
 
     private static DockPanel PageNav(ButtonLayoutEditor e, Func<string, FrameworkElement> face)
@@ -598,37 +589,6 @@ public static class ButtonLayoutDrawings
     }
 
     // Главная: ряд фильтров и ряд обложек. Только фон, ничего не нажимается.
-    private static StackPanel PageHome()
-    {
-        var chips = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 22) };
-        foreach (var text in new[] { "Энергия", "Расслабление", "Тренировка", "Для работы", "Вечеринка", "Грусть" })
-        {
-            chips.Children.Add(new Border
-            {
-                Background = SiteStub,
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(12, 6, 12, 6),
-                Margin = new Thickness(0, 0, 10, 0),
-                Child = SiteText(text, 14, Colors.White, FontWeights.Medium),
-            });
-        }
-        var covers = new StackPanel { Orientation = Orientation.Horizontal };
-        for (var i = 0; i < 6; i++)
-        {
-            covers.Children.Add(new StackPanel
-            {
-                Margin = new Thickness(0, 0, 18, 0),
-                Children =
-                {
-                    new Border { Width = 150, Height = 150, CornerRadius = new CornerRadius(12), Background = SiteStub },
-                    new Border { Width = 110, Height = 10, CornerRadius = new CornerRadius(3), Background = SiteStub, Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left },
-                    new Border { Width = 72, Height = 8, CornerRadius = new CornerRadius(3), Background = SiteStub, Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Left },
-                },
-            });
-        }
-        return new StackPanel { Margin = new Thickness(96, 18, 0, 26), IsHitTestVisible = false, Children = { chips, covers } };
-    }
-
     private static Border PageBar(ButtonLayoutEditor e, PlayerState state, Func<string, FrameworkElement> face)
     {
         var grid = new Grid { Margin = new Thickness(16, 0, 16, 0) };

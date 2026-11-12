@@ -95,6 +95,23 @@ public static class TaskbarLayout
     }
 
     /// <summary>
+    /// Самая широкая ширина полосок не больше <paramref name="wanted"/>, с которой им есть место (шаг 4 пикселя);
+    /// null — нет места даже для <paramref name="min"/>. Так блок сам ужимается, когда на панели тесно, а ползунок
+    /// ширины знает свой предел.
+    /// </summary>
+    public static int? FitBarsWidth(Span frame, IReadOnlyList<Span> occupied, int trayLeft, Span? widget, int wanted, int min,
+        Core.BarsPlacement placement)
+    {
+        const int step = 4;
+        for (var width = wanted; width >= min; width -= step)
+        {
+            if (FindBarsSlot(frame, occupied, trayLeft, widget, width, placement) is not null)
+                return width;
+        }
+        return FindBarsSlot(frame, occupied, trayLeft, widget, min, placement) is not null ? min : null;
+    }
+
+    /// <summary>
     /// Оставить полоски на прежнем месте или переставить. Прежнее место держится, пока свободно (чтобы не прыгать при
     /// неполном снимке панели), но место у трея важнее: если полоски когда-то ушли в другой промежуток, потому что
     /// у трея было тесно, они возвращаются, как только там освободилось.

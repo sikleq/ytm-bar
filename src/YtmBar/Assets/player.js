@@ -563,6 +563,7 @@
   // Стеклянная тема в окне: размытая обложка песни на фоне страницы, панели сайта поверх неё полупрозрачные.
   // Размытие за верхней панелью и плеером только там, где под ними прокручивается страница: оно самое дорогое.
   const GLASS_CLASS = 'ytm-bar-glass';
+  const LAVA_CLASS = 'ytm-bar-lava';
   const GLASS_ROOT = `html.${GLASS_CLASS}:not(.${MINI_CLASS})`;
   // В мини-экране панели нет: там действуют правила сайта и мини-экрана.
   const BAR = `html:not(.${MINI_CLASS}) ytmusic-player-bar`;
@@ -577,6 +578,12 @@
       content: ''; position: fixed; inset: -120px; z-index: -1; pointer-events: none;
       background: var(--ytm-bar-cover, none) center / cover no-repeat;
       filter: blur(90px) saturate(1.8) contrast(1.25) brightness(0.4);
+    }
+    /* Лава как под стеклом виджета: маленький кадр программы растянут на окно; размытие мягкое, капли остаются каплями. */
+    ${GLASS_ROOT}.${LAVA_CLASS} body::before {
+      inset: -40px;
+      background: var(--ytm-bar-lava, none) center / cover no-repeat;
+      filter: blur(14px) saturate(1.15) brightness(0.62);
     }
     ${GLASS_ROOT} ytmusic-browse-response .background-gradient { background: rgba(0, 0, 0, 0.12) !important; }
     /* Картинка сайта с жёстким нижним краем: её прикрывал убранный выше градиент, без него на фоне была резкая полоса. */
@@ -1332,6 +1339,17 @@
     }
   }
 
+  // Кадры лавы за стеклом окна: только картинка PNG в data:, иначе сообщение пропускается.
+  const LAVA_FRAME = /^lava:(data:image\/png;base64,[A-Za-z0-9+/=]+)$/;
+  try {
+    window.chrome?.webview?.addEventListener('message', (e) => {
+      const m = typeof e.data === 'string' ? LAVA_FRAME.exec(e.data) : null;
+      if (m) document.documentElement.style.setProperty('--ytm-bar-lava', `url("${m[1]}")`);
+    });
+  } catch (err) {
+    report('lava', err);
+  }
+
   // ---------- отправка состояния ----------
   let last = '';
   // Обложка для фона стеклянной темы. Серой или ещё не загруженной нет: остаётся прежняя.
@@ -1443,6 +1461,7 @@
       // Только при настоящей смене: настройки присылаются при любом их изменении, а нажатие «Трек» на сайте ставит паузу.
       if (typeof p.audioOnly === 'boolean' && p.audioOnly !== prefs.audioOnly) { prefs.audioOnly = p.audioOnly; audioEnforcedFor = ''; }
       if (typeof p.glassPage === 'boolean') document.documentElement.classList.toggle(GLASS_CLASS, p.glassPage);
+      if (typeof p.lavaPage === 'boolean') document.documentElement.classList.toggle(LAVA_CLASS, p.lavaPage);
       if (typeof p.accent === 'string') document.documentElement.style.setProperty('--ytm-bar-accent', p.accent);
       if (typeof p.buttons === 'string') setPageButtons(p.buttons);
       return true;

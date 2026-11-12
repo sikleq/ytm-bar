@@ -4,7 +4,7 @@ namespace YtmBar.Tests;
 
 public sealed class SettingsStoreTests : IDisposable
 {
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "ytmbar-tests-" + Guid.NewGuid().ToString("N"));
+    private readonly string _dir = TestFiles.Dir("store");
     private string FilePath => Path.Combine(_dir, "settings.json");
 
     public void Dispose()
@@ -177,7 +177,7 @@ public sealed class SettingsSectionsTests
 {
     private static YtmBar.Shell.SettingsMenu Menu(AppSettings settings)
     {
-        var file = Path.Combine(Path.GetTempPath(), "ytmbar-sections-" + Guid.NewGuid().ToString("N") + ".json");
+        var file = TestFiles.File("sections");
         var store = new SettingsStore(file);
         store.Save(settings);
         return new YtmBar.Shell.SettingsMenu(new SettingsService(store), () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, _ => null, YtmBar.Shell.EditorScene.Empty);
@@ -223,7 +223,7 @@ public sealed class SettingsSectionsTests
             {
                 Rgb blue = new(10, 20, 200), orange = new(250, 140, 20), pink = new(250, 80, 150);
                 var look = YtmBar.Shell.BlockLook.Create(BlockTheme.From(new AppSettings()), [blue, orange, pink], System.Windows.Media.Colors.White);
-                var file = Path.Combine(Path.GetTempPath(), "ytmbar-cover-" + Guid.NewGuid().ToString("N") + ".json");
+                var file = TestFiles.File("cover");
                 var store = new SettingsStore(file);
                 store.Save(new AppSettings());
                 var scene = new YtmBar.Shell.EditorScene(() => PlayerState.Empty, () => look, () => true);
@@ -278,7 +278,7 @@ public sealed class SettingsSectionsTests
     public void TrayMenu_SettingsOpensTheTab()
     {
         var opened = 0;
-        var file = Path.Combine(Path.GetTempPath(), "ytmbar-tray-" + Guid.NewGuid().ToString("N") + ".json");
+        var file = TestFiles.File("tray");
         var store = new SettingsStore(file);
         store.Save(new AppSettings());
         var menu = new YtmBar.Shell.SettingsMenu(new SettingsService(store), () => { }, () => { }, () => { }, () => { }, () => opened++, () => { }, _ => null, YtmBar.Shell.EditorScene.Empty);
@@ -320,9 +320,9 @@ public sealed class SettingsSectionsTests
     {
         var look = Menu(new AppSettings()).Sections().Single(s => s.Title == YtmBar.Shell.SettingsMenu.LookSectionTitle);
         var bars = look.Parts!.Single(p => p.Title == "Визуализатор");
-        var size = bars.Entries.Single(e => e.Text == "Размер");
+        var size = bars.Entries.Single(e => e.Text == "Размер и место");
 
-        Assert.Equal(["Ширина блока", "Толщина полос"], size.Children!.Select(c => c.Text));
+        Assert.Equal(["Ширина блока", "Толщина полос", "Место на панели задач"], size.Children!.Select(c => c.Text));
     }
 
     private static List<string> Titles(AppSettings settings) =>
@@ -341,19 +341,87 @@ public sealed class SettingsSectionsTests
         // Плеер настраивается только рисунком; у виджета под рисунком тема блоков, у окна — его стекло (просьба 09.11.2026).
         Assert.Empty(look.Parts![1].Entries);
         Assert.Equal(YtmBar.Shell.SettingsMenu.ThemeChoiceTitle, look.Parts![0].Entries[0].Text);
-        Assert.Equal(["Стекло в окне программы"], look.Parts![2].Entries.Select(e => e.Text));
+        Assert.Equal(["Стекло в окне программы", "Лава за стеклом, как у виджета"], Flat(look.Parts![2].Entries).Where(e => e.Checked is not null).Select(e => e.Text));
         Assert.DoesNotContain(sections, s => s.Title == "Оформление");
     }
 
-    // Раздел «Воспроизведение» был почти пустым (09.11.2026): в нём горячие клавиши, у каждого действия своё сочетание.
+    // Сочетания клавиш — своим разделом, по группам; у каждого действия своя строка (12.11.2026).
     [Fact]
-    public void Playback_HasHotkeyForEveryAction()
+    public void Hotkeys_HaveOwnSectionWithEveryAction()
     {
-        var playback = Menu(new AppSettings()).Sections().Single(s => s.Title == "Воспроизведение");
-        var hotkeys = playback.Entries.Single(e => e.Text == YtmBar.Shell.SettingsMenu.HotkeysTitle).Children!.Where(e => e.IsHotkey).ToList();
+        var section = Menu(new AppSettings()).Sections().Single(s => s.Title == YtmBar.Shell.SettingsMenu.HotkeysSectionTitle);
+        var hotkeys = Flat(section.Entries).Where(e => e.IsHotkey).ToList();
 
         Assert.Equal(HotkeyMap.Actions.Select(a => a.Text), hotkeys.Select(e => e.Text));
         Assert.Equal("Ctrl+Alt+Space", hotkeys[0].Value);
+        Assert.Equal(HotkeyMap.Actions.Select(a => a.Group).Distinct(), section.Entries.Skip(1).Select(e => e.Text));
+        Assert.DoesNotContain(Flat(Menu(new AppSettings()).Sections().Single(s => s.Title == "Воспроизведение").Entries), e => e.IsHotkey);
+    }
+
+    [Fact]
+    public void Hotkeys_TurnedOff_DisableRows()
+    {
+        var section = Menu(new AppSettings { HotkeysEnabled = false }).Sections().Single(s => s.Title == YtmBar.Shell.SettingsMenu.HotkeysSectionTitle);
+
+        Assert.All(Flat(section.Entries).Where(e => e.IsHotkey), e => Assert.False(e.Enabled));
+    }
+
+    // Таймер сна — выпадающий список с готовыми и своими вариантами (просьба владельца 12.11.2026).
+    [Fact]
+    public void SleepTimer_IsADropdownWithCustomChoices()
+    {
+        var timer = new SleepTimer();
+        var menu = MenuWithSleep(new AppSettings { SleepCustomMinutes = 37 }, timer);
+        var dropdown = Flat(Playback(menu).Entries).Single(e => e.Look == YtmBar.Shell.ChoiceLook.Dropdown && e.Text == "Остановить музыку");
+
+        Assert.Contains("Выключен", dropdown.Children!.Select(c => c.Text));
+        Assert.Contains(YtmBar.Shell.SettingsMenu.SleepCustomTitle, dropdown.Children!.Select(c => c.Text));
+        Assert.Equal("Выключен", dropdown.Children!.Single(c => c.Checked == true).Text);
+
+        dropdown.Children!.Single(c => c.Text == YtmBar.Shell.SettingsMenu.SleepCustomTitle).Click!();
+
+        Assert.Equal((SleepChoice.Minutes, 37), (timer.Choice, timer.Amount));
+        var after = Flat(Playback(menu).Entries).ToList();
+        Assert.Equal(YtmBar.Shell.SettingsMenu.SleepCustomTitle, after.Single(e => e.Text == "Остановить музыку").Children!.Single(c => c.Checked == true).Text);
+        Assert.NotNull(after.Single(e => e.Text == "Через сколько минут").Number);
+    }
+
+    [Fact]
+    public void SleepTimer_SeveralTracks_ShowsCountBox()
+    {
+        var timer = new SleepTimer();
+        var menu = MenuWithSleep(new AppSettings { SleepCustomTracks = 4 }, timer);
+
+        Flat(Playback(menu).Entries).Single(e => e.Text == "Остановить музыку").Children!
+            .Single(c => c.Text == YtmBar.Shell.SettingsMenu.SleepTracksTitle).Click!();
+
+        Assert.Equal((SleepChoice.Tracks, 4), (timer.Choice, timer.Amount));
+        Assert.Equal(4, Flat(Playback(menu).Entries).Single(e => e.Text == "Сколько песен доиграть").Number!.Value);
+    }
+
+    private static YtmBar.Shell.SettingsSection Playback(YtmBar.Shell.SettingsMenu menu) =>
+        menu.Sections().Single(s => s.Title == YtmBar.Shell.SettingsMenu.PlaybackSectionTitle);
+
+    private static YtmBar.Shell.SettingsMenu MenuWithSleep(AppSettings settings, SleepTimer timer)
+    {
+        var store = new SettingsStore(TestFiles.File("sleep"));
+        store.Save(settings);
+        return new YtmBar.Shell.SettingsMenu(new SettingsService(store), () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, _ => null,
+            YtmBar.Shell.EditorScene.Empty, new YtmBar.Shell.SleepControl(timer, () => "a"));
+    }
+
+    // Ползунки вместо кнопок-вариантов: во вкладке у визуализатора и тем нет сегментов (просьба владельца 10.11.2026).
+    [Fact]
+    public void Tab_HasSlidersInsteadOfSegments()
+    {
+        foreach (var glass in new[] { true, false })
+        {
+            var entries = Menu(new AppSettings { GlassWidgets = glass }).Sections().SelectMany(s => s.AllEntries).SelectMany(e => Flat([e])).ToList();
+            var segments = entries.Where(e => e is { Choice: true, Look: YtmBar.Shell.ChoiceLook.Auto } && e.Children!.Any(c => c.Swatch is null && c.Click is not null && c.Checked is not null)).ToList();
+
+            Assert.Empty(segments.Select(e => e.Text));
+            Assert.Contains(entries, e => e.Text == "Скругление углов" && e.Slider is not null);
+        }
     }
 
     [Fact]
@@ -537,7 +605,7 @@ public sealed class BlockThemeTests
         var settings = new AppSettings { GlassCorners = CornerStyle.Capsule, StandardTint = TintLevel.Strong };
 
         Assert.Equal(20, BlockTheme.From(settings).Radius);
-        Assert.Equal(TintLevel.Strong, BlockTheme.From(settings with { GlassWidgets = false }).Tint);
+        Assert.Equal(100, BlockTheme.From(settings with { GlassWidgets = false }).Tint);
     }
 
     // 09.11.2026: «плотное» стекло было просто мутнее. Толщина: середина почти прозрачна, растёт свет у краёв.
@@ -583,7 +651,7 @@ public sealed class GlassTests
     [Fact]
     public void GlassWidgets_CanBeTurnedOffAndStaysOff()
     {
-        var file = Path.Combine(Path.GetTempPath(), "ytmbar-glass-" + Guid.NewGuid().ToString("N") + ".json");
+        var file = TestFiles.File("glass");
         try
         {
             var store = new SettingsStore(file);
@@ -719,7 +787,7 @@ public sealed class MiniOnTopSettingTests
     [Fact]
     public void MiniOnTop_StaysOn_WhenSettingsFileIsFromOlderVersion()
     {
-        var file = Path.Combine(Path.GetTempPath(), "ytmbar-ontop-" + Guid.NewGuid().ToString("N") + ".json");
+        var file = TestFiles.File("ontop");
         try
         {
             File.WriteAllText(file, """{"ShowVideo":false}""");

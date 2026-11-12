@@ -12,6 +12,10 @@ internal sealed class GlobalHotkeys : IDisposable
 {
     private readonly HwndSource _source;
     private readonly List<HotkeyAction> _registered = [];
+    private readonly HashSet<HotkeyAction> _busy = [];
+
+    /// <summary>Сочетание действия не зарегистрировалось: его уже заняла другая программа.</summary>
+    public bool IsBusy(HotkeyAction action) => _busy.Contains(action);
     private AppSettings? _settings;
     private bool _suspended;
 
@@ -46,16 +50,19 @@ internal sealed class GlobalHotkeys : IDisposable
         Unregister();
         if (_suspended || _settings is null)
             return;
+        _busy.Clear();
         foreach (var (action, hotkey) in HotkeyMap.Active(_settings))
         {
-            // Громкость удобно держать зажатой; остальным повтор при удержании вреден (песни перелистывались бы пачкой).
             const uint noRepeat = 0x4000;
-            var repeat = action is HotkeyAction.VolumeUp or HotkeyAction.VolumeDown;
+            var repeat = HotkeyMap.Repeats(action);
             var modifiers = (uint)hotkey.Modifiers | (repeat ? 0 : noRepeat);
             if (Native.RegisterHotKey(_source.Handle, (int)action, modifiers, (uint)hotkey.Key))
+            {
                 _registered.Add(action);
-            else
-                Log.Info($"Сочетание {hotkey.Format()} занято другой программой (код {Marshal.GetLastPInvokeError()}), не работает");
+                continue;
+            }
+            _busy.Add(action);
+            Log.Info($"Сочетание {hotkey.Format()} занято другой программой (код {Marshal.GetLastPInvokeError()}), не работает");
         }
     }
 

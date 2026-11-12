@@ -86,7 +86,7 @@ public sealed class TaskbarBars : TaskbarChildWindow
     public TaskbarBars(Action showMenu, Action toggleCollapsed)
     {
         Title = "YTM Bar Bars";
-        Width = WidthDip(BarsWidth.Narrow, collapsed: false);
+        Width = WidthDip(new AppSettings());
         Height = 48;
         (_glyph, _glyphBars) = DrippingBars();
         _pauseBadge = PauseBadge();
@@ -251,12 +251,7 @@ public sealed class TaskbarBars : TaskbarChildWindow
     ]);
 
     /// <summary>Ширина блока вместе с отступами.</summary>
-    public static double WidthDip(BarsWidth width, bool collapsed) => collapsed ? CollapsedWidthDip : width switch
-    {
-        BarsWidth.Medium => 104,
-        BarsWidth.Wide => 164,
-        _ => 64,
-    };
+    public static double WidthDip(AppSettings settings) => settings.BarsCollapsed ? CollapsedWidthDip : Tuning.BarsWidth(settings);
 
     public bool Playing
     {
@@ -287,7 +282,7 @@ public sealed class TaskbarBars : TaskbarChildWindow
         visualizer.Playing = true;
         var block = new Border
         {
-            Width = WidthDip(_settings.BarsWidth, collapsed: false),
+            Width = Tuning.BarsWidth(_settings),
             Height = 40,
             CornerRadius = _block.CornerRadius,
             BorderThickness = _block.BorderThickness,
