@@ -23,7 +23,6 @@ public partial class FlyoutWindow : Window
 {
     private const double GapDip = 4;
     private const int CoverDecodePixels = 128;
-    private const int WheelVolumeStep = 5;
     private static readonly TimeSpan VolumeThrottle = TimeSpan.FromMilliseconds(60);
     // Клик по виджету сразу после закрытия кликом мимо не должен открыть окно снова.
     private static readonly TimeSpan ReopenGuard = TimeSpan.FromMilliseconds(300);
@@ -592,7 +591,7 @@ public partial class FlyoutWindow : Window
     private void OnVolumeWheel(object sender, MouseWheelEventArgs e)
     {
         e.Handled = true;
-        var volume = Math.Clamp((_pendingVolume ?? _state.Volume) + (e.Delta > 0 ? WheelVolumeStep : -WheelVolumeStep), 0, 100);
+        var volume = Math.Clamp((_pendingVolume ?? _state.Volume) + (e.Delta > 0 ? VolumePopupWindow.WheelStep : -VolumePopupWindow.WheelStep), 0, 100);
         _updating = true;
         VolumeSlider.Value = volume;
         _updating = false;

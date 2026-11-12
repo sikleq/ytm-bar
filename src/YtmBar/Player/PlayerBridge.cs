@@ -115,7 +115,8 @@ public sealed class PlayerBridge
     public Task<bool> SetGlassPageAsync(bool on) => CallAsync($"setPrefs({{ glassPage: {Js(on)} }})");
 
     /// <summary>Лава за стеклом окна вместо размытой обложки (кадры шлёт <see cref="PostLavaFrame"/>).</summary>
-    public Task<bool> SetPageLavaAsync(bool on) => CallAsync($"setPrefs({{ lavaPage: {Js(on)} }})");
+    public Task<bool> SetPageLavaAsync(bool on, double percent) => CallAsync(
+        $"setPrefs({{ lavaPage: {Js(on)}, lavaOpacity: {(Math.Clamp(percent, 10, 100) / 100).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)} }})");
 
     /// <summary>
     /// Кадр лавы странице сообщением, а не скриптом: 12 раз в секунду по ~10 КБ, разбирать его как код незачем.

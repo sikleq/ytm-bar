@@ -189,23 +189,26 @@ public sealed class SettingsSectionsTests
     private static YtmBar.Shell.SettingsSection Part(AppSettings settings, string title) =>
         Menu(settings).Sections().Single(s => s.Title == YtmBar.Shell.SettingsMenu.LookSectionTitle).Parts!.Single(p => p.Title == title);
 
-    // Лава под стеклом настраивается у виджета своей карточкой; со стандартной темой лавы нет.
-    [Fact]
-    public void Widget_HasLavaCard_OnlyWithGlass()
+    // Лава — дополнение к любой теме своим выключателем (12.11.2026): выключена — в карточке только он, включена — все пункты.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Widget_LavaCard_HasItsOwnSwitch(bool glass)
     {
-        var glass = Part(new AppSettings { GlassWidgets = true }, "Виджет");
-        var standard = Part(new AppSettings { GlassWidgets = false }, "Виджет");
+        var off = Part(new AppSettings { GlassWidgets = glass }, "Виджет").Entries.Single(e => e.Text == YtmBar.Shell.SettingsMenu.LavaTitle);
+        var on = Part(new AppSettings { GlassWidgets = glass, GlassLava = true, StandardLava = true }, "Виджет").Entries.Single(e => e.Text == YtmBar.Shell.SettingsMenu.LavaTitle);
 
-        var lava = glass.Entries.Single(e => e.Text == YtmBar.Shell.SettingsMenu.LavaTitle);
-        Assert.Contains(lava.Children!, e => e.Text == YtmBar.Shell.SettingsMenu.LavaColorsTitle);
-        Assert.Contains(lava.Children!, e => e.Slider is not null);
-        Assert.DoesNotContain(standard.Entries, e => e.Text == YtmBar.Shell.SettingsMenu.LavaTitle);
+        Assert.Single(off.Children!);
+        Assert.False(off.Children![0].Checked);
+        Assert.True(on.Children![0].Checked);
+        Assert.Contains(on.Children!, e => e.Text == YtmBar.Shell.SettingsMenu.LavaColorsTitle);
+        Assert.Contains(on.Children!, e => e.Slider is not null);
     }
 
     [Fact]
     public void LavaColors_AreSwatches_WithCurrentChecked()
     {
-        var lava = Part(new AppSettings { LavaPalette = LavaPalette.Purple }, "Виджет").Entries.Single(e => e.Text == YtmBar.Shell.SettingsMenu.LavaTitle);
+        var lava = Part(new AppSettings { LavaPalette = LavaPalette.Purple, GlassLava = true }, "Виджет").Entries.Single(e => e.Text == YtmBar.Shell.SettingsMenu.LavaTitle);
         var colors = lava.Children!.Single(e => e.Text == YtmBar.Shell.SettingsMenu.LavaColorsTitle);
 
         Assert.All(colors.Children!, o => Assert.NotNull(o.Swatch));
@@ -225,7 +228,7 @@ public sealed class SettingsSectionsTests
                 var look = YtmBar.Shell.BlockLook.Create(BlockTheme.From(new AppSettings()), [blue, orange, pink], System.Windows.Media.Colors.White);
                 var file = TestFiles.File("cover");
                 var store = new SettingsStore(file);
-                store.Save(new AppSettings());
+                store.Save(new AppSettings { GlassLava = true });
                 var scene = new YtmBar.Shell.EditorScene(() => PlayerState.Empty, () => look, () => true);
                 var menu = new YtmBar.Shell.SettingsMenu(new SettingsService(store), () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, _ => null, scene);
                 var lava = menu.Sections().Single(s => s.Title == YtmBar.Shell.SettingsMenu.LookSectionTitle).Parts!.Single(p => p.Title == "Виджет")
@@ -252,7 +255,7 @@ public sealed class SettingsSectionsTests
     public void LavaCustom_ShowsThreeColorPickers()
     {
         static IEnumerable<string> Pickers(LavaPalette palette) =>
-            Part(new AppSettings { LavaPalette = palette }, "Виджет").Entries.Single(e => e.Text == YtmBar.Shell.SettingsMenu.LavaTitle)
+            Part(new AppSettings { LavaPalette = palette, GlassLava = true }, "Виджет").Entries.Single(e => e.Text == YtmBar.Shell.SettingsMenu.LavaTitle)
                 .Children!.Where(e => e.PickColor is not null).Select(e => e.Text);
 
         Assert.Equal(["Шарики", "Вода", "Фон"], Pickers(LavaPalette.Custom));
@@ -343,6 +346,35 @@ public sealed class SettingsSectionsTests
         Assert.Equal(YtmBar.Shell.SettingsMenu.ThemeChoiceTitle, look.Parts![0].Entries[0].Text);
         Assert.Equal(["Стекло в окне программы", "Лава за стеклом, как у виджета"], Flat(look.Parts![2].Entries).Where(e => e.Checked is not null).Select(e => e.Text));
         Assert.DoesNotContain(sections, s => s.Title == "Оформление");
+    }
+
+    // «Вернуть все настройки» сбрасывает всё, кроме последней песни, выключенного звука и автозапуска (12.11.2026).
+    [Fact]
+    public void Defaults_KeepSessionMuteAndAutostart()
+    {
+        var session = new LastSession("aaaaaaaaaaa", "", 42);
+        var changed = new AppSettings { LastSession = session, LastMuted = true, StartWithWindows = false, GlassWidgets = false, BarsWidthDip = 300, HotkeyNext = "" };
+
+        var reset = YtmBar.Shell.SettingsMenu.Defaults(changed);
+
+        Assert.Equal(new AppSettings { LastSession = session, LastMuted = true, StartWithWindows = false }, reset);
+    }
+
+    [Fact]
+    public void Reset_AsksFirst()
+    {
+        var store = new SettingsStore(TestFiles.File("reset"));
+        store.Save(new AppSettings { BarsWidthDip = 300 });
+        var service = new SettingsService(store);
+        var menu = new YtmBar.Shell.SettingsMenu(service, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, _ => null, YtmBar.Shell.EditorScene.Empty);
+        var asked = 0;
+        menu.Confirm = _ => ++asked > 1;
+        var reset = Flat(menu.Sections().Single(s => s.Title == menu.AboutSectionTitle).Entries).Single(e => e.Text == YtmBar.Shell.SettingsMenu.ResetTitle);
+
+        reset.Click!();
+        Assert.Equal(300, service.Current.BarsWidthDip);
+        reset.Click!();
+        Assert.Null(service.Current.BarsWidthDip);
     }
 
     // Сочетания клавиш — своим разделом, по группам; у каждого действия своя строка (12.11.2026).
@@ -453,7 +485,9 @@ public sealed class SettingsSectionsTests
         var themes = look.Parts![0].Entries[0];
 
         Assert.True(themes.Choice);
-        Assert.Equal([false, true], themes.Children!.Select(c => c.Checked == true));
+        // Стандартная — первая (просьба владельца 12.11.2026).
+        Assert.Equal(["Стандартная", "Стеклянная"], themes.Children!.Select(c => c.Text));
+        Assert.Equal([true, false], themes.Children!.Select(c => c.Checked == true));
     }
 }
 
@@ -469,7 +503,7 @@ public sealed class BlockThemeTests
         {
             try
             {
-                var theme = BlockTheme.From(new AppSettings());
+                var theme = BlockTheme.From(new AppSettings { GlassLava = true });
                 var host = new System.Windows.Controls.Border { Width = 200, Height = 40 };
                 var first = YtmBar.Shell.BlockLook.Create(theme, [new Rgb(255, 0, 0)], System.Windows.Media.Colors.White);
                 host.Resources["Block"] = first.Block;
@@ -539,7 +573,7 @@ public sealed class BlockThemeTests
         {
             try
             {
-                var look = YtmBar.Shell.BlockLook.Create(BlockTheme.From(new AppSettings()), [], System.Windows.Media.Colors.White);
+                var look = YtmBar.Shell.BlockLook.Create(BlockTheme.From(new AppSettings { GlassLava = true }), [], System.Windows.Media.Colors.White);
                 Assert.False(look.Block.CanFreeze);
                 Assert.True(look.Plain.Block.IsFrozen);
                 Assert.True(look.Plain.Hover.IsFrozen);
@@ -590,13 +624,23 @@ public sealed class BlockThemeTests
     }
 
     [Fact]
-    public void Glass_ByDefault_HasTintSheenAndEdge()
+    public void Glass_ByDefault_HasSheenAndEdge_ButNoLava()
     {
         var theme = BlockTheme.From(new AppSettings());
 
         Assert.True(theme.Glass);
-        Assert.NotNull(theme.TintAlpha);
         Assert.True(theme.Sheen && theme.Edge);
+        Assert.Null(YtmBar.Shell.BlockLook.LavaOpacity(theme.Lava));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Lava_IsAnOptionOfEitherTheme(bool glass)
+    {
+        var theme = BlockTheme.From(new AppSettings { GlassWidgets = glass, GlassLava = true, StandardLava = true });
+
+        Assert.Equal(0.7, YtmBar.Shell.BlockLook.LavaOpacity(theme.Lava)!.Value, 3);
     }
 
     [Fact]

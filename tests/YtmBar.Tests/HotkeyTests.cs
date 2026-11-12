@@ -218,15 +218,16 @@ public sealed class SleepTimerTests
     }
 
     [Fact]
-    public void Fade_LowersOnlyInTheLastMinute()
+    public void Fade_LowersOnlyInTheLastSeconds()
     {
         var timer = new SleepTimer();
         timer.Set(SleepChoice.Minutes, 10, Start, "a");
 
-        Assert.Equal(1, timer.FadeShare(Start.AddMinutes(8)));
-        Assert.Equal(0.5, timer.FadeShare(Start.AddMinutes(10).AddSeconds(-30)), 3);
+        Assert.Equal(1, timer.FadeShare(Start.AddMinutes(9), 15));
+        Assert.Equal(0.5, timer.FadeShare(Start.AddMinutes(10).AddSeconds(-7.5), 15), 3);
+        Assert.Equal(0.5, timer.FadeShare(Start.AddMinutes(10).AddSeconds(-30), 60), 3);
         timer.Set(SleepChoice.Tracks, 1, Start, "a");
-        Assert.Equal(1, timer.FadeShare(Start));
+        Assert.Equal(1, timer.FadeShare(Start, 15));
     }
 
     [Fact]

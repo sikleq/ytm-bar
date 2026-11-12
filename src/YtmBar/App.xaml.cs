@@ -83,6 +83,7 @@ public partial class App : Application
         _hotkeys = new GlobalHotkeys();
         _hotkeys.Pressed += OnHotkey;
         _hotkeys.Apply(_settings.Current);
+        VolumePopupWindow.WheelStep = HotkeyMap.VolumeStepOf(_settings.Current);
         menu.SuspendHotkeys = suspended => _hotkeys.Suspended = suspended;
         menu.HotkeyBusy = action => _hotkeys.IsBusy(action);
         _sleepTick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -252,7 +253,7 @@ public partial class App : Application
             return;
         await _player.SetAudioOnlyAsync(!_settings.Current.ShowVideo);
         await _player.SetGlassPageAsync(_settings.Current is { GlassWidgets: true, GlassPage: true });
-        await _player.SetPageLavaAsync(PageLava.Wanted(_settings.Current));
+        await _player.SetPageLavaAsync(PageLava.Wanted(_settings.Current), _settings.Current.PageLavaPercent);
         _pageLava?.Invalidate();
         await _player.SetPageButtonsAsync(_settings.Current.PageButtons);
         await _player.SetAccentAsync(_taskbar?.AccentHex ?? "");
@@ -379,7 +380,7 @@ public partial class App : Application
                 await RestoreFadeAsync(player);
                 return;
             }
-            var share = _settings?.Current.SleepFade == true ? _sleep.FadeShare(now) : 1;
+            var share = _settings?.Current is { SleepFade: true } fade ? _sleep.FadeShare(now, fade.SleepFadeSeconds) : 1;
             if (share >= 1)
             {
                 await RestoreFadeAsync(player);
@@ -407,6 +408,7 @@ public partial class App : Application
     private async void OnSettingsChanged(object? sender, AppSettings settings)
     {
         _hotkeys?.Apply(settings);
+        VolumePopupWindow.WheelStep = HotkeyMap.VolumeStepOf(settings);
         if (settings.StartWithWindows != _autostartApplied)
         {
             _autostartApplied = settings.StartWithWindows;
@@ -416,7 +418,7 @@ public partial class App : Application
         {
             await _player.SetAudioOnlyAsync(!settings.ShowVideo);
             await _player.SetGlassPageAsync(settings is { GlassWidgets: true, GlassPage: true });
-            await _player.SetPageLavaAsync(PageLava.Wanted(settings));
+            await _player.SetPageLavaAsync(PageLava.Wanted(settings), settings.PageLavaPercent);
             _pageLava?.Invalidate();
             await _player.SetPageButtonsAsync(settings.PageButtons);
             await _player.SetMiniOnTopAsync(settings.MiniOnTop);

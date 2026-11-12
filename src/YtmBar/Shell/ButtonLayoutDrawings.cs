@@ -92,7 +92,7 @@ public static class ButtonLayoutDrawings
         s => FlyoutButtons.From(s).Format(), (s, text) => s with { FlyoutRows = text }, FlyoutLooks, e => DrawFlyout(e, scene, settings.Current));
 
     public static ButtonLayoutEditor Page(SettingsService settings, EditorScene scene) => new(settings, PageButtons.Set,
-        s => s.PageButtons, (s, text) => s with { PageButtons = text }, PageLooks, e => DrawPage(e, scene));
+        s => s.PageButtons, (s, text) => s with { PageButtons = text }, PageLooks, e => DrawPage(e, scene, settings.Current));
 
     // ---------- Виджет ----------
 
@@ -513,7 +513,7 @@ public static class ButtonLayoutDrawings
 
     // Как сайт с нашими правилами APP_CSS: верхняя панель с поиском и панель плеера высотой 88 из трёх колонок.
     // В натуральную величину, без середины страницы: уменьшенное целиком окно было мелким (просьба владельца 10.11.2026).
-    private static FrameworkElement DrawPage(ButtonLayoutEditor e, EditorScene scene)
+    private static FrameworkElement DrawPage(ButtonLayoutEditor e, EditorScene scene, AppSettings settings)
     {
         var state = scene.State();
         var panel = new StackPanel();
@@ -527,16 +527,40 @@ public static class ButtonLayoutDrawings
 
         var stage = new StackPanel();
         stage.Children.Add(StateCaption("Верх окна", top: false));
-        stage.Children.Add(SiteStrip(PageNav(e, face), 64));
+        // Лава за стеклом окна — тем же кадром, что пойдёт в окно, с той же видимостью (просьба владельца 12.11.2026).
+        Brush? lava = null;
+        if (PageLava.Wanted(settings))
+        {
+            var still = PageLava.Still(LavaPalettes.For(settings, scene.Look()?.CoverColors ?? []), page: true, PageLava.PixelWidth, PageLava.PixelHeight);
+            lava = new ImageBrush(still) { Stretch = Stretch.UniformToFill, Opacity = Math.Clamp(settings.PageLavaPercent, 10, 100) / 100 };
+        }
+        stage.Children.Add(SiteStrip(PageNav(e, face), 64, lava, top: true));
         stage.Children.Add(StateCaption("Панель плеера внизу окна", top: true));
-        stage.Children.Add(SiteStrip(PageBar(e, state, face), 88));
+        stage.Children.Add(SiteStrip(PageBar(e, state, face), 88, lava, top: false));
         panel.Children.Add(e.Scene(stage, face, SiteBar));
         return panel;
     }
 
-    // Полоса сайта в настоящую высоту: фон и рамка окна, скруглённые углы.
-    private static Border SiteStrip(FrameworkElement content, double height)
+    // Полоса сайта в настоящую высоту: фон и рамка окна, скруглённые углы. Не помещается по ширине — уменьшается целиком,
+    // а не обрезается справа (владелец 12.11.2026: поиск и кнопки справа были срезаны). С лавой — её кадр под панелью
+    // и полупрозрачная заливка панели, как в окне.
+    private static FrameworkElement SiteStrip(FrameworkElement content, double height, Brush? lava, bool top)
     {
+        var body = new Grid();
+        if (lava is not null)
+        {
+            // Верх окна — верх кадра лавы, панель плеера — его низ, где лежит воск.
+            var frame = lava.CloneCurrentValue();
+            // Полоса узкая: в неё идёт верхняя или нижняя половина кадра, иначе видно лишь тёмный край без капель.
+            if (frame is ImageBrush image)
+            {
+                image.Viewbox = top ? new Rect(0, 0.1, 1, 0.45) : new Rect(0, 0.5, 1, 0.45);
+                image.Stretch = Stretch.UniformToFill;
+            }
+            body.Children.Add(new Border { Background = frame });
+            body.Children.Add(new Border { Background = new SolidColorBrush(Color.FromArgb(top ? (byte)0x14 : (byte)0x33, 0, 0, 0)) });
+        }
+        body.Children.Add(content);
         var strip = new Border
         {
             Background = SiteBackground,
@@ -544,11 +568,10 @@ public static class ButtonLayoutDrawings
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
             Height = height,
-            MinWidth = 760,
-            Child = content,
+            Child = body,
         };
         strip.SizeChanged += (_, a) => strip.Clip = new RectangleGeometry(new Rect(a.NewSize), 10, 10);
-        return strip;
+        return new Viewbox { Child = strip, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Stretch };
     }
 
     private static DockPanel PageNav(ButtonLayoutEditor e, Func<string, FrameworkElement> face)

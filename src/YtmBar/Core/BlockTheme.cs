@@ -31,11 +31,14 @@ public enum CornerStyle
 /// <c>Tint</c> и <c>Fill</c> — 0–100, <c>CornerRadius</c> — точки (<see cref="Tuning"/>); между прежними вариантами
 /// значения идут прямыми, в самих вариантах совпадают с прежними.
 /// </summary>
-public sealed record BlockTheme(bool Glass, double Tint, double Fill, double CornerRadius, bool Sheen, bool Edge, bool Motion)
+/// <c>Lava</c> — насколько видна лава под блоком (0–100), 0 — лавы нет; лава включается у каждой темы своим выключателем.
+public sealed record BlockTheme(bool Glass, double Tint, double Fill, double CornerRadius, bool Sheen, bool Edge, bool Motion, double Lava = 0)
 {
     public static BlockTheme From(AppSettings s) => s.GlassWidgets
-        ? new BlockTheme(true, Tuning.Tint(s, true), Tuning.Fill(s, true), Tuning.Radius(s, true), s.GlassSheen, s.GlassEdge, s.GlassMotion)
-        : new BlockTheme(false, Tuning.Tint(s, false), Tuning.Fill(s, false), Tuning.Radius(s, false), Sheen: false, Edge: false, Motion: false);
+        ? new BlockTheme(true, 0, Tuning.Fill(s, true), Tuning.Radius(s, true), s.GlassSheen, s.GlassEdge, s.GlassMotion,
+            s.GlassLava ? Tuning.LavaVisibility(s) : 0)
+        : new BlockTheme(false, Tuning.Tint(s, false), Tuning.Fill(s, false), Tuning.Radius(s, false), Sheen: false, Edge: false,
+            Motion: s.GlassMotion, s.StandardLava ? Tuning.LavaVisibility(s) : 0);
 
     /// <summary>Непрозрачность оттенка на левом и правом краю блока; null: без оттенка.</summary>
     public (byte Left, byte Right)? TintAlpha => Tint < 0.5

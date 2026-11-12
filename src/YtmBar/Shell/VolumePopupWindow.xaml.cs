@@ -25,7 +25,8 @@ public partial class VolumePopupWindow : Window
     private PixelRect _anchor;
     private DateTime? _outsideSince;
 
-    public const int WheelStep = 5;
+    /// <summary>Шаг громкости колесом мыши и сочетанием клавиш: из настроек (App обновляет при их изменении).</summary>
+    public static int WheelStep { get; set; } = HotkeyMap.VolumeStep;
     private const double GapDip = 4;
     private static readonly TimeSpan Throttle = TimeSpan.FromMilliseconds(60);
     // Клик по блоку сразу после закрытия кликом мимо не должен открыть окно снова.

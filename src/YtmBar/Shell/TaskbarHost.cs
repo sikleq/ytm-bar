@@ -405,8 +405,8 @@ public sealed class TaskbarHost
 
     // Лава движется под стеклом, пока играет музыка; на паузе стоит (или выключена совсем).
     private bool LavaMoves(AppSettings? settings) =>
-        settings is not null && _state.Playing && BlockTheme.From(settings) is { Glass: true, Motion: true } theme
-        && BlockLook.LavaOpacity(theme.Tint) is not null;
+        settings is not null && _state.Playing && BlockTheme.From(settings) is { Motion: true } theme
+        && BlockLook.LavaOpacity(theme.Lava) is not null;
 
     // Новая обложка: блоки меняют оттенок. Пока вид не применён ни разу, это сделает ближайший ApplyLook.
     private void ApplyTint()

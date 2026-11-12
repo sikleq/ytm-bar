@@ -48,7 +48,8 @@ public sealed class SettingsShotTests
 
         var glass = Environment.GetEnvironmentVariable("YTMBAR_SHOT_STANDARD") is null;
         var store = new SettingsStore(TestFiles.File("shot"));
-        store.Save(new AppSettings { GlassWidgets = glass, HotkeysMore = "Mute=Ctrl+Alt+M" });
+        var lava = Environment.GetEnvironmentVariable("YTMBAR_SHOT_LAVA") is not null;
+        store.Save(new AppSettings { GlassWidgets = glass, HotkeysMore = "Mute=Ctrl+Alt+M", GlassLava = lava, StandardLava = lava, LavaPalette = lava ? LavaPalette.Custom : LavaPalette.Cover });
         var timer = new SleepTimer();
         var menu = new SettingsMenu(new SettingsService(store), () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, _ => null,
             EditorScene.Empty, new SleepControl(timer, () => "a"), () => 180)

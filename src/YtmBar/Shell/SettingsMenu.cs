@@ -59,11 +59,11 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
                     current.GlassWidgets
                         ? new Entry("Стеклянная тема", Children: GlassTabEntries(current))
                         : new Entry("Стандартная тема", Children: StandardTabEntries(current)),
-                    .. current.GlassWidgets ? [LavaGroup(current, underGlass: true)] : Array.Empty<Entry>(),
+                    LavaGroup(current, underGlass: true),
                 ], () => ButtonLayoutDrawings.Widget(settings, scene), Icon: "Icon.CallToAction"),
                 new SettingsSection("Всплывающий плеер", [], () => ButtonLayoutDrawings.Flyout(settings, scene), Icon: "Icon.PictureInPictureAlt"),
                 // Стекло окна работает только со стеклянной темой: со стандартной пункта нет.
-                new SettingsSection("Окно программы", current.GlassWidgets ? [new Entry("Окно", Children: [GlassPageEntry(current), PageLavaEntry(current)])] : [],
+                new SettingsSection("Окно программы", current.GlassWidgets ? [new Entry("Окно", Children: [GlassPageEntry(current), .. PageLavaEntries(current)])] : [],
                     () => ButtonLayoutDrawings.Page(settings, scene), Icon: "Icon.Web"),
                 // Стиль выбирают плитки над пунктами: тот же выбор кнопками ниже был бы повтором.
                 new SettingsSection("Визуализатор", BarsViewEntries(current), () => new BarsEditor(settings, barsPreview), Icon: "Icon.GraphicEq"),
@@ -76,6 +76,8 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
                         with { Note = "Выключено — только звук, как в приложении на телефоне" },
                     Toggle("Мини-экран клипа поверх всех окон", current.MiniOnTop, s => s with { MiniOnTop = !s.MiniOnTop }),
                     Toggle("Блок громкости на панели задач", current.ShowVolumeBlock, s => s with { ShowVolumeBlock = !s.ShowVolumeBlock }),
+                    Slider("Шаг громкости колесом мыши и клавишами", HotkeyMap.VolumeStepMin, HotkeyMap.VolumeStepMax, HotkeyMap.VolumeStepOf(current), 1,
+                        v => $"{v:0} из 100", (s, v) => s with { HotkeyVolumeStep = (int)v }),
                 ]),
                 new Entry("Новая песня", Children:
                 [
@@ -94,6 +96,10 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
                 [
                     new Entry("История действий", Click: showHistory),
                     new Entry("Папка с журналом и настройками", Click: openDataFolder),
+                ]),
+                new Entry("Настройки", Children:
+                [
+                    new Entry(ResetTitle, Click: ResetAll, Note: "Вход в аккаунт, последняя песня и автозапуск останутся"),
                 ]),
             ], Icon: "Icon.Info"),
         ];
@@ -152,6 +158,25 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
     }
 
     public const string ThemeChoiceTitle = "Тема блоков на панели задач";
+    public const string ResetTitle = "Вернуть все настройки как после установки";
+
+    /// <summary>Страница программы на GitHub: ссылка внизу списка разделов вкладки.</summary>
+    public const string RepoUrl = "https://github.com/sikleq/ytm-bar";
+
+    /// <summary>Спросить подтверждение у человека (вкладка подставляет своё окно; без него — без вопроса не сбрасываем).</summary>
+    public Func<string, bool> Confirm { get; set; } = _ => false;
+
+    // Сброс всего, кроме входа (он не в настройках), последней песни, выключенного звука и автозапуска.
+    private void ResetAll()
+    {
+        if (!Confirm("Вернуть все настройки как после установки? Кнопки, вид, горячие клавиши и таймер сбросятся."))
+            return;
+        settings.Update(s => Defaults(s));
+        Log.Info("Настройки сброшены к исходным");
+    }
+
+    public static AppSettings Defaults(AppSettings s) =>
+        new() { LastSession = s.LastSession, LastMuted = s.LastMuted, StartWithWindows = s.StartWithWindows };
     public const string SleepTitle = "Таймер сна";
     public const string SleepCustomTitle = "Своё время";
     public const string SleepTracksTitle = "Через несколько песен";
@@ -228,8 +253,11 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
                 StartSleep(SleepChoice.Tracks, v, false);
             })));
         }
-        entries.Add(Toggle("Плавно затихать в последнюю минуту", current.SleepFade, s => s with { SleepFade = !s.SleepFade })
+        entries.Add(Toggle("Плавно затихать перед паузой", current.SleepFade, s => s with { SleepFade = !s.SleepFade })
             with { Note = "Только у таймера на время. Громкость потом возвращается" });
+        entries.Add(Slider("Сколько затихать", SleepTimer.MinFadeSeconds, SleepTimer.MaxFadeSeconds,
+            Math.Clamp(current.SleepFadeSeconds, SleepTimer.MinFadeSeconds, SleepTimer.MaxFadeSeconds), 5, v => $"{v:0} с",
+            (s, v) => s with { SleepFadeSeconds = (int)v }) with { Enabled = current.SleepFade });
         yield return new Entry(SleepTitle, Children: entries);
     }
 
@@ -259,9 +287,6 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
             if (group.Key == HotkeyMap.Music)
                 rows.Add(Slider("Перемотка за одно нажатие", HotkeyMap.SeekStepMin, HotkeyMap.SeekStepMax, HotkeyMap.SeekStepOf(current), 5,
                     v => $"{v:0} с", (s, v) => s with { HotkeySeekStep = (int)v }));
-            if (group.Key == HotkeyMap.Volume)
-                rows.Add(Slider("Громкость за одно нажатие", HotkeyMap.VolumeStepMin, HotkeyMap.VolumeStepMax, HotkeyMap.VolumeStepOf(current), 1,
-                    v => $"{v:0} из 100", (s, v) => s with { HotkeyVolumeStep = (int)v }));
             list.Add(new Entry(group.Key, Children: rows));
         }
         return list;
@@ -330,12 +355,18 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         var entries = new List<Entry>();
         if (underGlass)
         {
-            entries.Add(Slider(LavaVisibleTitle, 0, 100, Tuning.Tint(current, glass: true), 5, v => v < 0.5 ? "Выключена" : $"{v:0} %",
+            // Лава — дополнение к любой теме, своим выключателем у каждой (просьба владельца 12.11.2026). Выключена — других пунктов нет.
+            var on = current.GlassWidgets ? current.GlassLava : current.StandardLava;
+            entries.Add(Toggle("Лава под блоками на панели", on, s => s.GlassWidgets ? s with { GlassLava = !s.GlassLava } : s with { StandardLava = !s.StandardLava })
+                with { Note = "Капли воска медленно всплывают под виджетом, громкостью и визуализатором" });
+            if (!on)
+                return new Entry(LavaTitle, Children: entries);
+            entries.Add(Slider(LavaVisibleTitle, 5, 100, Math.Max(5, Tuning.LavaVisibility(current)), 5, v => $"{v:0} %",
                 (s, v) => s with { GlassTintPercent = v }));
         }
         entries.Add(new Entry(LavaColorsTitle, Choice: true, Children: LavaPalettes.Choices
             .Select(c => new Entry(c.Text, current.LavaPalette == c.Palette,
-                () => settings.Update(s => s with { LavaPalette = c.Palette }), Swatch: LavaSwatch(current, c.Palette)))
+                () => settings.Update(s => s with { LavaPalette = c.Palette }), Swatch: LavaSwatch(current, c.Palette), Plus: c.Palette == LavaPalette.Custom))
             .ToList()));
         if (current.LavaPalette == LavaPalette.Custom)
         {
@@ -396,12 +427,13 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
     }
 
     // Тема — две карточки с рисунком блока в этой теме (просьба владельца 10.11.2026). Настройки каждой темы свои и не сбрасываются.
+    // Стандартная первой (просьба владельца 12.11.2026); лава — не часть темы, а дополнение к любой из них.
     private Entry ThemeCards(AppSettings current) => new(ThemeChoiceTitle, Choice: true, Look: ChoiceLook.Cards, Children:
     [
-        new Entry("Стеклянная", current.GlassWidgets, () => settings.Update(s => s with { GlassWidgets = true }),
-            Preview: () => ThemePreview(current with { GlassWidgets = true }), Note: "Прозрачное стекло, блик и лава"),
         new Entry("Стандартная", !current.GlassWidgets, () => settings.Update(s => s with { GlassWidgets = false }),
             Preview: () => ThemePreview(current with { GlassWidgets = false }), Note: "Плоский блок, как кнопки панели"),
+        new Entry("Стеклянная", current.GlassWidgets, () => settings.Update(s => s with { GlassWidgets = true }),
+            Preview: () => ThemePreview(current with { GlassWidgets = true }), Note: "Прозрачное стекло с бликом"),
     ]);
 
     // Блок виджета в этой теме на полосе цвета панели задач: обложка-квадрат и название песни.
@@ -436,6 +468,25 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
             BorderThickness = new Thickness(look.Edge is null ? 0 : 1),
             Child = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { cover, title } },
         };
+        // Лава под блоком — неподвижным кадром той же лампы: видно, как тема смотрится с ней.
+        if (BlockLook.LavaOpacity(theme.Lava) is { } lavaOpacity)
+        {
+            var still = PageLava.Still(LavaPalettes.For(s, scene.Look()?.CoverColors ?? []), page: false, 320, 80);
+            var under = new Border
+            {
+                Width = 160,
+                Height = 40,
+                CornerRadius = new CornerRadius(theme.Radius),
+                Background = new System.Windows.Media.ImageBrush(still) { Stretch = System.Windows.Media.Stretch.Fill, Opacity = lavaOpacity },
+            };
+            return new Border
+            {
+                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x1C, 0x1C, 0x22)),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(12, 4, 12, 4),
+                Child = new Grid { Children = { under, block } },
+            };
+        }
         return new Border
         {
             Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x1C, 0x1C, 0x22)),
@@ -453,8 +504,9 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         Entry.Separator,
         new Entry("Настроить стеклянную", Children:
         [
-            Presets("Лава под стеклом", Tuning.Tint(current, true), (s, v) => s with { GlassTintPercent = v },
-                (0, "Выключена"), (33, "Слабо"), (67, "Средне"), (100, "Ярко")),
+            Toggle("Лава под стеклом", current.GlassLava, s => s with { GlassLava = !s.GlassLava }),
+            Presets("Насколько видна лава", Tuning.LavaVisibility(current), (s, v) => s with { GlassTintPercent = v },
+                (33, "Слабо"), (67, "Средне"), (100, "Ярко")),
             Presets("Толщина стекла", Tuning.Fill(current, true), (s, v) => s with { GlassFillPercent = v }, (0, "Тонкое"), (50, "Среднее"), (100, "Толстое")),
             CornersPresets(Tuning.Radius(current, true), (s, v) => s with { GlassRadius = v }),
             Toggle("Блик", current.GlassSheen, s => s with { GlassSheen = !s.GlassSheen }),
@@ -482,10 +534,19 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
     private Entry GlassPageEntry(AppSettings current) =>
         Toggle("Стекло в окне программы", current.GlassPage, s => s with { GlassPage = !s.GlassPage });
 
-    // Под стеклом окна — лава виджета (её цвета, скорость и видимость в карточке «Лава» у виджета) или размытая обложка.
-    private Entry PageLavaEntry(AppSettings current) =>
-        Toggle("Лава за стеклом, как у виджета", current.PageLava, s => s with { PageLava = !s.PageLava })
-            with { Enabled = current.GlassPage, Note = "Цвета и скорость — из карточки «Лава» у виджета. Выключено — размытая обложка" };
+    // Под стеклом окна — лава виджета (её цвета и скорость в карточке «Лава» у виджета) или размытая обложка. Рисунок выше
+    // показывает, как это будет выглядеть (просьба владельца 12.11.2026).
+    private IEnumerable<Entry> PageLavaEntries(AppSettings current)
+    {
+        var can = current is { GlassPage: true, GlassLava: true };
+        yield return Toggle("Лава за стеклом, как у виджета", current.PageLava, s => s with { PageLava = !s.PageLava }) with
+        {
+            Enabled = can,
+            Note = current.GlassLava ? "Цвета и скорость — из карточки «Лава» у виджета. Выключено — размытая обложка" : "Сначала включите лаву у виджета",
+        };
+        yield return Slider("Насколько видна", 10, 100, Math.Clamp(current.PageLavaPercent, 10, 100), 5, v => $"{v:0} %",
+            (s, v) => s with { PageLavaPercent = v }) with { Enabled = can && current.PageLava };
+    }
 
     private IReadOnlyList<SettingsEntry> StandardTabEntries(AppSettings current) =>
     [
@@ -593,7 +654,7 @@ public sealed record SettingsEntry(string Text, bool? Checked = null, Action? Cl
     string? Value = null, Action<string>? Capture = null,
     IReadOnlyList<Rgb>? Swatch = null, Rgb? Color = null, Action<Rgb>? PickColor = null, SettingsSlider? Slider = null,
     ChoiceLook Look = ChoiceLook.Auto, bool Wide = false, string? Note = null, bool Busy = false, SettingsNumber? Number = null,
-    bool Stripes = false)
+    bool Stripes = false, bool Plus = false)
 {
     /// <summary>Пункт-сочетание клавиш: <c>Value</c> — текущее («» — нет), <c>Capture</c> — записать новое.</summary>
     public bool IsHotkey => Capture is not null;

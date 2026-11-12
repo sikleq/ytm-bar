@@ -13,14 +13,18 @@ namespace YtmBar.Shell;
 /// </summary>
 internal sealed class PageLava
 {
+    // Окно большое: капли мельче и их больше, чем под блоком, кадр крупнее (владелец 12.11.2026: «слишком большая и размытая»).
     private const double LampWidth = 72;
-    private const double PerBlob = 18;
-    private const int PixelWidth = 144;
-    private const int PixelHeight = 80;
+    private const double PerBlob = 5;
+    private const double BlobScale = 0.38;
+    internal const int PixelWidth = 288;
+    internal const int PixelHeight = 160;
     private static readonly TimeSpan FrameTime = TimeSpan.FromMilliseconds(83);
     private static readonly TimeSpan IdleCheck = TimeSpan.FromSeconds(1);
 
-    private readonly LavaSim _sim = new(LampWidth, seed: 7, perBlob: PerBlob);
+    private readonly LavaSim _sim = NewLamp();
+
+    internal static LavaSim NewLamp() => new(LampWidth, seed: 7, perBlob: PerBlob, sizeScale: BlobScale);
     private readonly int[] _pixels = new int[PixelWidth * PixelHeight];
     private readonly DispatcherTimer _timer = new();
     private readonly Func<bool> _visible;
@@ -47,7 +51,7 @@ internal sealed class PageLava
     }
 
     /// <summary>Лава нужна в окне: стеклянная тема, стекло в окне, лава в окне и под стеклом она видна.</summary>
-    public static bool Wanted(AppSettings s) => s is { GlassWidgets: true, GlassPage: true, PageLava: true } && Tuning.Tint(s, glass: true) >= 0.5;
+    public static bool Wanted(AppSettings s) => s is { GlassWidgets: true, GlassPage: true, PageLava: true, GlassLava: true } && Tuning.LavaVisibility(s) >= 0.5;
 
     /// <summary>Настройки поменялись: следующий кадр рисуется сразу, даже на паузе.</summary>
     public void Invalidate() => _sentOnce = false;
@@ -77,7 +81,19 @@ internal sealed class PageLava
         _sentOnce = true;
     }
 
-    private static string Encode(int[] pixels)
+    /// <summary>Неподвижный кадр лавы для рисунков во вкладке (блок виджета, окно программы).</summary>
+    internal static BitmapSource Still(LavaColors colors, bool page, int pixelWidth, int pixelHeight)
+    {
+        var lamp = page ? NewLamp() : new LavaSim(160, seed: 3);
+        lamp.Step(40);
+        var pixels = new int[pixelWidth * pixelHeight];
+        lamp.Render(pixels, pixelWidth, pixelHeight, colors);
+        var bitmap = BitmapSource.Create(pixelWidth, pixelHeight, 96, 96, PixelFormats.Pbgra32, null, pixels, pixelWidth * 4);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    internal static string Encode(int[] pixels)
     {
         var bitmap = BitmapSource.Create(PixelWidth, PixelHeight, 96, 96, PixelFormats.Pbgra32, null, pixels, PixelWidth * 4);
         var encoder = new PngBitmapEncoder();

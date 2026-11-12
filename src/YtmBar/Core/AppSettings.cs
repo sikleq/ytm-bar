@@ -165,6 +165,17 @@ public sealed record AppSettings
     /// <summary>За стеклом окна программы — та же лава, что под стеклом виджета, а не размытая обложка (12.11.2026).</summary>
     public bool PageLava { get; init; } = true;
 
+    /// <summary>Насколько видна лава за стеклом окна программы, 10–100.</summary>
+    public double PageLavaPercent { get; init; } = 60;
+
+    /// <summary>
+    /// Лава под блоками на панели — отдельный выключатель у каждой темы (просьба владельца 12.11.2026: «Стеклянная» сама по
+    /// себе без лавы, лава подключается дополнительно). Насколько видна — <see cref="GlassTintPercent"/>.
+    /// </summary>
+    public bool GlassLava { get; init; }
+
+    public bool StandardLava { get; init; }
+
     public TintLevel StandardTint { get; init; } = TintLevel.Off;
 
     public FillLevel StandardFill { get; init; } = FillLevel.Medium;
@@ -262,8 +273,11 @@ public sealed record AppSettings
     /// <summary>Сколько секунд видна карточка новой песни, 2–15.</summary>
     public int TrackToastSeconds { get; init; } = 4;
 
-    /// <summary>Таймер сна плавно убавляет громкость в последнюю минуту, потом ставит паузу и возвращает громкость.</summary>
+    /// <summary>Таймер сна плавно убавляет громкость перед паузой, потом возвращает её.</summary>
     public bool SleepFade { get; init; } = true;
+
+    /// <summary>Сколько секунд длится затихание перед паузой, 5–60. Минута была слишком долгой (владелец, 12.11.2026).</summary>
+    public int SleepFadeSeconds { get; init; } = 15;
 
     // Числа ползунков (Tuning). null — не трогали: значение берётся из прежнего варианта выше.
 

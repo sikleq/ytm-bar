@@ -508,10 +508,10 @@ public partial class TaskbarWidget : TaskbarChildWindow
         _seekTip.HorizontalOffset = e.GetPosition(ProgressLayer).X - ProgressLayer.ActualWidth / 2;
     }
 
-    // Колесо мыши над виджетом: громкость по 5 делений ползунка сайта.
+    // Колесо мыши над виджетом: громкость на шаг из настроек.
     private async void OnWheel(object sender, MouseWheelEventArgs e)
     {
-        const int step = 5;
+        var step = VolumePopupWindow.WheelStep;
         var volume = Math.Clamp(_state.Volume + (e.Delta > 0 ? step : -step), 0, 100);
         _state = _state with { Volume = volume };
         await Run(p => p.SetVolumeAsync(volume));

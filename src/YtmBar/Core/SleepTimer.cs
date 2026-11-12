@@ -18,8 +18,8 @@ public sealed class SleepTimer
     public const int MaxMinutes = 12 * 60;
     public const int MaxTracks = 50;
 
-    /// <summary>Сколько длится затихание перед паузой.</summary>
-    public static readonly TimeSpan FadeLength = TimeSpan.FromSeconds(60);
+    public const int MinFadeSeconds = 5;
+    public const int MaxFadeSeconds = 60;
 
     private DateTime _deadline;
     private string _videoId = "";
@@ -59,11 +59,13 @@ public sealed class SleepTimer
     public int? TracksLeft => Choice == SleepChoice.Tracks ? _tracksLeft : null;
 
     /// <summary>
-    /// Громкость при затихании: доля от прежней (1 — не трогать). Только у таймера на время, в последнюю минуту.
+    /// Громкость при затихании: доля от прежней (1 — не трогать). Только у таймера на время, в последние <paramref name="seconds"/> (5–60).
     /// </summary>
-    public double FadeShare(DateTime now) => Remaining(now) is { } left && left < FadeLength
-        ? Math.Clamp(left.TotalSeconds / FadeLength.TotalSeconds, 0, 1)
-        : 1;
+    public double FadeShare(DateTime now, int seconds)
+    {
+        var length = Math.Clamp(seconds, MinFadeSeconds, MaxFadeSeconds);
+        return Remaining(now) is { } left && left.TotalSeconds < length ? Math.Clamp(left.TotalSeconds / length, 0, 1) : 1;
+    }
 
     /// <summary>Пора ставить паузу. Отвечает «да» один раз и выключается.</summary>
     public bool Due(DateTime now, string videoId)

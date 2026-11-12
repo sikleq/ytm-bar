@@ -135,21 +135,26 @@ public sealed class LavaSim
     private readonly LavaBlob[] _blobs;
     private double _t;
     private double _level = 8;
+    // Слой воска на дне мельчает вместе с каплями: иначе у мелких капель дно было толстым.
+    private readonly double _levelScale = 1;
     private float[] _field = [];
     private float[] _warmth = [];
     private double[] _surface = [];
 
     /// <param name="width">Ширина в dip при высоте 40.</param>
     /// <param name="perBlob">Сколько dip ширины приходится на одну каплю.</param>
-    public LavaSim(double width, int seed = 11, double perBlob = 40)
+    /// <param name="sizeScale">Размер капель: 1 — как под стеклом блока; меньше — мельче (фон окна программы).</param>
+    public LavaSim(double width, int seed = 11, double perBlob = 40, double sizeScale = 1)
     {
         Width = Math.Max(10, width);
+        _levelScale = Math.Clamp(sizeScale, 0.3, 1.5);
+        _level *= _levelScale;
         var random = new Mulberry((uint)seed);
         var count = Math.Max(2, (int)Math.Round(Width / perBlob));
         _blobs = new LavaBlob[count];
         for (var i = 0; i < count; i++)
         {
-            var r = Sizes[(i + seed) % Sizes.Length];
+            var r = Sizes[(i + seed) % Sizes.Length] * _levelScale;
             var x = (i + 0.5) * Width / count;
             _blobs[i] = new LavaBlob
             {
@@ -256,7 +261,7 @@ public sealed class LavaSim
             volume += weight;
             home += weight * Smooth(Height - 17, Height - 2, b.Y);
         }
-        var level = LevelLow + (LevelHigh - LevelLow) * (home / volume);
+        var level = (LevelLow + (LevelHigh - LevelLow) * (home / volume)) * _levelScale;
         _level += (level - _level) * dt / 2.5;
     }
 

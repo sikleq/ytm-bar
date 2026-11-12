@@ -24,7 +24,7 @@ public sealed record BlockLook(BlockTheme Theme, Brush Block, Brush BlockHover, 
     /// </summary>
     public static BlockLook Create(BlockTheme theme, IReadOnlyList<Rgb> coverColors, Color ink)
     {
-        var opacity = theme.Glass ? LavaOpacity(theme.Tint) : null;
+        var opacity = LavaOpacity(theme.Lava);
         var lava = opacity is { } o ? LavaSurface.Widget.CreateBrush(o, LavaSurface.WidgetAspect) : null;
         return new BlockLook(
             theme,

@@ -46,7 +46,10 @@ public sealed class TrackToastTests
 public sealed class PageLavaTests
 {
     [Fact]
-    public void Wanted_ByDefault() => Assert.True(YtmBar.Shell.PageLava.Wanted(new AppSettings()));
+    public void Wanted_WhenWidgetHasLava() => Assert.True(YtmBar.Shell.PageLava.Wanted(new AppSettings { GlassLava = true }));
+
+    [Fact]
+    public void NotWanted_ByDefault_GlassHasNoLava() => Assert.False(YtmBar.Shell.PageLava.Wanted(new AppSettings()));
 
     [Theory]
     [InlineData(false, true, true, 67)]
@@ -54,5 +57,5 @@ public sealed class PageLavaTests
     [InlineData(true, true, false, 67)]
     [InlineData(true, true, true, 0)]
     public void NotWanted_WithoutGlassOrLava(bool glass, bool page, bool lava, double tint) =>
-        Assert.False(YtmBar.Shell.PageLava.Wanted(new AppSettings { GlassWidgets = glass, GlassPage = page, PageLava = lava, GlassTintPercent = tint }));
+        Assert.False(YtmBar.Shell.PageLava.Wanted(new AppSettings { GlassWidgets = glass, GlassPage = page, PageLava = lava, GlassTintPercent = tint, GlassLava = true }));
 }

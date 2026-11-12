@@ -49,7 +49,9 @@ public sealed class SettingsView : UserControl
         _scroll.Resources[typeof(ScrollBar)] = FindResource("SettingsScrollBar");
         // Карточки во всю ширину, но не шире ContentMaxWidth, страница по центру.
         _scroll.SizeChanged += (_, e) => _content.Width = ContentWidth(e.NewSize.Width);
-        var back = new Button { Content = "← К музыке", Style = (Style)FindResource("SettingsBack") };
+        // «Вернуться» с нотой, а не стрелкой (просьба владельца 12.11.2026).
+        var back = new Button { Content = Labeled("Icon.MusicNote", "Вернуться", 16, "MenuAccent", UiScale.Body), Style = (Style)FindResource("SettingsBack") };
+        System.Windows.Automation.AutomationProperties.SetName(back, "Вернуться");
         back.Click += (_, _) => CloseRequested?.Invoke(this, EventArgs.Empty);
         var left = new DockPanel { Background = (Brush)FindResource("SettingsSide") };
         var header = new StackPanel { Margin = new Thickness(12, 16, 12, 10) };
@@ -105,6 +107,8 @@ public sealed class SettingsView : UserControl
     public void Attach(SettingsMenu menu, SettingsService settings)
     {
         _menu = menu;
+        menu.Confirm = text => MessageBox.Show(Window.GetWindow(this)!, text, "YTM Bar", MessageBoxButton.YesNo, MessageBoxImage.Question,
+            MessageBoxResult.No) == MessageBoxResult.Yes;
         settings.Changed += (_, _) => Dispatcher.BeginInvoke(Refresh);
     }
 
@@ -121,6 +125,8 @@ public sealed class SettingsView : UserControl
         _nav.Children.Clear();
         foreach (var section in sections)
             _nav.Children.Add(NavItem(section));
+        _nav.Children.Add(new Border { Height = 1, Background = (Brush)FindResource("SettingsCardRim"), Margin = new Thickness(12, 10, 12, 10) });
+        _nav.Children.Add(RepoLink());
         _content.Children.Clear();
         _content.Children.Add(Title(current));
         AddSection(_content, current, "SettingsCard");
@@ -129,6 +135,30 @@ public sealed class SettingsView : UserControl
         if (current.Title == _menu.AboutSectionTitle)
             _content.Children.Add(Hint(StartupInfo.Describe([])));
         _scroll.ScrollToVerticalOffset(offset);
+    }
+
+    // Ссылка на репозиторий под разделами, через черту от «Программы» (просьба владельца 12.11.2026).
+    private Button RepoLink()
+    {
+        var link = new Button
+        {
+            Content = Labeled("Icon.OpenInNew", "GitHub", 18, "MenuTextSubtle", UiScale.Body),
+            Style = (Style)FindResource("SettingsBack"),
+            ToolTip = SettingsMenu.RepoUrl,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(link, "GitHub");
+        link.Click += (_, _) =>
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(SettingsMenu.RepoUrl) { UseShellExecute = true });
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                Log.Warn($"Ссылка на GitHub не открылась: {ex.Message}");
+            }
+        };
+        return link;
     }
 
     private ToggleButton NavItem(SettingsSection section)
@@ -449,7 +479,20 @@ public sealed class SettingsView : UserControl
         if (withSwatch.Count > 0 && withSwatch.Count >= options.Count - 1)
         {
             var add = options.FirstOrDefault(o => o.Swatch is null) is { } extra ? AddSwatch(extra) : null;
-            return Tile(entry.Text, Swatches(withSwatch, add));
+            // Название выбранного — в строку с заголовком, а не под кружками (просьба владельца 12.11.2026).
+            var chosen = options.FirstOrDefault(o => o.Checked == true)?.Text ?? "";
+            var tile = Tile(null, Swatches(withSwatch, add));
+            tile.Children.Insert(0, new TextBlock
+            {
+                FontSize = UiScale.Small,
+                Margin = new Thickness(2, 0, 0, 7),
+                Inlines =
+                {
+                    new System.Windows.Documents.Run(entry.Text) { Foreground = (Brush)FindResource("MenuTextSubtle") },
+                    new System.Windows.Documents.Run("   " + chosen) { Foreground = (Brush)FindResource("MenuText") },
+                },
+            });
+            return tile;
         }
         return Tile(entry.Text, Segmented(options));
     }
@@ -685,7 +728,7 @@ public sealed class SettingsView : UserControl
                 IsChecked = option.Checked == true,
                 Style = (Style)FindResource("SettingsSwatch"),
                 ToolTip = option.Text,
-                Content = option.Stripes ? StripesDrawing(option.Swatch!) : SwatchDrawing(option.Swatch!),
+                Content = option.Stripes ? StripesDrawing(option.Swatch!) : option.Plus ? WithPlus(SwatchDrawing(option.Swatch!)) : SwatchDrawing(option.Swatch!),
             };
             System.Windows.Automation.AutomationProperties.SetName(swatch, option.Text);
             OnToggled(swatch, () => Invoke(option));
@@ -693,14 +736,26 @@ public sealed class SettingsView : UserControl
         }
         if (add is not null)
             row.Children.Add(add);
-        var chosen = new TextBlock
+        return new StackPanel { Children = { row } };
+    }
+
+    // Свой вариант среди готовых: на образце «+», чтобы его было видно (владелец не нашёл свои цвета лавы, 12.11.2026).
+    private static Grid WithPlus(Grid swatch)
+    {
+        swatch.Children.Add(new Ellipse { Width = 14, Height = 14, Fill = new SolidColorBrush(Color.FromArgb(0xE0, 0x12, 0x12, 0x18)), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom });
+        swatch.Children.Add(new Path
         {
-            Text = options.FirstOrDefault(o => o.Checked == true)?.Text ?? "",
-            FontSize = UiScale.Small,
-            Foreground = (Brush)FindResource("MenuTextSubtle"),
-            Margin = new Thickness(2, 0, 0, 0),
-        };
-        return new StackPanel { Children = { row, chosen } };
+            Data = Geometry.Parse("M0,4 L8,4 M4,0 L4,8"),
+            Stroke = Brushes.White,
+            StrokeThickness = 1.4,
+            Width = 14,
+            Height = 14,
+            Margin = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            RenderTransform = new TranslateTransform(3, 3),
+        });
+        return swatch;
     }
 
     // Первый цвет — шарик внизу, второй — вода, третий — фон сверху.

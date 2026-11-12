@@ -581,9 +581,10 @@
     }
     /* Лава как под стеклом виджета: маленький кадр программы растянут на окно; размытие мягкое, капли остаются каплями. */
     ${GLASS_ROOT}.${LAVA_CLASS} body::before {
-      inset: -40px;
+      inset: -12px;
       background: var(--ytm-bar-lava, none) center / cover no-repeat;
-      filter: blur(14px) saturate(1.15) brightness(0.62);
+      filter: blur(5px) saturate(1.1);
+      opacity: var(--ytm-bar-lava-opacity, 0.6);
     }
     ${GLASS_ROOT} ytmusic-browse-response .background-gradient { background: rgba(0, 0, 0, 0.12) !important; }
     /* Картинка сайта с жёстким нижним краем: её прикрывал убранный выше градиент, без него на фоне была резкая полоса. */
@@ -1462,6 +1463,7 @@
       if (typeof p.audioOnly === 'boolean' && p.audioOnly !== prefs.audioOnly) { prefs.audioOnly = p.audioOnly; audioEnforcedFor = ''; }
       if (typeof p.glassPage === 'boolean') document.documentElement.classList.toggle(GLASS_CLASS, p.glassPage);
       if (typeof p.lavaPage === 'boolean') document.documentElement.classList.toggle(LAVA_CLASS, p.lavaPage);
+      if (typeof p.lavaOpacity === 'number') document.documentElement.style.setProperty('--ytm-bar-lava-opacity', String(Math.min(1, Math.max(0.1, p.lavaOpacity))));
       if (typeof p.accent === 'string') document.documentElement.style.setProperty('--ytm-bar-accent', p.accent);
       if (typeof p.buttons === 'string') setPageButtons(p.buttons);
       return true;

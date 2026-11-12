@@ -52,6 +52,9 @@ public static class Tuning
             _ => 0,
         }, 0, 100);
 
+    /// <summary>Насколько видна лава под блоками, 0–100 (у обеих тем одна; число то же, что было у «лавы под стеклом»).</summary>
+    public static double LavaVisibility(AppSettings s) => Tuning.Tint(s, glass: true);
+
     /// <summary>Толщина стекла или заметность стандартного блока, 0–100.</summary>
     public static double Fill(AppSettings s, bool glass) =>
         Math.Clamp((glass ? s.GlassFillPercent : s.StandardFillPercent) ?? (glass ? s.GlassFill : s.StandardFill) switch
