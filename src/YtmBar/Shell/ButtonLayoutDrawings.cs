@@ -554,10 +554,13 @@ public static class ButtonLayoutDrawings
             // Полоса узкая: в неё идёт верхняя или нижняя половина кадра, иначе видно лишь тёмный край без капель.
             if (frame is ImageBrush image)
             {
-                image.Viewbox = top ? new Rect(0, 0.1, 1, 0.45) : new Rect(0, 0.5, 1, 0.45);
+                image.Viewbox = top ? new Rect(0, 0.1, 1, 0.45) : new Rect(0, 0.55, 1, 0.45);
                 image.Stretch = Stretch.UniformToFill;
             }
             body.Children.Add(new Border { Background = frame });
+            // Своя заливка панели плеера (#212121) закрывала лаву целиком: в окне панель полупрозрачная, и лава видна под ней.
+            if (content is Border panel)
+                panel.Background = Brushes.Transparent;
             body.Children.Add(new Border { Background = new SolidColorBrush(Color.FromArgb(top ? (byte)0x14 : (byte)0x33, 0, 0, 0)) });
         }
         body.Children.Add(content);

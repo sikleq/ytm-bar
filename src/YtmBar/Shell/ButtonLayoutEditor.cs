@@ -42,7 +42,7 @@ public sealed class ButtonLayoutEditor : UserControl
         _layout = ButtonLayout.Parse(set, read(settings.Current));
         _marker.SetResourceReference(Border.BackgroundProperty, "MenuAccent");
         _reset = new Button { Content = ResetLabel(), Style = (Style)FindResource("StageButton"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-        System.Windows.Automation.AutomationProperties.SetName(_reset, "Как было");
+        System.Windows.Automation.AutomationProperties.SetName(_reset, "По умолчанию");
         // «Как было» возвращает и кнопки, и убранные части места.
         var defaults = ButtonLayout.Parse(set, set.DefaultText).Format();
         _reset.Click += (_, _) => Dispatcher.BeginInvoke(() => _settings.Update(s => _pieces.Aggregate(_write(s, defaults), (x, p) => p.Set(x, true))));
@@ -262,7 +262,7 @@ public sealed class ButtonLayoutEditor : UserControl
             Children =
             {
                 new Viewbox { Width = 14, Height = 14, Child = new Canvas { Width = 960, Height = 960, Children = { glyph } } },
-                new TextBlock { Text = "Как было", Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center },
+                new TextBlock { Text = "По умолчанию", Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center },
             },
         };
     }

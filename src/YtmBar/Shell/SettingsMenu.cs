@@ -158,7 +158,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
     }
 
     public const string ThemeChoiceTitle = "Тема блоков на панели задач";
-    public const string ResetTitle = "Вернуть все настройки как после установки";
+    public const string ResetTitle = "Вернуть все настройки по умолчанию";
 
     /// <summary>Страница программы на GitHub: ссылка внизу списка разделов вкладки.</summary>
     public const string RepoUrl = "https://github.com/sikleq/ytm-bar";
@@ -169,7 +169,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
     // Сброс всего, кроме входа (он не в настройках), последней песни, выключенного звука и автозапуска.
     private void ResetAll()
     {
-        if (!Confirm("Вернуть все настройки как после установки? Кнопки, вид, горячие клавиши и таймер сбросятся."))
+        if (!Confirm("Вернуть все настройки по умолчанию? Кнопки, вид, горячие клавиши и таймер сбросятся."))
             return;
         settings.Update(s => Defaults(s));
         Log.Info("Настройки сброшены к исходным");
@@ -272,7 +272,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
             [
                 Toggle("Работают в любой программе", on, s => s with { HotkeysEnabled = !s.HotkeysEnabled })
                     with { Note = "Даже когда окно закрыто или впереди игра. Щёлкните по клавише и нажмите новое сочетание: Backspace убирает его, Esc отменяет" },
-                new Entry("Вернуть все сочетания как после установки", Click: () => settings.Update(HotkeyMap.Reset)),
+                new Entry("Вернуть все сочетания по умолчанию", Click: () => settings.Update(HotkeyMap.Reset)),
             ]),
         };
         foreach (var group in HotkeyMap.Actions.GroupBy(a => a.Group))
