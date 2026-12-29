@@ -244,6 +244,28 @@ public sealed class TaskbarLayoutTests
         Assert.Equal(BarsAtTray, slot);
     }
 
+    // Значок в трее пропал: полоски не бегут к трею сразу, иначе мигающий значок гоняет их весь день (журнал 29.12.2026).
+    [Theory]
+    [InlineData(20, false)]
+    [InlineData(299, false)]
+    [InlineData(300, true)]
+    public void KeepOrMoveBars_ReturnsToTray_OnlyWhenTrayIsCalm(int calmSeconds, bool returns)
+    {
+        var slot = TaskbarLayout.KeepOrMoveBars(BarsAfterTrayGrew, previousStillFree: true, BarsAtTray, trayLeft: 1668,
+            trayCalmFor: TimeSpan.FromSeconds(calmSeconds));
+
+        Assert.Equal(returns ? BarsAtTray : BarsAfterTrayGrew, slot);
+    }
+
+    [Fact]
+    public void KeepOrMoveBars_ReturnsFromAnotherGapAtOnce_EvenWhenTrayJustChanged()
+    {
+        var atTray = new Span(1612, 1666);
+
+        Assert.Equal(atTray, TaskbarLayout.KeepOrMoveBars(new Span(1497, 1551), previousStillFree: true, atTray, trayLeft: 1668,
+            trayCalmFor: TimeSpan.Zero));
+    }
+
     [Fact]
     public void KeepOrMoveBars_GivesWay_WhenTrayStaysGrown()
     {

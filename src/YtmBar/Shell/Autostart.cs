@@ -1,7 +1,9 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security;
+using System.Security.Cryptography;
 using System.Security.Principal;
+using System.Text;
 using Microsoft.Win32;
 using YtmBar.Core;
 
@@ -86,12 +88,13 @@ public static class Autostart
 
     private static bool TryWriteTask(string exe, ScheduledTask? current)
     {
-        if (current is not null && exe.Equals(current.Exe, StringComparison.OrdinalIgnoreCase))
-            return true;
         try
         {
             var user = WindowsIdentity.GetCurrent().User?.Value ?? throw new InvalidOperationException("Нет SID пользователя");
-            WithScheduler(folder => folder.RegisterTask(TaskName, TaskXml(exe, user), TaskCreateOrUpdate, null, null,
+            var xml = TaskXml(exe, user);
+            if (current is not null && exe.Equals(current.Exe, StringComparison.OrdinalIgnoreCase) && current.Stamp == TaskStamp(xml))
+                return true;
+            WithScheduler(folder => folder.RegisterTask(TaskName, WithStamp(xml), TaskCreateOrUpdate, null, null,
                 TaskLogonInteractiveToken, null));
             Log.Info("Автозапуск: задание Планировщика записано");
             return true;
@@ -147,9 +150,36 @@ public static class Autostart
             """;
     }
 
-    private sealed record ScheduledTask(string Exe, bool Enabled);
+    private const string StampAnchor = "<RegistrationInfo>";
 
-    /// <summary>Наше задание; null — его нет или Планировщик недоступен.</summary>
+    /// <summary>
+    /// Отпечаток задания: меняется вместе с <see cref="TaskXml"/>, и уже установленные копии получают новое задание. Сам XML
+    /// сравнить нельзя: Планировщик возвращает его переписанным по-своему.
+    /// </summary>
+    public static string TaskStamp(string xml) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(xml.ReplaceLineEndings("\n").ToUpperInvariant())))[..16];
+
+    /// <summary>Задание с отпечатком в поле «Версия».</summary>
+    public static string WithStamp(string xml) => xml.Replace(StampAnchor, $"{StampAnchor}<Version>{TaskStamp(xml)}</Version>");
+
+    /// <summary>Планировщик ответил «такого задания нет», а не сломался.</summary>
+    public static bool IsTaskMissing(Exception error) => error.HResult is unchecked((int)0x80070002) or unchecked((int)0x80070003);
+
+    private sealed record ScheduledTask(string Exe, bool Enabled, string Stamp);
+
+    private static string _lastTaskError = "";
+
+    // Сбой Планировщика — не «задания нет»: выключенный автозапуск остался бы включённым молча. Одинаковый сбой пишется один раз.
+    private static void ReportTaskError(Exception error)
+    {
+        var text = $"{error.GetType().Name} 0x{error.HResult:X8} {error.Message}";
+        if (text == _lastTaskError)
+            return;
+        _lastTaskError = text;
+        Log.Error($"Планировщик не ответил, есть ли задание автозапуска: {text}");
+    }
+
+    /// <summary>Наше задание; null — его нет или Планировщик недоступен (второе видно в журнале).</summary>
     private static ScheduledTask? ReadTask()
     {
         try
@@ -159,12 +189,15 @@ public static class Autostart
                 dynamic task = folder.GetTask(TaskName);
                 string path = task.Definition.Actions.Item(1).Path;
                 bool taskEnabled = task.Enabled;
-                return new ScheduledTask(path, taskEnabled);
+                string? stamp = task.Definition.RegistrationInfo.Version;
+                return new ScheduledTask(path, taskEnabled, stamp ?? "");
             });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException)
         {
             // Задания нет: обычный случай, в журнал не пишем.
+            if (!IsTaskMissing(ex))
+                ReportTaskError(ex);
             return null;
         }
     }

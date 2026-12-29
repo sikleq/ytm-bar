@@ -19,6 +19,12 @@ public static class TaskbarLayout
     public static readonly TimeSpan TrayGrowthHold = TimeSpan.FromSeconds(20);
 
     /// <summary>
+    /// Сколько трей должен простоять без изменений, прежде чем полоски вернутся вплотную к нему. Значок, который то появляется,
+    /// то исчезает, гонял их туда и обратно: 4410 переездов за полтора месяца (журнал 15.11–29.12.2026).
+    /// </summary>
+    public static readonly TimeSpan TrayReturnHold = TimeSpan.FromMinutes(5);
+
+    /// <summary>
     /// Ищет свободный промежуток между элементами панели. Сначала промежуток, где виджет стоит сейчас, затем прямо
     /// перед треем, если там помещается желаемая ширина, иначе самый широкий, где помещается минимальная.
     /// Виджет занимает желаемую ширину (или сколько есть, но не меньше минимальной); у трея прижимается к трею,
@@ -117,12 +123,18 @@ public static class TaskbarLayout
     /// у трея было тесно, они возвращаются, как только там освободилось.
     /// </summary>
     /// <param name="overTrayFor">Сколько времени прежнее место уже заходит на трей (см. <see cref="RanIntoTray"/>).</param>
-    public static Span? KeepOrMoveBars(Span? previous, bool previousStillFree, Span? fresh, int trayLeft, TimeSpan overTrayFor = default)
+    /// <param name="trayCalmFor">Сколько трей не менялся; null — считать спокойным. До <see cref="TrayReturnHold"/> полоски не
+    /// придвигаются на небольшой сдвиг (не шире самих полосок); из другого промежутка возвращаются сразу.</param>
+    public static Span? KeepOrMoveBars(Span? previous, bool previousStillFree, Span? fresh, int trayLeft, TimeSpan overTrayFor = default,
+        TimeSpan? trayCalmFor = null)
     {
         if (previous is { } p && RanIntoTray(p, trayLeft) && overTrayFor < TrayGrowthHold)
             return previous;
         if (fresh is { } f && f.Right == trayLeft - TrayMargin)
-            return fresh;
+        {
+            var smallShift = previous is { } was && f.Left > was.Left && f.Left - was.Left <= f.Width;
+            return smallShift && previousStillFree && trayCalmFor < TrayReturnHold ? previous : fresh;
+        }
         return previous is not null && previousStillFree ? previous : fresh;
     }
 

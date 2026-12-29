@@ -35,6 +35,9 @@ public partial class MainWindow : Window
     /// <summary>Страница YouTube Music загрузилась (в том числе после перезагрузки).</summary>
     public event EventHandler? PageLoaded;
 
+    /// <summary>Процесс встроенного браузера упал. Что с этим делать — <see cref="BrowserRecovery"/>.</summary>
+    public event EventHandler<CoreWebView2ProcessFailedKind>? BrowserFailed;
+
     // Где было окно до ухода в трей. null: окно открыто или мини-экран.
     private (double Left, double Top, WindowState State)? _parkedFrom;
 
@@ -170,6 +173,13 @@ public partial class MainWindow : Window
         core.Settings.AreDevToolsEnabled = Debugger.IsAttached;
         core.NewWindowRequested += OnNewWindowRequested;
         core.NavigationStarting += OnNavigationStarting;
+        core.ProcessFailed += (_, e) =>
+        {
+            if (_exiting)
+                return;
+            Log.Warn($"Процесс браузера упал: {e.ProcessFailedKind}, причина {e.Reason}, код {e.ExitCode}");
+            BrowserFailed?.Invoke(this, e.ProcessFailedKind);
+        };
         core.NavigationCompleted += (_, e) =>
         {
             Status.Visibility = Visibility.Collapsed;
@@ -231,17 +241,22 @@ public partial class MainWindow : Window
                 OpenInBrowser(e.Uri);
                 break;
             case LinkTarget.Blocked:
-                Log.Warn($"Заблокирована ссылка {e.Uri}");
+                Log.Warn($"Заблокирована ссылка {LinkPolicy.ForLog(e.Uri)}");
                 break;
         }
     }
 
     private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
-        if (LinkPolicy.Classify(e.Uri) != LinkTarget.External)
+        var target = LinkPolicy.Classify(e.Uri);
+        if (target == LinkTarget.InApp || e.Uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase))
             return;
         e.Cancel = true;
-        OpenInBrowser(e.Uri);
+        // Файл, перетащенный в окно, или чужая схема: не открываем нигде.
+        if (target == LinkTarget.External)
+            OpenInBrowser(e.Uri);
+        else
+            Log.Warn($"Заблокирован переход {LinkPolicy.ForLog(e.Uri)}");
     }
 
     private static void OpenInBrowser(string url)
@@ -252,7 +267,8 @@ public partial class MainWindow : Window
         }
         catch (Win32Exception ex)
         {
-            Log.Error($"Не удалось открыть {url} в браузере", ex);
+            // Без текста ошибки: Windows вставляет в него весь адрес.
+            Log.Error($"Не удалось открыть {LinkPolicy.ForLog(url)} в браузере (код {ex.NativeErrorCode})");
         }
     }
 

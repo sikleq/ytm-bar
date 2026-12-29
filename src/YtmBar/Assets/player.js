@@ -47,6 +47,10 @@
     post({ type: 'error', message });
   }
 
+  // Каждый отказ отдельно, а не один раз: приложение снимает с действия в истории пометку «отменено».
+  const reportLikeFailed = (videoId, err) =>
+    post({ type: 'likeFailed', videoId, message: String(err && err.message ? err.message : err) });
+
   // ---------- настройки, которые присылает приложение ----------
   const prefs = { audioOnly: true };
   let audioEnforcedFor = '';
@@ -87,13 +91,13 @@
 
   // Громкость ставится через ползунок сайта: у него своя шкала (60 на ползунке = 29% у плеера),
   // а API плеера setVolume ползунок не двигает, и сайт потом возвращает своё значение.
-  function setVolume(value) {
+  function setVolume(value, keepMuted = false) {
     const slider = volumeSlider();
     if (!slider) return false;
     slider.value = Math.max(0, Math.min(100, Math.round(value)));
     slider.dispatchEvent(new Event('change', { bubbles: true }));
     const p = player();
-    if (p && p.isMuted && p.isMuted() && slider.value > 0) click(playerBar().querySelector('.volume'));
+    if (!keepMuted && p && p.isMuted && p.isMuted() && slider.value > 0) click(playerBar().querySelector('.volume'));
     pushState();
     return true;
   }
@@ -207,6 +211,21 @@
     if (p && p.pauseVideo) p.pauseVideo();
   }
 
+  // Человек сам нажал «играть» или выбрал песню на сайте: удержание паузы ему не мешает, иначе музыка в первые 5 с после таймера сна
+  // сразу снова вставала на паузу. Остальные кнопки (очередь, текст, громкость) паузу не снимают. Слушаем на window: это раньше обработчика отметок на document, который может снова попросить паузу.
+  // Нажатия виджета (click() из скрипта) не isTrusted и сюда не попадают.
+  const PLAY_TARGETS = '#play-pause-button, #movie_player, ytmusic-play-button-renderer, ytmusic-player-queue-item, '
+    + 'ytmusic-responsive-list-item-renderer, ytmusic-two-row-item-renderer, a[href*="watch?"]';
+  const releasePause = (e) => {
+    const t = e.target;
+    if (!e.isTrusted || !t || !t.closest) return;
+    const typing = t.isContentEditable || /^(INPUT|TEXTAREA)$/.test(t.tagName);
+    const plays = e.type === 'click' || e.code === 'Enter' ? !!t.closest(PLAY_TARGETS) : e.code === 'Space' && !typing;
+    if (plays) pauseAfterSwitch = false;
+  };
+  window.addEventListener('click', releasePause, true);
+  window.addEventListener('keydown', releasePause, true);
+
   function holdPauseThroughSwitch() {
     switchUntil = Date.now() + SWITCH_SETTLE_MS;
     pauseAfterSwitch = true;
@@ -261,7 +280,19 @@
 
   // ---------- состояние ----------
   function state() {
-    return settleLike(applyPending(settle(rawState())));
+    const s = settleLike(applyPending(settle(rawState())));
+    const titleLate = !!lateTitle && s.videoId === lateTitle.videoId && s.title === lateTitle.title && s.artwork === lateTitle.artwork;
+    return { ...s, pairVideoId: pairOf(s.videoId), titleLate };
+  }
+
+  // Второй вариант той же песни из её строки очереди: у трека это клип, у клипа трек. Названия у них бывают разные.
+  function pairOf(videoId) {
+    if (!videoId) return '';
+    for (const row of queueRows()) {
+      const ids = rowItems(row).map((i) => (i.data && i.data.videoId) || '');
+      if (ids.includes(videoId)) return ids.find((id) => id && id !== videoId) || '';
+    }
+    return '';
   }
 
   // Кнопка отметки одна на все песни: после смены песни на ней ещё 1,5 с отметка прошлой (замер 02.11.2026). Дизлайк сайт ставит
@@ -301,6 +332,8 @@
   const LOADING_STATES = [-1, 3, 5];
   let settled = null;
   let change = null;
+  // Номер уже новой песни, а название за METADATA_WAIT_MS так и не пришло: приложение не должно принять её за прошлую.
+  let lateTitle = null;
 
   function settle(raw) {
     if (settled && raw.videoId !== settled.videoId) {
@@ -310,6 +343,7 @@
         return { ...raw, videoId: settled.videoId, title: settled.title, artist: settled.artist, artwork: settled.artwork,
           position: settled.position, duration: settled.duration, likeStatus: settled.likeStatus, playing: settled.playing };
       }
+      lateTitle = stale ? { videoId: raw.videoId, title: raw.title, artwork: raw.artwork } : null;
     } else if (settled && !raw.title) {
       return { ...raw, title: settled.title, artist: settled.artist, artwork: settled.artwork };
     }
@@ -967,7 +1001,43 @@
         const like = likeRenderer();
         if (like && currentVideoId() === videoId) like.setAttribute('like-status', status);
       })
-      .catch((err) => report('setLike', err));
+      .catch((err) => reportLikeFailed(videoId, err));
+    return true;
+  }
+
+  // Песня, к которой относится кнопка отметки. После смены песни кнопка ещё 0,2–1,5 с принадлежит прошлой (замер 29.12.2026: номер
+  // в плеере сменился через 0,1 с, у кнопки через 0,3 с), а виджет показывает следующую сразу: «Нравится» доставалось прошлой.
+  function likeTarget() {
+    const like = likeRenderer();
+    const target = like && like.data && like.data.target;
+    return (target && target.videoId) || '';
+  }
+
+  const LIKE_PRESS_WAIT_MS = 4000;
+  const LIKE_PRESS_POLL_MS = 50;
+  let likePress = null; // нажатие, которое ждёт свою песню
+
+  // 0 — «Нравится», 1 — «Не нравится»: нажать для той песни, которую сейчас показывает виджет.
+  function pressLikeButton(index) {
+    const wanted = state().videoId;
+    const press = () => { const like = likeRenderer(); return click(like && like.querySelectorAll('button')[index]); };
+    const ready = () => { const target = likeTarget() || currentVideoId(); return target === wanted || target === pairOf(wanted); };
+    // Повторное нажатие, пока ждём, отметку бы сняло: ждёт только одно. Другая кнопка отменяет прежнюю.
+    if (likePress && likePress.videoId === wanted && likePress.index === index) return true;
+    if (likePress) clearInterval(likePress.timer);
+    likePress = null;
+    if (!wanted || ready()) return press();
+    const started = Date.now();
+    const timer = setInterval(() => {
+      const left = state().videoId !== wanted;
+      if (!left && !ready() && Date.now() - started < LIKE_PRESS_WAIT_MS) return;
+      clearInterval(timer);
+      likePress = null;
+      // Плеер уже на этой песне, а номер у кнопки незнакомый: за 4 с она давно переключилась.
+      if (!left && (ready() || currentVideoId() === wanted)) press();
+      else post({ type: 'error', message: `отметка не нажата: кнопка сайта не дошла до песни ${wanted}` });
+    }, LIKE_PRESS_POLL_MS);
+    likePress = { videoId: wanted, index, timer };
     return true;
   }
 
@@ -985,7 +1055,7 @@
       likeClaim = null;
       return false;
     }
-    const send = () => sendLike(videoId, status).catch((err) => report('setLike', err));
+    const send = () => sendLike(videoId, status).catch((err) => reportLikeFailed(videoId, err));
     const timer = setInterval(() => {
       state();
       const like = likeRenderer();
@@ -1280,13 +1350,13 @@
     return PAGE_BUTTON_IDS.every((id) => placed.has(id) || !pageButton(id) || pageButton(id).style.display === 'none');
   }
 
-  function arrangePageButtons() {
+  function arrangePageButtons(force = false) {
     const transport = $('ytmusic-player-bar .left-controls-buttons');
     const modes = $('ytmusic-player-bar .right-controls-buttons');
     const nav = $('ytmusic-nav-bar .right-content') || $('ytmusic-nav-bar #right-content');
     const hosts = [transport, transport, modes, nav];
     const zones = pageZones();
-    if (!transport || !modes || pageButtonsInPlace(zones, hosts)) return;
+    if (!transport || !modes || (!force && pageButtonsInPlace(zones, hosts))) return;
     document.querySelectorAll(`.${LAYOUT_DIVIDER_CLASS}`).forEach((d) => d.remove());
     const element = (id) => {
       if (id !== '|') return pageButton(id);
@@ -1322,7 +1392,8 @@
   function setPageButtons(text) {
     if (typeof text !== 'string' || text === pageButtons) return;
     pageButtons = text;
-    arrangePageButtons();
+    // Без проверки «уже на месте»: она не видит черту, и перестановка одной черты не доходила до сайта.
+    arrangePageButtons(true);
   }
 
   function paintPlayerBar(s) {
@@ -1333,14 +1404,19 @@
     mix.setAttribute('aria-label', label);
     mix.title = label;
     const clip = document.getElementById('ytm-bar-clip');
-    clip.disabled = !s.hasVideo;
-    clip.title = s.hasVideo ? 'Показать клип над панелью' : 'У этого трека нет клипа';
-    document.getElementById('ytm-bar-queue').classList.toggle('active', tabShown(QUEUE_TAB));
+    if (clip) {
+      clip.disabled = !s.hasVideo;
+      clip.title = s.hasVideo ? 'Показать клип над панелью' : 'У этого трека нет клипа';
+    }
+    const queue = document.getElementById('ytm-bar-queue');
+    if (queue) queue.classList.toggle('active', tabShown(QUEUE_TAB));
     const lyrics = document.getElementById('ytm-bar-lyrics');
     const lyricsTab = playerTab(LYRICS_TAB);
-    lyrics.classList.toggle('active', tabShown(LYRICS_TAB));
-    lyrics.disabled = !!lyricsTab && lyricsTab.hasAttribute('disabled');
-    lyrics.title = lyrics.disabled ? 'У этой песни нет текста' : 'Текст песни';
+    if (lyrics) {
+      lyrics.classList.toggle('active', tabShown(LYRICS_TAB));
+      lyrics.disabled = !!lyricsTab && lyricsTab.hasAttribute('disabled');
+      lyrics.title = lyrics.disabled ? 'У этой песни нет текста' : 'Текст песни';
+    }
     // Сайт пишет здесь название без «feat.», полное есть в очереди. На обещанной песне сайт ещё показывает прошлую обложку.
     const title = $('ytmusic-player-bar .title');
     if (title && s.title && s.videoId === currentVideoId() && title.textContent !== s.title) {
@@ -1443,12 +1519,17 @@
   function pushState() {
     try {
       const s = state();
-      paintGlassCover(s.artwork);
-      paintPlayerBar(s);
       const key = JSON.stringify(s);
       if (key !== last) {
         last = key;
         post(s);
+      }
+      // После отправки и отдельно: сбой в оформлении сайта не должен останавливать виджет.
+      try {
+        paintGlassCover(s.artwork);
+        paintPlayerBar(s);
+      } catch (err) {
+        report('paint', err);
       }
     } catch (err) {
       report('state', err);
@@ -1521,8 +1602,8 @@
     pause,
     next: () => skip(1),
     previous: () => skip(-1),
-    like: () => { const r = likeRenderer(); return click(r && r.querySelectorAll('button')[0]); },
-    dislike: () => { const r = likeRenderer(); return click(r && r.querySelectorAll('button')[1]); },
+    like: () => pressLikeButton(0),
+    dislike: () => pressLikeButton(1),
     seek: (seconds) => { const p = player(); if (!p || !p.seekTo) return false; p.seekTo(Math.max(0, seconds), true); pushState(); return true; },
     setVolume,
     toggleMute: () => { const ok = click(playerBar() && playerBar().querySelector('.volume')); pushState(); return ok; },

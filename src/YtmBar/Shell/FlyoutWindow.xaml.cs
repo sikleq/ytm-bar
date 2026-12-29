@@ -324,6 +324,9 @@ public partial class FlyoutWindow : Window
         Resources["Edge"] = Tint(0x26);
         Resources["OnAccent"] = new SolidColorBrush(light ? Colors.White : Color.FromRgb(0x14, 0x14, 0x14));
         Resources["Surface"] = new SolidColorBrush(light ? Color.FromArgb(0xF2, 0xF3, 0xF3, 0xF3) : Color.FromArgb(0xF2, 0x1C, 0x1C, 0x1C));
+        // Эти кнопки берут цвет при показе состояния, а не из ресурсов: без этого булавка оставалась белой на белом.
+        ShowPin();
+        Apply(_state);
     }
 
     private void Apply(PlayerState state)

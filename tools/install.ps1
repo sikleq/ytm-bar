@@ -22,9 +22,32 @@ if ($LASTEXITCODE -ne 0) { throw "Сборка не удалась (код $LAST
 Get-Process YtmBar -ErrorAction SilentlyContinue | Stop-Process -Force
 Get-Process YtmBar -ErrorAction SilentlyContinue | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
 
+# С правами администратора выполняется только замена файла. Папка сборки доступна любой программе пользователя, поэтому файл сначала
+# копируется в защищённую папку, там сверяется с отпечатком, снятым до запроса прав, и лишь потом встаёт на место.
 # Копия с повтором: Windows отпускает файл не сразу после выхода процесса.
-$copy = "`$ErrorActionPreference = 'Stop'; foreach (`$try in 1..20) { try { Copy-Item -LiteralPath '$staging\YtmBar.exe' -Destination '$exe' -Force; exit 0 } catch { Start-Sleep -Milliseconds 500 } }; exit 1"
-$process = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', $copy
+$source = Join-Path $staging 'YtmBar.exe'
+$hash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
+$quote = { param($text) "'" + $text.Replace("'", "''") + "'" }
+$copy = @"
+`$ErrorActionPreference = 'Stop'
+`$source = $(& $quote $source)
+`$target = $(& $quote $exe)
+`$fresh = `$target + '.new'
+foreach (`$try in 1..20) {
+    try {
+        Copy-Item -LiteralPath `$source -Destination `$fresh -Force
+        if ((Get-FileHash -LiteralPath `$fresh -Algorithm SHA256).Hash -ne '$hash') { Remove-Item -LiteralPath `$fresh -Force; exit 2 }
+        Move-Item -LiteralPath `$fresh -Destination `$target -Force
+        exit 0
+    } catch { Start-Sleep -Milliseconds 500 }
+}
+Remove-Item -LiteralPath `$fresh -Force -ErrorAction SilentlyContinue
+exit 1
+"@
+$encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($copy))
+$powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$process = Start-Process $powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-EncodedCommand', $encoded
+if ($process.ExitCode -eq 2) { throw 'Файл сборки изменился во время установки, ничего не заменено' }
 if ($process.ExitCode -ne 0) { throw "Файл не заменён (код $($process.ExitCode))" }
 Remove-Item $staging -Recurse -Force
 

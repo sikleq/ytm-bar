@@ -398,19 +398,62 @@ public sealed class SettingsStore(string path)
         Converters = { new JsonStringEnumConverter() },
     };
 
+    private const int ReadAttempts = 4;
+    private static readonly TimeSpan ReadRetryDelay = TimeSpan.FromMilliseconds(150);
+
+    // Файл не прочитался и ещё не скопирован в сторону: следующее сохранение затёрло бы его.
+    private bool _unreadable;
+
+    /// <summary>Куда откладывается файл, который не прочитался.</summary>
+    public static string BadCopy(string path) => Path.ChangeExtension(path, ".bad.json");
+
     public AppSettings Load()
     {
         if (!File.Exists(path))
             return new AppSettings();
         try
         {
-            var settings = JsonSerializer.Deserialize<AppSettings>(Migrate(File.ReadAllText(path)), Options) ?? new AppSettings();
+            var settings = JsonSerializer.Deserialize<AppSettings>(Migrate(ReadText()), Options) ?? new AppSettings();
             return settings.LastSession is { IsValid: false } ? settings with { LastSession = null } : settings;
         }
         catch (Exception ex) when (ex is JsonException or IOException or NotSupportedException or UnauthorizedAccessException)
         {
             Log.Warn($"Настройки не прочитались ({ex.Message}), беру значения по умолчанию");
+            _unreadable = true;
+            KeepUnreadable();
             return new AppSettings();
+        }
+    }
+
+    // Файл может на миг держать антивирус или резервное копирование: тогда пробуем ещё.
+    private string ReadText()
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return File.ReadAllText(path);
+            }
+            catch (IOException) when (attempt < ReadAttempts)
+            {
+                Thread.Sleep(ReadRetryDelay);
+            }
+        }
+    }
+
+    private void KeepUnreadable()
+    {
+        if (!_unreadable)
+            return;
+        try
+        {
+            File.Copy(path, BadCopy(path), overwrite: true);
+            _unreadable = false;
+            Log.Warn($"Прежние настройки отложены в {Path.GetFileName(BadCopy(path))}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn($"Прежние настройки не удалось отложить: {ex.Message}");
         }
     }
 
@@ -429,6 +472,9 @@ public sealed class SettingsStore(string path)
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            KeepUnreadable();
+            if (_unreadable)
+                return; // отложить не вышло: прежние настройки важнее новых
             var tmp = path + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(settings, Options));
             File.Move(tmp, path, overwrite: true);

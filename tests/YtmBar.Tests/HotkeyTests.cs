@@ -141,6 +141,41 @@ public sealed class HotkeyTests
 
 public sealed class SleepTimerTests
 {
+    // «До конца песни» и «Показать клип»: у клипа другой videoId, песня та же (29.12.2026: пауза срабатывала сразу).
+    [Fact]
+    public void Tracks_ClipOfTheSameSong_IsNotCounted()
+    {
+        var timer = new SleepTimer();
+        timer.Set(SleepChoice.Tracks, 1, Start, "a");
+
+        Assert.False(timer.Due(Start, new SeenSong("a", "Песня", "Группа")));
+        Assert.False(timer.Due(Start, new SeenSong("clip", "Песня", "Группа")));
+        Assert.True(timer.Due(Start, new SeenSong("b", "Другая", "Группа")));
+    }
+
+    // Клип часто назван иначе: «Freeze» и «Jimmy Sax - Freeze (Official Video)». Пару подсказывает строка очереди.
+    [Fact]
+    public void Tracks_ClipWithAnotherTitle_IsNotCounted()
+    {
+        var timer = new SleepTimer();
+        timer.Set(SleepChoice.Tracks, 1, Start, "a");
+
+        Assert.False(timer.Due(Start, new SeenSong("clip", "Группа - Песня (Official Video)", "Канал", PairVideoId: "a")));
+        Assert.True(timer.Due(Start, new SeenSong("b", "Другая", "Группа", PairVideoId: "b2")));
+    }
+
+    // Номер новый, а название ещё прошлое: песня всё равно засчитывается.
+    [Fact]
+    public void Tracks_SongWithLateTitle_IsCounted()
+    {
+        var timer = new SleepTimer();
+        timer.Set(SleepChoice.Tracks, 1, Start, "a");
+        var song = PlayerState.Empty with { VideoId = "a", Title = "Песня", Artist = "Группа" };
+
+        Assert.False(timer.Due(Start, SeenSong.Of(song)));
+        Assert.True(timer.Due(Start, SeenSong.Of(song with { VideoId = "b", TitleLate = true })));
+    }
+
     private static readonly DateTime Start = new(2026, 11, 9, 22, 0, 0);
 
     [Fact]

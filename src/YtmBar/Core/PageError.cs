@@ -14,6 +14,15 @@ public static class PageError
         return text is null || text.Length <= MaxLength ? text : text[..MaxLength];
     }
 
+    /// <summary>{"type":"likeFailed","videoId":"...","message":"..."}: сайт не принял отметку.</summary>
+    public static (string VideoId, string Message)? TryParseLikeFailed(string json)
+    {
+        if (ReadField(json, "likeFailed", "videoId") is not { } videoId || !YtmUrls.IsValidVideoId(videoId))
+            return null;
+        var message = ReadField(json, "likeFailed", "message") ?? "";
+        return (videoId, message.Length <= MaxLength ? message : message[..MaxLength]);
+    }
+
     internal static string? ReadField(string json, string type, string field)
     {
         try

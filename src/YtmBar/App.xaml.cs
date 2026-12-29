@@ -1,6 +1,7 @@
 ﻿using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
+using Microsoft.Web.WebView2.Core;
 using YtmBar.Core;
 using YtmBar.Player;
 using YtmBar.Shell;
@@ -32,6 +33,8 @@ public partial class App : Application
     private string[] _startArgs = [];
     private bool _autostartApplied;
     private bool _errorShown;
+    private string _lastErrorText = "";
+    private readonly RenderFailureWatch _renderFailures = new();
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -69,7 +72,11 @@ public partial class App : Application
         ApplyInstallerTheme(store);
         _settings = new SettingsService(store);
         _session = new SessionTracker(_settings.Current.LastSession, DateTime.Now);
-        SessionEnding += (_, _) => SaveExactSession();
+        SessionEnding += (_, _) =>
+        {
+            _sessionEndingAt = DateTime.UtcNow;
+            SaveExactSession();
+        };
         _autostartApplied = _settings.Current.StartWithWindows;
         Autostart.Apply(_autostartApplied);
         _settings.Changed += OnSettingsChanged;
@@ -120,9 +127,11 @@ public partial class App : Application
                 RememberSession(state);
                 RememberMuted(state);
                 _history.Observe(state, DateTime.Now);
+                ResumeAfterRestart(player, state);
                 CheckSleep();
                 CheckTrackToast(state);
             };
+            player.LikeFailed += (_, videoId) => _history.UndoFailed(videoId, DateTime.Now);
             player.CommandReceived += async (_, command) =>
             {
                 if (command == PageCommand.ExitMini)
@@ -150,6 +159,8 @@ public partial class App : Application
             };
         };
         _window.PageLoaded += async (_, _) => await OnPageLoadedAsync();
+        // Не из самого события браузера: перезапуск закрывает процесс, пока браузер ждёт ответа.
+        _window.BrowserFailed += (_, kind) => Dispatcher.BeginInvoke(() => OnBrowserFailed(kind));
         _window.MiniCloseRequested += async (_, _) => await ExitMiniAsync();
         _window.ClosedToTray += async (_, _) =>
         {
@@ -227,6 +238,7 @@ public partial class App : Application
         if (Environment.ProcessPath is not { } exe)
             return;
         // Новая копия не должна увидеть старую и выйти: «одна копия» отпускается до её запуска.
+        SaveExactSession();
         _instanceMutex?.ReleaseMutex();
         _instanceMutex?.Dispose();
         _instanceMutex = null;
@@ -235,16 +247,53 @@ public partial class App : Application
             args += $" {ResumePlayingArgument}";
         if (resumeMuted)
             args += $" {ResumeMutedArgument}";
-        SaveExactSession();
+        // Посреди затихания музыку не продолжаем (см. RestartAfterFailure), и таймер новой копии не нужен.
+        args += !_resumed && _sleep.Choice == SleepChoice.Off
+            ? RestartArguments.Again(_startArgs)
+            : RestartArguments.Format(_fadeFrom, _fadeFrom is null ? _sleep : new SleepTimer(), DateTime.Now);
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, args) { UseShellExecute = false });
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or OutOfMemoryException)
+        {
+            // Нет памяти на новый процесс: эта копия работает дальше и снова считается единственной.
+            Log.Error("Перезапуск не удался, программа продолжает работать", ex);
+            _instanceMutex = new Mutex(true, InstanceMutexName, out _);
+            return;
+        }
         _hotkeys?.Dispose();
         _hotkeys = null;
         _sleepTick?.Stop();
         _tray?.Dispose();
         _tray = null;
-        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, args) { UseShellExecute = false });
         // Без обычного закрытия окон: зависший запуск браузера при закрытии окна бросает E_ABORT, и старая копия
         // оставалась висеть с окном ошибки (проверка 31.10.2026).
         Environment.Exit(0);
+    }
+
+    private bool RestartedBefore => _startArgs.Contains(RestartedArgument);
+
+    private static TimeSpan Uptime => DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime;
+
+    // Сбой, который сам не пройдёт: новая копия вернёт песню, паузу и выключенный звук.
+    private void RestartAfterFailure() =>
+        // Таймер сна уже затихал: человек засыпает, новая копия останется на паузе.
+        Restart(_window is null || _window.IsParked || _window.IsMini, _player?.State.Playing == true && _fadeFrom is null,
+            _player?.State is { Muted: true, Restoring: false }); // на время восстановления звук выключает сама программа
+
+    // Windows, выключаясь, может закрыть браузер раньше программы. Не флаг, а время: выключение могут отменить.
+    private static readonly TimeSpan SessionEndingWait = TimeSpan.FromMinutes(1);
+    private DateTime _sessionEndingAt = DateTime.MinValue;
+
+    private void OnBrowserFailed(CoreWebView2ProcessFailedKind kind)
+    {
+        if (_quitting || DateTime.UtcNow - _sessionEndingAt < SessionEndingWait)
+            return;
+        if (!BrowserRecovery.ShouldRestart(kind, RestartedBefore, Uptime))
+            return;
+        Log.Warn("Страница музыки упала: перезапускаю программу");
+        RestartAfterFailure();
     }
 
     private async Task OnPageLoadedAsync()
@@ -351,7 +400,7 @@ public partial class App : Application
     // Трек сменился на свой клип (другой videoId) — та же песня: карточки нет, запоминаем новый номер.
     private void CheckTrackToast(PlayerState state)
     {
-        if (!state.HasTrack || state.VideoId == _toastSeen?.VideoId || !(state.Playing || state.Restoring || _toastSeen is null))
+        if (!state.HasTrack || state.TitleLate || state.VideoId == _toastSeen?.VideoId || !(state.Playing || state.Restoring || _toastSeen is null))
             return;
         var seen = _toastSeen;
         _toastSeen = SeenSong.Of(state);
@@ -364,23 +413,58 @@ public partial class App : Application
         _toast.ShowTrack(state, placement.Widget, placement.WorkArea, TrackToast.Duration(settings.Current));
     }
 
+    private bool _resumed;
+
+    // Один раз за запуск, когда песня уже восстановлена: до этого сайт показывает свою прошлую, и таймер посчитал бы её.
+    private async void ResumeAfterRestart(PlayerBridge player, PlayerState state)
+    {
+        if (_resumed || !_restoreAsked || !state.HasTrack || state.Restoring)
+            return;
+        _resumed = true;
+        if (RestartArguments.Sleep(_startArgs) is { } sleep)
+            _sleep.Set(sleep.Choice, sleep.Amount, DateTime.Now, state.VideoId);
+        if (RestartArguments.Volume(_startArgs) is { } volume)
+            await player.SetVolumeAsync(volume, keepMuted: true);
+    }
+
     // Громкость до затихания: вернуть её после паузы или когда таймер выключили посреди затихания.
     private int? _fadeFrom;
 
+    // Идёт пауза по таймеру. Таймер при этом выключается и сам зовёт CheckSleep: тот вернул бы громкость ещё до паузы.
+    private bool _sleepPausing;
+
+    private bool SleepDue(PlayerBridge player, DateTime now)
+    {
+        _sleepPausing = true;
+        var due = _sleep.Due(now, SeenSong.Of(player.State));
+        _sleepPausing = due;
+        return due;
+    }
+
     private async void CheckSleep()
     {
-        if (_player is not { } player)
+        if (_player is not { } player || _sleepPausing || _quitting)
             return;
         var now = DateTime.Now;
         try
         {
-            if (_sleep.Due(now, player.State.VideoId))
+            if (SleepDue(player, now))
             {
                 Log.Info("Таймер сна: пауза");
-                await player.PauseAsync();
-                await RestoreFadeAsync(player);
+                try
+                {
+                    await player.PauseAsync();
+                    await RestoreFadeAsync(player);
+                }
+                finally
+                {
+                    _sleepPausing = false;
+                }
                 return;
             }
+            // Звук выключен: затихать нечему, а команда громкости включила бы его.
+            if (player.State.Muted)
+                return;
             var share = _settings?.Current is { SleepFade: true } fade ? _sleep.FadeShare(now, fade.SleepFadeSeconds) : 1;
             if (share >= 1)
             {
@@ -403,7 +487,7 @@ public partial class App : Application
         if (_fadeFrom is not { } volume)
             return;
         _fadeFrom = null;
-        await player.SetVolumeAsync(volume);
+        await player.SetVolumeAsync(volume, keepMuted: true);
     }
 
     private async void OnSettingsChanged(object? sender, AppSettings settings)
@@ -592,9 +676,20 @@ public partial class App : Application
             _settings?.SaveSession(last);
     }
 
-    private void ExitApp()
+    private static readonly TimeSpan ExitVolumeLimit = TimeSpan.FromSeconds(1);
+
+    // Программа закрывается: таймер сна больше не трогает громкость, а упавший браузер не повод для перезапуска.
+    private bool _quitting;
+
+    private async void ExitApp()
     {
+        if (_quitting)
+            return;
+        _quitting = true;
         SaveExactSession();
+        // Выход посреди затихания: сайт запомнил бы убавленную громкость.
+        if (_fadeFrom is not null && _player is { } player)
+            await Task.WhenAny(RestoreFadeAsync(player), Task.Delay(ExitVolumeLimit));
         _hotkeys?.Dispose();
         _hotkeys = null;
         _sleepTick?.Stop();
@@ -609,14 +704,23 @@ public partial class App : Application
 
     private void OnUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
-        Log.Error("Необработанная ошибка", e.Exception);
-        if (RenderRecovery.ShouldRestart(e.Exception, _startArgs.Contains(RestartedArgument),
-                DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime))
+        LogUnhandled(e.Exception);
+        if (RenderRecovery.ShouldRestart(e.Exception, RestartedBefore, Uptime))
         {
             Log.Warn("Отрисовка окон сломалась (упал dwm или видеодрайвер): перезапускаю программу");
             e.Handled = true;
-            Restart(_window is null || _window.IsParked || _window.IsMini, _player?.State.Playing == true,
-                _player?.State is { Muted: true, Restoring: false }); // на время восстановления звук выключает сама программа
+            RestartAfterFailure();
+            return;
+        }
+        if (RenderRecovery.IsRenderMemoryFailure(e.Exception))
+        {
+            // Без окна с ошибкой: памяти не хватает всей Windows, чаще всего из-за игры, и окно выскочило бы поверх неё.
+            e.Handled = true;
+            if (_renderFailures.Hit(DateTime.UtcNow) && RenderRecovery.ShouldRestartAfterMemoryFailure(RestartedBefore, Uptime))
+            {
+                Log.Warn("Отрисовка окон сломалась (не хватило памяти): перезапускаю программу");
+                RestartAfterFailure();
+            }
             return;
         }
         // Окно одно за запуск: повторяющаяся ошибка открывала их стопкой, в том числе поверх игры (01.11.2026).
@@ -627,6 +731,19 @@ public partial class App : Application
                 MessageBoxButton.OK, MessageBoxImage.Error);
         }
         e.Handled = true;
+    }
+
+    // Одна и та же ошибка подряд пишется целиком один раз: 25.12.2026 111 одинаковых заняли больше тысячи строк.
+    private void LogUnhandled(Exception error)
+    {
+        var text = error.ToString();
+        if (text == _lastErrorText)
+        {
+            Log.Error($"Необработанная ошибка повторилась: {error.GetType().Name}");
+            return;
+        }
+        _lastErrorText = text;
+        Log.Error("Необработанная ошибка", error);
     }
 
     protected override void OnExit(ExitEventArgs e)

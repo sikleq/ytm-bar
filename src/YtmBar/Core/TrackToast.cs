@@ -25,15 +25,21 @@ public static class TrackToast
 
 /// <summary>
 /// Песня, о которой уже знаем. У трека и его клипа на YouTube Music разные videoId: «Показать клип» меняет номер,
-/// а песня та же (12.11.2026 карточка всплывала за мини-экраном). Поэтому та же песня — тот же номер или те же название и исполнитель.
+/// а песня та же (12.11.2026 карточка всплывала за мини-экраном). Поэтому та же песня — тот же номер,
+/// номер её пары из очереди (названия бывают разные: «Freeze» и «Jimmy Sax - Freeze (Official Video)») или те же название и исполнитель.
 /// </summary>
-public sealed record SeenSong(string VideoId, string Title, string Artist)
+public sealed record SeenSong(string VideoId, string Title, string Artist, string PairVideoId = "")
 {
-    public static SeenSong Of(PlayerState state) => new(state.VideoId, state.Title, state.Artist);
+    public static SeenSong Of(PlayerState state) =>
+        new(state.VideoId, state.TitleLate ? "" : state.Title, state.Artist, state.PairVideoId);
 
-    public bool IsSame(PlayerState state) =>
-        state.VideoId == VideoId
+    public bool IsSame(PlayerState state) => IsSame(Of(state));
+
+    public bool IsSame(SeenSong other) =>
+        other.VideoId == VideoId
+        || (PairVideoId.Length > 0 && other.VideoId == PairVideoId)
+        || (other.PairVideoId.Length > 0 && VideoId == other.PairVideoId)
         || (Title.Trim().Length > 0
-            && string.Equals(state.Title.Trim(), Title.Trim(), StringComparison.OrdinalIgnoreCase)
-            && string.Equals(state.Artist.Trim(), Artist.Trim(), StringComparison.OrdinalIgnoreCase));
+            && string.Equals(other.Title.Trim(), Title.Trim(), StringComparison.OrdinalIgnoreCase)
+            && string.Equals(other.Artist.Trim(), Artist.Trim(), StringComparison.OrdinalIgnoreCase));
 }

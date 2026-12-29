@@ -139,6 +139,45 @@ begin
     RemoveDir(ExtractFileDir(OldUninstaller));
 end;
 
+function IsEmptyFolder(Folder: String): Boolean;
+var
+  Found: TFindRec;
+begin
+  Result := True;
+  if not FindFirst(Folder + '\*', Found) then
+    Exit;
+  try
+    repeat
+      if (Found.Name <> '.') and (Found.Name <> '..') then
+        Result := False;
+    until not Result or not FindNext(Found);
+  finally
+    FindClose(Found);
+  end;
+end;
+
+// Папка вне Program Files (например, D:\YTM Bar) доступна на запись любой программе, а удалитель из неё запускается с правами
+// администратора. Поэтому новой или пустой папке ставятся права, как в Program Files: менять могут администраторы и система,
+// остальные читают и запускают. Папку, где уже что-то лежит, не трогаем: там могут быть чужие файлы. На FAT прав нет, icacls вернёт ошибку.
+procedure ProtectNewFolder;
+var
+  Folder, Icacls: String;
+  Code: Integer;
+begin
+  Folder := ExpandConstant('{app}');
+  if Pos(Lowercase(ExpandConstant('{commonpf}')) + '\', Lowercase(Folder)) = 1 then
+    Exit;
+  if DirExists(Folder) and not IsEmptyFolder(Folder) then
+    Exit;
+  if not ForceDirectories(Folder) then
+    Exit;
+  Icacls := ExpandConstant('{sys}\icacls.exe');
+  Exec(Icacls, '"' + Folder + '" /setowner *S-1-5-32-544', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  if not Exec(Icacls, '"' + Folder + '" /inheritance:r /grant:r *S-1-5-32-544:(OI)(CI)F *S-1-5-18:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX',
+    '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    Log('Права на папку программы не поставлены: ' + Folder);
+end;
+
 // Ответ о теме для программы: она прочитает его при первом запуске и удалит файл. Папка данных, а не папка программы:
 // Program Files обычному пользователю только для чтения, файл не удалился бы, и тема применялась бы при каждом запуске.
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -146,6 +185,8 @@ var
   Theme: String;
   Code: Integer;
 begin
+  if CurStep = ssInstall then
+    ProtectNewFolder;
   if (CurStep <> ssPostInstall) or not FreshInstall then
     Exit;
   if WizardIsTaskSelected('theme_standard') then

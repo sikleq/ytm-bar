@@ -96,6 +96,39 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Equal(new AppSettings(), new SettingsStore(FilePath).Load());
     }
 
+    // Настройки, которые не прочитались, не пропадают: следующее сохранение затирало их насовсем (29.12.2026).
+    [Fact]
+    public void Load_KeepsUnreadableFileAside()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(FilePath, "{ \"BarsMode\": \"FromTheFuture\" }");
+        var store = new SettingsStore(FilePath);
+
+        store.Save(store.Load() with { ShowVideo = true });
+
+        Assert.Contains("FromTheFuture", File.ReadAllText(SettingsStore.BadCopy(FilePath)));
+        Assert.True(store.Load().ShowVideo);
+    }
+
+    // Файл на миг держит другая программа: ждём, а не сбрасываем настройки.
+    [Fact]
+    public async Task Load_WaitsForFileHeldByAnotherProgram()
+    {
+        var store = new SettingsStore(FilePath);
+        store.Save(new AppSettings { ShowVideo = true });
+        var held = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.None);
+        var release = Task.Run(async () =>
+        {
+            await Task.Delay(200);
+            held.Dispose();
+        });
+
+        var loaded = store.Load();
+
+        await release;
+        Assert.True(loaded.ShowVideo);
+    }
+
     [Fact]
     public void Load_DropsSessionWithUnsafeIds()
     {

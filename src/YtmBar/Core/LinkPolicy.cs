@@ -25,8 +25,14 @@ public static partial class LinkPolicy
         "consent.youtube.com",
     ];
 
-    [GeneratedRegex(@"(^|\.)google\.(com|[a-z]{2,3}|com?\.[a-z]{2})$")]
+    // Только страницы входа, а не любой Google: на sites.google.com и script.google.com страницы пишут посторонние, а google.xyz
+    // может принадлежать кому угодно. Адресной строки в окне нет, и поддельный вход там не отличить (проверка 29.12.2026).
+    [GeneratedRegex(@"^(accounts\.google\.(com|[a-z]{2}|com?\.[a-z]{2})|(myaccount|gds|consent|www)\.google\.com)$")]
     private static partial Regex GoogleHost();
+
+    /// <summary>Адрес для журнала: только схема и сайт. В адресах входа бывают почта и одноразовые ключи.</summary>
+    public static string ForLog(string? url) =>
+        !Uri.TryCreate(url, UriKind.Absolute, out var uri) ? "без адреса" : uri.Host.Length > 0 ? $"{uri.Scheme}://{uri.Host}" : $"{uri.Scheme}:";
 
     public static LinkTarget Classify(string? url)
     {
@@ -36,6 +42,8 @@ public static partial class LinkPolicy
             return LinkTarget.Blocked;
 
         var host = uri.Host.ToLowerInvariant();
-        return InAppHosts.Contains(host) || GoogleHost().IsMatch(host) ? LinkTarget.InApp : LinkTarget.External;
+        return uri.Scheme == Uri.UriSchemeHttps && (InAppHosts.Contains(host) || GoogleHost().IsMatch(host))
+            ? LinkTarget.InApp
+            : LinkTarget.External;
     }
 }

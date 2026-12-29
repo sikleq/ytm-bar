@@ -60,6 +60,9 @@ public sealed class TrackHistory
     // кнопке не должен пропасть из истории (аудит 31.10.2026).
     private static readonly TimeSpan UndoSettle = TimeSpan.FromSeconds(5);
     private int _nextId = 1;
+    // Последняя отмена: сайт отвечает на неё позже и может отказать.
+    private static readonly TimeSpan UndoAnswer = TimeSpan.FromSeconds(30);
+    private (int Id, string VideoId, DateTime At)? _undone;
 
     /// <summary>История изменилась: добавилось действие или какое-то отменено.</summary>
     public event EventHandler? Changed;
@@ -74,7 +77,8 @@ public sealed class TrackHistory
         if (_last is { } last && last.VideoId != state.VideoId)
         {
             // Дизлайк сам переключает песню: это одно действие, его отмена и вернёт песню.
-            if (_like != LikeStatus.Dislike && last.Playing && last.Duration > 0 && last.Position < last.Duration - EndSlackSeconds)
+            // Трек сменился на свой клип или обратно: песня та же, это не переключение.
+            if (_like != LikeStatus.Dislike && !SeenSong.Of(last).IsSame(state) && last.Playing && last.Duration > 0 && last.Position < last.Duration - EndSlackSeconds)
                 Push(last, TrackActionKind.Switched, _like, now);
             _like = LikeStatus.Unknown;
             _undoing = null;
@@ -117,6 +121,7 @@ public sealed class TrackHistory
             return null;
         var action = node.Value;
         node.Value = action with { Undone = true };
+        _undone = (action.Id, action.VideoId, now);
         Changed?.Invoke(this, EventArgs.Empty);
         if (action.Kind == TrackActionKind.Switched)
             return new ReplayStep(action.VideoId, action.PlaylistId);
@@ -125,6 +130,23 @@ public sealed class TrackHistory
             _undoing = (action.VideoId, action.Before, now);
         var returnTo = action.Kind == TrackActionKind.Dislike && !isCurrent ? action.PlaylistId : null;
         return new SetLikeStep(action.VideoId, action.Before, isCurrent, returnTo);
+    }
+
+    /// <summary>Сайт не принял отметку, которую ставила отмена: действие снова можно отменить.</summary>
+    public void UndoFailed(string videoId, DateTime now)
+    {
+        if (_undone is not { } undone || undone.VideoId != videoId || now - undone.At > UndoAnswer)
+            return;
+        _undone = null;
+        _undoing = null;
+        for (var node = _items.Last; node is not null; node = node.Previous)
+        {
+            if (node.Value.Id != undone.Id)
+                continue;
+            node.Value = node.Value with { Undone = false };
+            Changed?.Invoke(this, EventArgs.Empty);
+            return;
+        }
     }
 
     /// <summary>Ctrl+Z: отменить последнее неотменённое действие.</summary>

@@ -39,7 +39,11 @@ public sealed record PlayerState(
     RepeatMode Repeat = RepeatMode.None,
     IReadOnlyList<MixChip>? Chips = null,
     bool LikeSettled = true,
-    bool Restoring = false)
+    bool Restoring = false,
+    // Второй вариант той же песни: у трека его клип, у клипа его трек.
+    string PairVideoId = "",
+    // Название ещё от прошлой песни.
+    bool TitleLate = false)
 {
     public const int TrayTextLimit = 127;
     private const int MaxChips = 30;
@@ -84,7 +88,9 @@ public sealed record PlayerState(
                 Str(root, "repeat") switch { "ALL" => RepeatMode.All, "ONE" => RepeatMode.One, _ => RepeatMode.None },
                 ParseChips(root),
                 Bool(root, "likeSettled"),
-                Bool(root, "restoring"));
+                Bool(root, "restoring"),
+                Str(root, "pairVideoId"),
+                Bool(root, "titleLate"));
         }
         catch (JsonException)
         {

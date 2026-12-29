@@ -9,7 +9,7 @@ public sealed class TrackHistoryTests
     private static readonly DateTime Now = new(2026, 10, 30, 22, 0, 0);
 
     private static PlayerState S(string id, LikeStatus like, bool playing = true, int position = 30, int duration = 200) =>
-        PlayerState.Empty with { VideoId = id, Title = "t", Like = like, Playing = playing, Position = position, Duration = duration };
+        PlayerState.Empty with { VideoId = id, Title = "t " + id, Like = like, Playing = playing, Position = position, Duration = duration };
 
     private static TrackHistory With(params PlayerState[] states)
     {
@@ -48,6 +48,54 @@ public sealed class TrackHistoryTests
 
         Assert.Null(step.ReturnToPlaylist);
     }
+
+    // У трека и клипа разные videoId, песня одна (29.12.2026).
+    [Fact]
+    public void Clip_OfTheSameSong_IsNotASwitch()
+    {
+        var h = With(S(Song, LikeStatus.Indifferent) with { Title = "Песня" }, S(Other, LikeStatus.Indifferent) with { Title = "Песня" });
+
+        Assert.Empty(h.Items);
+    }
+
+    [Fact]
+    public void Clip_WithAnotherTitle_IsNotASwitch()
+    {
+        var h = With(S(Song, LikeStatus.Indifferent) with { PairVideoId = Other }, S(Other, LikeStatus.Indifferent) with { PairVideoId = Song });
+
+        Assert.Empty(h.Items);
+    }
+
+    [Fact]
+    public void PairAndLateTitle_AreReadFromThePage()
+    {
+        var state = PlayerState.Parse("{\"type\":\"state\",\"videoId\":\"4NRXx6U8ABQ\",\"pairVideoId\":\"JGwWNGJdvx8\",\"titleLate\":true}");
+
+        Assert.Equal(Other, state?.PairVideoId);
+        Assert.True(state?.TitleLate);
+    }
+
+    [Fact]
+    public void UndoFailed_LetsUndoAgain()
+    {
+        var h = With(S(Song, LikeStatus.Indifferent), S(Song, LikeStatus.Like), S(Other, LikeStatus.Indifferent, playing: false));
+        var id = h.Items.Single(a => a.Kind == TrackActionKind.Like).Id;
+        Assert.NotNull(h.Undo(id, S(Other, LikeStatus.Indifferent), Now));
+
+        h.UndoFailed(Other, Now);
+        Assert.True(h.Items.Single(a => a.Id == id).Undone);
+        h.UndoFailed(Song, Now.AddSeconds(3));
+
+        Assert.False(h.Items.Single(a => a.Id == id).Undone);
+        Assert.NotNull(h.Undo(id, S(Other, LikeStatus.Indifferent), Now));
+    }
+
+    [Theory]
+    [InlineData("{\"type\":\"likeFailed\",\"videoId\":\"4NRXx6U8ABQ\",\"message\":\"сайт ответил 401\"}", "4NRXx6U8ABQ")]
+    [InlineData("{\"type\":\"likeFailed\",\"videoId\":\"x\"}", null)]
+    [InlineData("{\"type\":\"error\",\"message\":\"x\"}", null)]
+    public void LikeFailedMessage_IsParsed(string json, string? videoId) =>
+        Assert.Equal(videoId, PageError.TryParseLikeFailed(json)?.VideoId);
 
     [Fact]
     public void Like_IsRecorded_AndUndoReturnsPreviousMark()

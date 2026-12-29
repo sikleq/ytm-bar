@@ -51,6 +51,9 @@ public sealed class TaskbarHost
     public double MaxBarsWidthDip => Math.Max(Tuning.BarsWidthMin, _maxBarsWidth());
     private (BarsPlacement, int)? _barsKey;
     private DateTime? _trayOverBarsSince;
+    private int _trayOverBarsCount;
+    private int? _trayLeft;
+    private DateTime _trayChangedAt = DateTime.UtcNow;
     private string _lastProblem = "";
     private IReadOnlyList<Rgb> _coverColors = [];
     private BlockLook? _look;
@@ -246,7 +249,8 @@ public sealed class TaskbarHost
         // или панель перестраивается прямо во время обхода.
         catch (Exception ex) when (ex is COMException or InvalidOperationException or ElementNotAvailableException)
         {
-            Problem($"Ошибка размещения виджета: {ex.Message}");
+            // С видом и кодом: у ошибок UI Automation текст бывает пустым (15 таких строк к 29.12.2026).
+            Problem($"Ошибка размещения виджета: {ex.GetType().Name} 0x{ex.HResult:X8} {ex.Message}");
         }
         finally
         {
@@ -271,8 +275,9 @@ public sealed class TaskbarHost
         _walkCount++;
         if (DateTime.UtcNow - _walkCountSince < WalkCountPeriod)
             return;
-        Log.Info($"Обходов панели за час: {_walkCount}");
+        Log.Info($"Обходов панели за час: {_walkCount}, трей заходил на полоски: {_trayOverBarsCount}");
         _walkCount = 0;
+        _trayOverBarsCount = 0;
         _walkCountSince = DateTime.UtcNow;
     }
 
@@ -330,7 +335,7 @@ public sealed class TaskbarHost
         var previous = _barsKey == barsKey ? _barsSpan : null;
         var barsSlot = TaskbarLayout.KeepOrMoveBars(previous,
             previous is { } prev && TaskbarLayout.StillFree(prev, frame, occupiedWithGroup), fresh, snapshot.TrayLeft,
-            TrayOverBarsFor(previous, snapshot.TrayLeft));
+            TrayOverBarsFor(previous, snapshot.TrayLeft), TrayCalmFor(snapshot.TrayLeft));
         if (_barsSpan is { } barsWas && barsSlot is { } barsNow && barsKey == _barsKey && barsNow != barsWas)
             // Без снимка панели: полоски ездят за треем, когда раскрывают «^», и полный снимок заполнял журнал
             // (31.10.2026: 217 строк из 763). Снимок остаётся у переездов виджета.
@@ -343,6 +348,16 @@ public sealed class TaskbarHost
             _bars.HideChild();
     }
 
+    private TimeSpan TrayCalmFor(int trayLeft)
+    {
+        if (_trayLeft != trayLeft)
+        {
+            _trayLeft = trayLeft;
+            _trayChangedAt = DateTime.UtcNow;
+        }
+        return DateTime.UtcNow - _trayChangedAt;
+    }
+
     private TimeSpan TrayOverBarsFor(Span? bars, int trayLeft)
     {
         if (bars is not { } b || !TaskbarLayout.RanIntoTray(b, trayLeft))
@@ -353,7 +368,8 @@ public sealed class TaskbarHost
         if (_trayOverBarsSince is null)
         {
             _trayOverBarsSince = DateTime.UtcNow;
-            Log.Info($"Трей вырос и зашёл на полоски {b.Left}–{b.Right}: трей {trayLeft}, полоски ждут");
+            // Не строкой на каждый раз: к 29.12.2026 такие строки занимали две трети журнала и вытесняли ошибки из архива.
+            _trayOverBarsCount++;
         }
         return DateTime.UtcNow - _trayOverBarsSince.Value;
     }

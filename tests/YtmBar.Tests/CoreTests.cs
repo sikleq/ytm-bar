@@ -38,6 +38,11 @@ public sealed class LinkPolicyTests
     [InlineData("https://www.instagram.com/theweeknd")]
     [InlineData("https://google.com.evil.example/")]
     [InlineData("https://notgoogle.com/")]
+    [InlineData("https://sites.google.com/view/x")]
+    [InlineData("https://script.google.com/macros/s/x/exec")]
+    [InlineData("https://google.xyz/")]
+    [InlineData("https://accounts.google.top/")]
+    [InlineData("http://accounts.google.com/ServiceLogin")]
     public void OtherSites_OpenInBrowser(string url) =>
         Assert.Equal(LinkTarget.External, LinkPolicy.Classify(url));
 
@@ -48,6 +53,116 @@ public sealed class LinkPolicyTests
     [InlineData(null)]
     public void NonWebLinks_AreBlocked(string? url) =>
         Assert.Equal(LinkTarget.Blocked, LinkPolicy.Classify(url));
+}
+
+public sealed class LinkForLogTests
+{
+    [Theory]
+    [InlineData("https://accounts.google.com/signin?Email=a%40b.c&token=secret", "https://accounts.google.com")]
+    [InlineData("file:///C:/Users/me/secret.txt", "file:")]
+    [InlineData("не адрес", "без адреса")]
+    public void KeepsOnlyTheSite(string url, string expected) => Assert.Equal(expected, LinkPolicy.ForLog(url));
+}
+
+public sealed class RestartArgumentsTests
+{
+    private static readonly DateTime Now = new(2026, 12, 29, 23, 0, 0);
+
+    private static string[] Args(int? volume, SleepTimer timer) => RestartArguments.Format(volume, timer, Now).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+    [Fact]
+    public void Minutes_AreTheRemainingOnes_RoundedUp()
+    {
+        var timer = new SleepTimer();
+        timer.Set(SleepChoice.Minutes, 30, Now.AddMinutes(-17.5), "a");
+
+        var args = Args(64, timer);
+
+        Assert.Equal((SleepChoice.Minutes, 13), RestartArguments.Sleep(args));
+        Assert.Equal(64, RestartArguments.Volume(args));
+    }
+
+    [Fact]
+    public void Tracks_AreTheRemainingOnes()
+    {
+        var timer = new SleepTimer();
+        timer.Set(SleepChoice.Tracks, 3, Now, "a");
+        timer.Due(Now, "b");
+
+        Assert.Equal((SleepChoice.Tracks, 2), RestartArguments.Sleep(Args(null, timer)));
+    }
+
+    [Fact]
+    public void Again_KeepsOnlyWhatWasNotUsedYet() =>
+        Assert.Equal(" --resume-volume=64 --resume-sleep=Tracks:2",
+            RestartArguments.Again(["--tray", "--restarted", "--resume-volume=64", "--resume-sleep=Tracks:2"]));
+
+    [Fact]
+    public void NothingToResume_NoArguments() => Assert.Empty(Args(null, new SleepTimer()));
+
+    [Theory]
+    [InlineData("--resume-volume=101")]
+    [InlineData("--resume-volume=x")]
+    [InlineData("--resume-sleep=Minutes")]
+    [InlineData("--resume-sleep=Minutes:0")]
+    [InlineData("--resume-sleep=Off:5")]
+    public void BadValues_AreIgnored(string arg)
+    {
+        Assert.Null(RestartArguments.Volume([arg]));
+        Assert.Null(RestartArguments.Sleep([arg]));
+    }
+}
+
+public sealed class AutostartTaskTests
+{
+    private static string Xml(string exe) => YtmBar.Shell.Autostart.TaskXml(exe, "S-1-5-21-1");
+
+    [Fact]
+    public void Stamp_ChangesWithTheTask_ButNotWithCaseOfThePath()
+    {
+        var stamp = YtmBar.Shell.Autostart.TaskStamp(Xml(@"C:\Apps\YtmBar.exe"));
+
+        Assert.Equal(stamp, YtmBar.Shell.Autostart.TaskStamp(Xml(@"c:\apps\ytmbar.EXE")));
+        Assert.NotEqual(stamp, YtmBar.Shell.Autostart.TaskStamp(Xml(@"C:\Apps\YtmBar.exe").Replace("<Priority>4", "<Priority>5")));
+    }
+
+    [Fact]
+    public void Stamp_IsWrittenIntoTheTask()
+    {
+        var xml = Xml(@"C:\Apps\YtmBar.exe");
+
+        var version = System.Xml.Linq.XDocument.Parse(YtmBar.Shell.Autostart.WithStamp(xml)).Descendants().Single(e => e.Name.LocalName == "Version");
+
+        Assert.Equal(YtmBar.Shell.Autostart.TaskStamp(xml), version.Value);
+    }
+
+    // Проверяет сам Windows: поле «Версия» принято и читается обратно. Задание не регистрируется.
+    [Fact]
+    public void Stamp_IsReadBackByTheScheduler()
+    {
+        var xml = Xml(@"C:\Apps\YtmBar.exe");
+        dynamic service = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service")!)!;
+        service.Connect();
+        dynamic task = service.NewTask(0);
+
+        task.XmlText = YtmBar.Shell.Autostart.WithStamp(xml);
+
+        Assert.Equal(YtmBar.Shell.Autostart.TaskStamp(xml), (string)task.RegistrationInfo.Version);
+    }
+
+    // Настоящий ответ Планировщика о задании, которого нет.
+    [Fact]
+    public void MissingTask_IsToldFromAFailure()
+    {
+        dynamic service = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service")!)!;
+        service.Connect();
+        dynamic folder = service.GetFolder(@"\");
+
+        var missing = Assert.ThrowsAny<Exception>(() => { _ = folder.GetTask("YTM Bar test " + Guid.NewGuid()); });
+
+        Assert.True(YtmBar.Shell.Autostart.IsTaskMissing(missing));
+        Assert.False(YtmBar.Shell.Autostart.IsTaskMissing(new System.Runtime.InteropServices.COMException("x", unchecked((int)0x800706BA))));
+    }
 }
 
 public sealed class PageErrorTests
@@ -278,7 +393,7 @@ public sealed class AppPathsTests
                 Log.Rotate(log);
             }
 
-            var names = Directory.GetFiles(dir).Select(Path.GetFileName).Order().ToArray();
+            var names = Directory.GetFiles(dir).Select(f => Path.GetFileName(f)).Order().ToArray();
             Assert.Equal(["log.1.txt", "log.2.txt", "log.3.txt", "log.4.txt"], names);
             Assert.Equal("запуск 7", File.ReadAllText(Log.ArchiveFile(log, 1)));
             Assert.Equal("запуск 4", File.ReadAllText(Log.ArchiveFile(log, 4)));

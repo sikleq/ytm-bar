@@ -22,7 +22,7 @@ public sealed class SleepTimer
     public const int MaxFadeSeconds = 60;
 
     private DateTime _deadline;
-    private string _videoId = "";
+    private SeenSong _song = new("", "", "");
     private int _tracksLeft;
 
     public SleepChoice Choice { get; private set; }
@@ -45,7 +45,7 @@ public sealed class SleepTimer
         };
         _deadline = choice == SleepChoice.Minutes ? now.AddMinutes(Amount) : now;
         _tracksLeft = choice == SleepChoice.Tracks ? Amount : 0;
-        _videoId = videoId;
+        _song = new SeenSong(videoId, "", "");
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -68,13 +68,16 @@ public sealed class SleepTimer
     }
 
     /// <summary>Пора ставить паузу. Отвечает «да» один раз и выключается.</summary>
-    public bool Due(DateTime now, string videoId)
+    public bool Due(DateTime now, string videoId) => Due(now, new SeenSong(videoId, "", ""));
+
+    /// <summary>То же с названием: трек и его клип (у них разные videoId) — одна песня.</summary>
+    public bool Due(DateTime now, SeenSong song)
     {
         var due = Choice switch
         {
             SleepChoice.Off => false,
             SleepChoice.Minutes => now >= _deadline,
-            _ => CountTrack(videoId),
+            _ => CountTrack(song),
         };
         if (due)
             Stop(now);
@@ -82,12 +85,15 @@ public sealed class SleepTimer
     }
 
     // Песни ещё не было, когда таймер включили: счёт идёт с той, что заиграет первой.
-    private bool CountTrack(string videoId)
+    private bool CountTrack(SeenSong song)
     {
-        if (videoId.Length == 0 || videoId == _videoId)
+        if (song.VideoId.Length == 0)
             return false;
-        var first = _videoId.Length == 0;
-        _videoId = videoId;
+        var previous = _song;
+        _song = song;
+        if (song.IsSame(previous))
+            return false;
+        var first = previous.VideoId.Length == 0;
         if (first)
             return false;
         _tracksLeft--;

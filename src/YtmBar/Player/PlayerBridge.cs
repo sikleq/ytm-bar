@@ -17,6 +17,9 @@ public sealed class PlayerBridge
 
     public event EventHandler<PageCommand>? CommandReceived;
 
+    /// <summary>Сайт не принял отметку, поставленную запросом (отмена из истории). В событии videoId.</summary>
+    public event EventHandler<string>? LikeFailed;
+
     public PlayerState State { get; private set; } = PlayerState.Empty;
 
     /// <summary>Процесс браузера WebView2: в его дереве играет звук (нужен для полосок).</summary>
@@ -55,7 +58,9 @@ public sealed class PlayerBridge
     public Task<bool> SeekAsync(int seconds) => CallAsync($"seek({Math.Max(0, seconds)})");
 
     /// <summary>Громкость по шкале ползунка сайта 0..100.</summary>
-    public Task<bool> SetVolumeAsync(int volume) => CallAsync($"setVolume({Math.Clamp(volume, 0, 100)})");
+    /// <param name="keepMuted">Не включать выключенный звук (возврат громкости после таймера сна).</param>
+    public Task<bool> SetVolumeAsync(int volume, bool keepMuted = false) =>
+        CallAsync($"setVolume({Math.Clamp(volume, 0, 100)}, {Js(keepMuted)})");
 
     public Task<bool> ToggleMuteAsync() => CallAsync("toggleMute()");
 
@@ -177,6 +182,12 @@ public sealed class PlayerBridge
         if (PageError.TryParse(json) is { } pageError)
         {
             Log.Warn($"Ошибка скрипта на странице: {pageError}");
+            return;
+        }
+        if (PageError.TryParseLikeFailed(json) is { } failed)
+        {
+            Log.Warn($"Отметка не поставлена: {failed.Message}");
+            LikeFailed?.Invoke(this, failed.VideoId);
             return;
         }
         if (PageCommands.TryParse(json) is { } command)
