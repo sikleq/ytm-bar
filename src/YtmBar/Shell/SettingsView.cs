@@ -61,7 +61,7 @@ public sealed class SettingsView : UserControl
             _narrow = narrow;
             Dispatcher.BeginInvoke(Refresh);
         };
-        // «Вернуться» с нотой, а не стрелкой (просьба владельца 12.11.2026).
+        // «Вернуться» с нотой, а не стрелкой.
         var back = new Button { Content = Labeled("Icon.MusicNote", "Вернуться", 16, "MenuAccent", UiScale.Body), Style = (Style)FindResource("SettingsBack") };
         System.Windows.Automation.AutomationProperties.SetName(back, "Вернуться");
         back.Click += (_, _) => CloseRequested?.Invoke(this, EventArgs.Empty);
@@ -149,7 +149,7 @@ public sealed class SettingsView : UserControl
         _scroll.ScrollToVerticalOffset(offset);
     }
 
-    // Ссылка на репозиторий под разделами, через черту от «Программы» (просьба владельца 12.11.2026).
+    // Ссылка на репозиторий под разделами, через черту от «Программы».
     private Button RepoLink()
     {
         var link = new Button
@@ -204,7 +204,7 @@ public sealed class SettingsView : UserControl
         },
     };
 
-    // Части раздела — вкладки: видна одна часть, без длинной страницы с переходами (просьба владельца 09.11.2026).
+    // Части раздела — вкладки: видна одна часть, без длинной страницы с переходами.
     private void AddParts(IReadOnlyList<SettingsSection> parts)
     {
         var current = parts.FirstOrDefault(p => p.Title == _part) ?? parts[0];
@@ -326,7 +326,7 @@ public sealed class SettingsView : UserControl
         }
         if (entry.IsHotkey)
             return HotkeyRow(entry);
-        // Вкл/выкл — строка с переключателем справа, как в «Параметрах» Windows 11 (просьба владельца 10.11.2026).
+        // Вкл/выкл — строка с переключателем справа, как в «Параметрах» Windows 11.
         if (entry.Checked is { } on)
             return SwitchRow(entry, on);
         return Row(entry.Text, entry.Note, Action(entry), entry.Enabled);
@@ -410,7 +410,7 @@ public sealed class SettingsView : UserControl
         if (withSwatch.Count > 0 && withSwatch.Count >= options.Count - 1)
         {
             var add = options.FirstOrDefault(o => o.Swatch is null) is { } extra ? AddSwatch(extra) : null;
-            // Название выбранного — в строку с заголовком, а не под кружками (просьба владельца 12.11.2026).
+            // Название выбранного — в строку с заголовком, а не под кружками.
             var chosen = options.FirstOrDefault(o => o.Checked == true)?.Text;
             return Row(entry.Text, chosen, Swatches(withSwatch, add), entry.Enabled);
         }
@@ -644,8 +644,7 @@ public sealed class SettingsView : UserControl
         return Row(entry.Text, entry.Note, right, entry.Enabled);
     }
 
-    // Выбор одного варианта — сегменты на общей тёмной дорожке, выбранный залит фиолетовым (просьба владельца 09.11.2026:
-    // серые «таблетки» выглядели скучно).
+    // Выбор одного варианта — сегменты на общей тёмной дорожке, выбранный залит фиолетовым (серые «таблетки» выглядели скучно).
     private Border Segmented(IReadOnlyList<SettingsEntry> options)
     {
         var row = new WrapPanel();
@@ -692,7 +691,7 @@ public sealed class SettingsView : UserControl
         return row;
     }
 
-    // Свой вариант среди готовых: на образце «+», чтобы его было видно (владелец не нашёл свои цвета лавы, 12.11.2026).
+    // Свой вариант среди готовых: на образце «+», чтобы его было видно (без него свои цвета лавы не находились).
     private static Grid WithPlus(Grid swatch)
     {
         swatch.Children.Add(new Ellipse { Width = 14, Height = 14, Fill = new SolidColorBrush(Color.FromArgb(0xE0, 0x12, 0x12, 0x18)), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom });

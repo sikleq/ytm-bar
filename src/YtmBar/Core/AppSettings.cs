@@ -13,7 +13,7 @@ public enum BarsPalette
     Mono,
     /// <summary>Яркие цвета обложки текущей песни, каждая полоска своим цветом.</summary>
     Cover,
-    /// <summary>Свои цвета владельца (1–6), см. <see cref="AppSettings.BarsCustomColors"/>.</summary>
+    /// <summary>Свои цвета (1–6), см. <see cref="AppSettings.BarsCustomColors"/>.</summary>
     Custom,
 }
 
@@ -169,7 +169,7 @@ public sealed record AppSettings
     public double PageLavaPercent { get; init; } = 60;
 
     /// <summary>
-    /// Лава под блоками на панели — отдельный выключатель у каждой темы (просьба владельца 12.11.2026: «Стеклянная» сама по
+    /// Лава под блоками на панели — отдельный выключатель у каждой темы («Стеклянная» сама по
     /// себе без лавы, лава подключается дополнительно). Насколько видна — <see cref="GlassTintPercent"/>.
     /// </summary>
     public bool GlassLava { get; init; }
@@ -207,7 +207,7 @@ public sealed record AppSettings
 
     /// <summary>
     /// Звук был выключен, когда программа работала последний раз. Сайт этого не помнит, а на время восстановления песни звук
-    /// выключает сама программа и потом включает: после выхода выключенный звук включался (жалоба владельца 11.11.2026).
+    /// выключает сама программа и потом включает: после выхода выключенный звук включался.
     /// </summary>
     public bool LastMuted { get; init; }
 
@@ -276,7 +276,7 @@ public sealed record AppSettings
     /// <summary>Таймер сна плавно убавляет громкость перед паузой, потом возвращает её.</summary>
     public bool SleepFade { get; init; } = true;
 
-    /// <summary>Сколько секунд длится затихание перед паузой, 5–60. Минута была слишком долгой (владелец, 12.11.2026).</summary>
+    /// <summary>Сколько секунд длится затихание перед паузой, 5–60. Минута была слишком долгой.</summary>
     public int SleepFadeSeconds { get; init; } = 15;
 
     // Числа ползунков (Tuning). null — не трогали: значение берётся из прежнего варианта выше.

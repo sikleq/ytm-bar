@@ -43,7 +43,7 @@ public sealed class BarsEditor : UserControl
     private const double StageScale = 1.5;
     private const double CornerBand = 46;
 
-    // «Уменьшить» — маленькая кнопка в углу рисунка, а не строка во всю ширину (просьба владельца 09.11.2026).
+    // «Уменьшить» — маленькая кнопка в углу рисунка, а не строка во всю ширину.
     // Нажата — блок свёрнут в значок; кнопка тогда подсвечена.
     private Button CollapseButton(SettingsService settings)
     {

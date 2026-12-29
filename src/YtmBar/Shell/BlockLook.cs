@@ -9,7 +9,7 @@ namespace YtmBar.Shell;
 /// Кисти блоков панели задач по выбранной теме (<see cref="BlockTheme"/>). Настоящего размытия и преломления здесь нет:
 /// окно встроено в панель и лежит поверх неё, размывать нечего. Стекло передают приёмы, которые работают без фона
 /// (Apple Liquid Glass, WWDC 2025 и разборы эффекта): контур освещён по диагонали и узкие чёткие линии света у краёв.
-/// Основа почти пустая: мягкая заливка всего блока, даже прозрачная, выглядела туманом (владелец, 01.11.2026). Под стеклом —
+/// Основа почти пустая: мягкая заливка всего блока, даже прозрачная, выглядела туманом. Под стеклом —
 /// лавовая лампа (<see cref="LavaSim"/>). Движется только лава: двигающийся блик выглядел так, будто плавает сам блок.
 /// Числа подобраны на глаз.
 /// </summary>
@@ -45,7 +45,7 @@ public sealed record BlockLook(BlockTheme Theme, Brush Block, Brush BlockHover, 
 
     /// <summary>
     /// Кисти под пропорции блока. Слои кисти рисуются в квадрате 1×1 и растягиваются на блок: лава общего вида рассчитана
-    /// на блок 5:1, а в узком блоке её шары растягивались вширь (жалоба владельца 11.11.2026). Без лавы — общие кисти.
+    /// на блок 5:1, а в узком блоке её шары растягивались вширь. Без лавы — общие кисти.
     /// </summary>
     public (Brush Block, Brush Hover) ForAspect(double aspect)
     {
@@ -63,7 +63,7 @@ public sealed record BlockLook(BlockTheme Theme, Brush Block, Brush BlockHover, 
 
     private (Brush Block, Brush Hover)? _plain;
 
-    /// <summary>То же стекло без лавы: у визуализатора своя картинка, лава под ним мешала (просьба владельца 11.11.2026).</summary>
+    /// <summary>То же стекло без лавы: у визуализатора своя картинка, лава под ним мешала.</summary>
     public (Brush Block, Brush Hover) Plain => Lava is null
         ? (Block, BlockHover)
         : _plain ??= (Fill(Theme, CoverColors, Ink, 0, null), Fill(Theme, CoverColors, Ink, HoverBoost, null));
@@ -198,7 +198,7 @@ public sealed record BlockLook(BlockTheme Theme, Brush Block, Brush BlockHover, 
     };
 
     // Свет падает сверху слева: там контур ярче всего, снизу справа слабее. Посередине контур не гаснет: цвет под стеклом был бы
-    // ярче него, глаз шёл бы по соседней строке пикселей, и прямой край казался изогнутым (жалоба владельца 01.11.2026).
+    // ярче него, глаз шёл бы по соседней строке пикселей, и прямой край казался изогнутым.
     private static Brush EdgeBrush(double light) => Frozen(new LinearGradientBrush(
         [
             new GradientStop(White(Scaled(0xC0, light)), 0),

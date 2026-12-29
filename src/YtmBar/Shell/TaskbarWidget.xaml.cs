@@ -83,6 +83,8 @@ public partial class TaskbarWidget : TaskbarChildWindow
     {
         TitleText.Text = _state.WidgetTitle;
         ArtistText.Text = _state.WidgetSubtitle;
+        // Ширина строк известна только после раскладки.
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, UpdateShadeWidth);
     }
 
     private void CoverSettled()
@@ -170,14 +172,17 @@ public partial class TaskbarWidget : TaskbarChildWindow
     /// <summary>Где начинается название внутри блока: поле, обложка и зазор.</summary>
     public const double TextLeftDip = 45;
 
+    private void UpdateShadeWidth() =>
+        Progress.TextRight = TextLeftDip + Math.Max(TitleText.DesiredSize.Width, ArtistText.DesiredSize.Width);
+
     // Поле блока слева и справа (Info.Padding).
     private const double BlockPaddingDip = 4;
 
     // Под блоком лава — ход песни показывает она, цветом своего воска; нет лавы — полоска под текстом.
     private void ShowProgressLook(BlockLook look, double edge)
     {
-        Rgb? wax = look.Lava is null ? null : LavaSurface.Widget.Colors.Wax;
-        Progress.Show(wax, look.Lava ?? 0, (Resources["Fg"] as SolidColorBrush)?.Color ?? Colors.White, look.Theme.Radius - edge, TextLeftDip);
+        LavaColors? lamp = look.Lava is null ? null : LavaSurface.Widget.Colors;
+        Progress.Show(lamp, look.Lava ?? 0, (Resources["Fg"] as SolidColorBrush)?.Color ?? Colors.White, look.Theme.Radius - edge, TextLeftDip);
         // Зона щелчка — ровно под линией: без лавы низ обложки остаётся за «открыть плеер».
         var gaps = Progress.Gaps;
         SeekStrip.Margin = new Thickness(gaps.Left - BlockPaddingDip, 0, gaps.Right - BlockPaddingDip, 0);
@@ -193,7 +198,7 @@ public partial class TaskbarWidget : TaskbarChildWindow
         if (compact)
         {
             // Поверх названия, по центру колонки текста; обложка остаётся видна и открывает плеер. Раньше кнопки закрывали
-            // весь блок, и плеер открывался только щелчком в уголок (жалоба владельца 09.11.2026).
+            // весь блок, и плеер открывался только щелчком в уголок.
             Grid.SetColumn(Secondary, 1);
             Grid.SetColumnSpan(Secondary, 1);
             Secondary.HorizontalAlignment = HorizontalAlignment.Center;
@@ -421,7 +426,7 @@ public partial class TaskbarWidget : TaskbarChildWindow
 
     private void OnInfoClick(object sender, MouseButtonEventArgs e) => _actions.ToggleFlyout();
 
-    // Перемотка по линии прогресса (просьба владельца 09.11.2026): щелчок или протягивание по нижнему краю блока.
+    // Перемотка по линии прогресса: щелчок или протягивание по нижнему краю блока.
     private static readonly TimeSpan SeekHold = TimeSpan.FromSeconds(1.5);
     private bool _seeking;
     private DateTime _seekHeldUntil;

@@ -5,7 +5,7 @@ namespace YtmBar.Tests;
 
 public sealed class TaskbarLayoutTests
 {
-    // Панель владельца 30.10.2026: виджеты погоды 6–158, «Пуск» 430, значки до 1491, трей с 1668.
+    // Настоящая панель: виджеты погоды 6–158, «Пуск» 430, значки до 1491, трей с 1668.
     private static readonly Span Frame = new(0, 1920);
     private static readonly Span[] OwnerTaskbar =
     [
@@ -55,7 +55,7 @@ public sealed class TaskbarLayoutTests
         Assert.True(TaskbarBars.WidthDip(new AppSettings { BarsWidth = width }) > TaskbarBars.CollapsedWidthDip);
     }
 
-    // Тесно у трея: блок ужимается до свободного места, а не пропадает и не уезжает (просьба владельца 10.11.2026).
+    // Тесно у трея: блок ужимается до свободного места, а не пропадает и не уезжает.
     [Fact]
     public void FitBarsWidth_ShrinksToTheFreeGap()
     {

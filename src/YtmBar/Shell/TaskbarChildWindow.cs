@@ -100,7 +100,7 @@ public class TaskbarChildWindow : Window
     public void EnsureCreated()
     {
         Hwnd = new WindowInteropHelper(this).EnsureHandle();
-        // Встроенные окна попадали в Alt+Tab отдельными программами, с белым окном вместо снимка (просьба владельца 04.11.2026).
+        // Встроенные окна попадали в Alt+Tab отдельными программами, с белым окном вместо снимка.
         Native.MakeToolWindow(Hwnd);
     }
 

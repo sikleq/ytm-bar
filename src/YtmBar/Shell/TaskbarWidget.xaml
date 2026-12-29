@@ -52,7 +52,7 @@
                         </Border.Background>
                     </Border>
                     <!-- Обложка — постоянное место для щелчка «открыть плеер»: кнопки при наведении её не закрывают
-                         (просьба владельца 09.11.2026: раньше приходилось целиться в уголки блока) -->
+                         (раньше приходилось целиться в уголки блока) -->
                     <Border x:Name="CoverOpen" CornerRadius="4" Background="#8C000000" Opacity="0" IsHitTestVisible="False">
                         <Viewbox Width="16" Height="16">
                             <Canvas Width="960" Height="960">
@@ -80,7 +80,7 @@
         <Border x:Name="ControlsBlock" Grid.Column="2" Style="{StaticResource BlockArea}" Padding="2,0">
             <StackPanel x:Name="ControlsPanel" Orientation="Horizontal" VerticalAlignment="Center">
                 <StackPanel x:Name="Secondary" Orientation="Horizontal" VerticalAlignment="Center">
-                    <!-- Лайк и дизлайк по краям: рядом их легко перепутать (просьба владельца 01.11.2026) -->
+                    <!-- Лайк и дизлайк по краям: рядом их легко перепутать -->
                     <Button x:Name="LikeButton" Style="{StaticResource SmallIconButton}" AutomationProperties.Name="Нравится"
                             Content="{StaticResource Icon.ThumbUp}" Click="OnLike" />
                     <Border Width="1" Height="14" Margin="3,0" Background="{DynamicResource FgSubtle}" Opacity="0.45" />

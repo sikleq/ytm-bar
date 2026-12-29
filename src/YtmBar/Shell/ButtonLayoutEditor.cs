@@ -8,7 +8,7 @@ using YtmBar.Core;
 namespace YtmBar.Shell;
 
 /// <summary>
-/// Редактор кнопок во вкладке настроек (просьба владельца 09.11.2026): нарисовано место — виджет, всплывающий плеер или окно —
+/// Редактор кнопок во вкладке настроек: нарисовано место — виджет, всплывающий плеер или окно —
 /// теми же кнопками и блоками, что в настоящем, и кнопки перетаскиваются между его частями и полкой убранных.
 /// Рисунки — в <see cref="ButtonLayoutDrawings"/>.
 /// </summary>
@@ -72,8 +72,8 @@ public sealed class ButtonLayoutEditor : UserControl
 
     /// <summary>
     /// Сцена этого места: рисунок по центру слева, справа полка убранного с «Как было» над ней
-    /// (просьба владельца 09.11.2026: полка строкой под рисунком оставляла много пустого места). Черты между ними нет:
-    /// полку и так отделяет её пунктир, а черта выглядела лишней (владелец, 09.11.2026).
+    /// (полка строкой под рисунком оставляла много пустого места). Черты между ними нет:
+    /// полку и так отделяет её пунктир, а черта выглядела лишней.
     /// <paramref name="shelfBackground"/> — фон самого места, чтобы кнопки на полке выглядели так же, как на рисунке.
     /// </summary>
     public Border Scene(FrameworkElement content, Func<string, FrameworkElement> face, Brush shelfBackground)
@@ -332,7 +332,7 @@ public sealed class ButtonLayoutEditor : UserControl
         for (var i = 0; i < items.Count; i++)
         {
             var (id, index) = (items[i], i);
-            // На полке разделитель и растяжка — «таблетки» с подписью: одна черта без подписи выглядела лишней (владелец, 09.11.2026).
+            // На полке разделитель и растяжка — «таблетки» с подписью: одна черта без подписи выглядела лишней.
             var look = zone == ButtonLayout.Hidden && ButtonLayout.IsRepeatable(id) ? RepeatableChip(id) : face(id);
             row.Children.Add(Draggable(look, NameOf(id), () => new DataObject(DragFormat, new ChipData(id, zone, index))));
         }

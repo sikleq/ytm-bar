@@ -18,7 +18,7 @@ public sealed record EditorScene(Func<PlayerState> State, Func<BlockLook?> Look,
 /// <summary>
 /// Рисунки для редактора кнопок: виджет на панели, всплывающий плеер и окно с сайтом. Собраны из тех же стилей, кнопок,
 /// размеров и цветов, что настоящие (Controls.xaml, TaskbarWidget.xaml, FlyoutWindow.xaml, APP_CSS в player.js), с песней,
-/// которая сейчас играет: владелец просил видеть их «такими же, как сейчас в панели» (09.11.2026).
+/// которая сейчас играет: всё такое же, как сейчас на панели.
 /// </summary>
 public static class ButtonLayoutDrawings
 {
@@ -161,7 +161,6 @@ public static class ButtonLayoutDrawings
 
     // Подпись состояния над полосой панели: по центру, мелко.
     // Подписи состояний и «Убрано» у полки — один шрифт, размер и строка: высота 28 и отступ 10, как у шапки полки
-    // (просьба владельца 10.11.2026).
     private static TextBlock StateCaption(string text, bool top) => new()
     {
         Text = text,
@@ -200,11 +199,12 @@ public static class ButtonLayoutDrawings
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var progress = new SongProgress { Margin = new Thickness(-4, 0, -4, 0), Fraction = ProgressOf(state) };
-        progress.Show(look.Lava is null ? null : LavaSurface.Widget.Colors.Wax, look.Lava ?? 0, Ink(SystemTheme.IsTaskbarLight()), theme.Radius - edge.Left, TaskbarWidget.TextLeftDip);
+        progress.Show(look.Lava is null ? null : LavaSurface.Widget.Colors, look.Lava ?? 0, Ink(SystemTheme.IsTaskbarLight()), theme.Radius - edge.Left, TaskbarWidget.TextLeftDip);
         Grid.SetColumnSpan(progress, 2);
         grid.Children.Add(progress);
         grid.Children.Add(CoverBox(state, 32, theme.CoverRadius, 18, "CoverBack", new Thickness(0, 0, 9, 0)));
         var text = SongText(state, UiScale.Small, UiScale.Small, 1);
+        text.SizeChanged += (_, _) => progress.TextRight = TaskbarWidget.TextLeftDip + text.Children.Cast<UIElement>().Max(line => line.DesiredSize.Width);
         text.VerticalAlignment = VerticalAlignment.Top;
         text.Margin = new Thickness(0, TaskbarWidget.TextTopDip - edge.Top, theme.ContentInset * 2, 0);
         ((FrameworkElement)text.Children[1]).Margin = new Thickness(0, -1, 0, 0);
@@ -261,7 +261,7 @@ public static class ButtonLayoutDrawings
 
     // ---------- Всплывающий плеер ----------
 
-    // Конструктор «ряды и ячейки» (просьба владельца 09.11.2026): карточка плеера из рядов, каждый ряд в пунктирной рамке —
+    // Конструктор «ряды и ячейки»: карточка плеера из рядов, каждый ряд в пунктирной рамке —
     // в него бросают кнопки и части, крестик убирает ряд, «Добавить ряд» — новый снизу. Ряд рисует тот же RowPanel,
     // что и настоящий плеер, поэтому растяжки, крупная обложка и «таблетка» вокруг «играть» выглядят так же.
     private static FrameworkElement DrawFlyout(ButtonLayoutEditor e, EditorScene scene, AppSettings settings)
@@ -502,7 +502,7 @@ public static class ButtonLayoutDrawings
     // ---------- Окно программы ----------
 
     // Как сайт с нашими правилами APP_CSS: верхняя панель с поиском и панель плеера высотой 88 из трёх колонок.
-    // В натуральную величину, без середины страницы: уменьшенное целиком окно было мелким (просьба владельца 10.11.2026).
+    // В натуральную величину, без середины страницы: уменьшенное целиком окно было мелким.
     private static FrameworkElement DrawPage(ButtonLayoutEditor e, EditorScene scene, AppSettings settings)
     {
         var state = scene.State();
@@ -517,7 +517,7 @@ public static class ButtonLayoutDrawings
 
         var stage = new StackPanel();
         stage.Children.Add(StateCaption("Верх окна", top: false));
-        // Лава за стеклом окна — тем же кадром, что пойдёт в окно, с той же видимостью (просьба владельца 12.11.2026).
+        // Лава за стеклом окна — тем же кадром, что пойдёт в окно, с той же видимостью.
         Brush? lava = null;
         if (PageLava.Wanted(settings))
         {
@@ -532,7 +532,7 @@ public static class ButtonLayoutDrawings
     }
 
     // Полоса сайта в настоящую высоту: фон и рамка окна, скруглённые углы. Не помещается по ширине — уменьшается целиком,
-    // а не обрезается справа (владелец 12.11.2026: поиск и кнопки справа были срезаны). С лавой — её кадр под панелью
+    // а не обрезается справа (поиск и кнопки справа были срезаны). С лавой — её кадр под панелью
     // и полупрозрачная заливка панели, как в окне.
     private static FrameworkElement SiteStrip(FrameworkElement content, double height, Brush? lava, bool top)
     {

@@ -123,7 +123,7 @@
 
   // Строка очереди — одна песня. У многих внутри два варианта: песня и её клип, у каждого своё название и обложка. Сайт идёт
   // по строкам, а не по вариантам: у «Freeze» следующим элементом был её же клип «Jimmy Sax - Freeze (Official Video)», и виджет
-  // показывал чужую обложку, пока сайт не ответит (просьба владельца 01.11.2026).
+  // показывал чужую обложку, пока сайт не ответит.
   const QUEUE_ITEM = 'ytmusic-player-queue ytmusic-player-queue-item';
   const QUEUE_PAIR = 'ytmusic-playlist-panel-video-wrapper-renderer';
 
@@ -362,7 +362,7 @@
     const data = p && p.getVideoData ? p.getVideoData() : null;
     const artwork = md && md.artwork && md.artwork.length ? md.artwork[md.artwork.length - 1].src : '';
     const videoId = (data && data.video_id) || '';
-    // В очереди название полное: «Песня (feat. X)», плеер отдаёт его без «feat.» (просьба владельца 01.11.2026). И приходит оно
+    // В очереди название полное: «Песня (feat. X)», плеер отдаёт его без «feat.». И приходит оно
     // оттуда сразу, а не с задержкой, как данные плеера.
     const queued = [...document.querySelectorAll(QUEUE_ITEM)].find((i) => i.data && i.data.videoId === videoId);
     const facts = queued ? queueItemFacts(queued) : {};
@@ -752,7 +752,7 @@
     * { scrollbar-width: auto !important; scrollbar-color: auto !important; }
     html { scrollbar-width: none !important; }
     ::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
-    /* Внутренние полосы прокрутки не видны, пока курсор не над их блоком (правило владельца для всех окон). */
+    /* Внутренние полосы прокрутки не видны, пока курсор не над их блоком. */
     ::-webkit-scrollbar-thumb { background: transparent; border-radius: 4px; }
     *:hover::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.22); }
     ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.35) !important; }
@@ -760,8 +760,7 @@
     /* Главная и другие подборки (09.11.2026). Лента фильтров и ряды карточек листаются стрелками и колесом: полоса под ними
        не нужна, край ленты гаснет, пока за ним есть ещё. Обложки скруглены и приподнимаются при наведении, строки песен подсвечиваются. */
     ytmusic-chip-cloud-renderer #chips { scrollbar-width: none !important; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 56px), transparent); }
-    /* На главной и в подборках фильтры переносятся на следующую строку: в одну ленту последний обрывался на середине
-       (владелец, 09.11.2026). Отступ сверху был у каждого фильтра (40px), при переносе он раздвигал строки, теперь он у ленты. */
+    /* На главной и в подборках фильтры переносятся на следующую строку: в одну ленту последний обрывался на середине. Отступ сверху был у каждого фильтра (40px), при переносе он раздвигал строки, теперь он у ленты. */
     ytmusic-browse-response ytmusic-chip-cloud-renderer #chips {
       flex-wrap: wrap !important; overflow: visible !important; height: auto !important; gap: 8px;
       padding: 40px 0 8px !important; -webkit-mask-image: none !important;
@@ -781,7 +780,7 @@
     }
     ytmusic-search-box input { text-overflow: ellipsis; }
     /* Значки справа от поиска: к правому краю окна, одной высоты и по одной линии. Раньше они липли к поиску,
-       а аватар (26px среди кнопок по 40px) стоял ниже остальных (владелец, 09.11.2026). */
+       а аватар (26px среди кнопок по 40px) стоял ниже остальных. */
     ytmusic-nav-bar .right-content {
       margin-left: auto !important; flex: 0 0 auto !important; align-items: center !important;
       gap: 4px; padding: 0 24px 0 0 !important; box-sizing: border-box;
@@ -1427,7 +1426,7 @@
 
   // Кадры лавы за стеклом окна: только картинка PNG в data:, иначе сообщение пропускается.
   // Программа считает 12 кадров в секунду (больше — заметно дороже для процессора), а холст плавно переводит
-  // прошлый кадр в новый за время до следующего: капли движутся без рывков (просьба владельца 12.11.2026).
+  // прошлый кадр в новый за время до следующего: капли движутся без рывков.
   // Перерисовка не чаще 60 раз в секунду и только пока идёт переход: на паузе кадров нет, и холст стоит.
   const LAVA_FRAME = /^lava:(data:image\/png;base64,[A-Za-z0-9+/=]+)$/;
   const LAVA_DRAW_MS = 16;
@@ -1548,7 +1547,7 @@
       post({ type: 'command', name: 'reactDislike' });
       const p = player();
       const video = p ? p.querySelector('video') : null;
-      // Сайт включает следующую песню, даже если стояла пауза: пауза остаётся (просьба владельца 02.11.2026).
+      // Сайт включает следующую песню, даже если стояла пауза: пауза остаётся.
       if (video && video.paused) holdPauseThroughSwitch();
       // Сначала отметка до нажатия, затем дизлайк этой песни: сайт переключит её раньше, чем обновит кнопку.
       likeAtSwitch = null;
@@ -1559,7 +1558,7 @@
     }
   }, true);
 
-  // Сайт после дизлайка сам переключает песню, но владелец видел, что клип остался (01.11.2026). Если песня с дизлайком всё ещё
+  // Сайт после дизлайка сам переключает песню, но бывает, что клип остаётся (01.11.2026). Если песня с дизлайком всё ещё
   // играет, переключаем сами. Дизлайк успели отменить: песня остаётся.
   const DISLIKE_SKIP_WAIT_MS = 2500;
 

@@ -63,7 +63,7 @@ public sealed class TaskbarBars : TaskbarChildWindow
     private readonly BarsVisualizer _visualizer = new() { Height = 22, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _block;
     // Под полосками своя лава: картинка ровно в пиксели блока, без растяжения (растянутая картинка в кисти блока стоила треть ядра:
-    // окно полосок перерисовывается 60 раз в секунду). Шарики подпрыгивают под бас (просьба владельца 11.11.2026).
+    // окно полосок перерисовывается 60 раз в секунду). Шарики подпрыгивают под бас.
     private readonly Image _lavaLayer = new() { IsHitTestVisible = false, Stretch = Stretch.Fill };
     private readonly Border _lavaClip = new() { IsHitTestVisible = false };
     private readonly Grid _blockBody = new();
@@ -91,7 +91,7 @@ public sealed class TaskbarBars : TaskbarChildWindow
         (_glyph, _glyphBars) = DrippingBars();
         _pauseBadge = PauseBadge();
         // На мягком круглом пятне без края: за блоком плавают цвета обложки, и цветной значок на них почти терялся, а плашка
-        // с краем бросалась в глаза (просьбы владельца 01.11.2026).
+        // с краем бросалась в глаза.
         _collapsedGlyph = new Border
         {
             Padding = new Thickness(GlyphPlatePaddingDip),
@@ -159,7 +159,7 @@ public sealed class TaskbarBars : TaskbarChildWindow
             return;
         _reactionIcon.Data = (Geometry)FindResource(liked ? "Icon.Favorite" : "Icon.SentimentSad");
         _reactionIcon.Fill = liked ? HeartBrush : SadBrush;
-        // Владелец за секунду эффекта не замечал (01.11.2026): дольше, крупнее, блок вспыхивает цветом, сердце бьётся дважды.
+        // За секунду эффект не замечали: дольше, крупнее, блок вспыхивает цветом, сердце бьётся дважды.
         _reactionFlash.Background = _reactionIcon.Fill;
         var motion = SystemParameters.ClientAreaAnimation;
         if (_content is { } content)

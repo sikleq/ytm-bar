@@ -65,7 +65,7 @@ public static class TaskbarLayout
         if (chosen is not { } gap)
             return null;
 
-        // У трея виджет прижат к трею, в остальных промежутках — влево (к погоде), а не к «Пуску» (просьба владельца).
+        // У трея виджет прижат к трею, в остальных промежутках — влево (к погоде), а не к «Пуску».
         var width = Math.Min(preferredWidth, Usable(gap));
         var left = gap.Right == trayLeft ? gap.Right - TrayMargin - width : gap.Left + Margin;
         return new Span(left, left + width);

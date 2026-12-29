@@ -33,7 +33,11 @@ public sealed class DesignColorsTests
         return Color.FromRgb(Mix(top.R, bottom.R), Mix(top.G, bottom.G), Mix(top.B, bottom.B));
     }
 
-    // Худший случай: сплошной воск цвета самого текста. Белый на тёмной панели, чёрный (свои цвета) на светлой.
+    private static readonly LavaColors Orange = new(new Rgb(0xD9, 0x65, 0x2F), new Rgb(0xB3, 0x26, 0x2C), new Rgb(0x4D, 0x3C, 0x14), new Rgb(0x33, 0x29, 0x0F));
+    private static readonly LavaColors White = new(new Rgb(0xFF, 0xFF, 0xFF), new Rgb(0xF0, 0xF0, 0xF0), new Rgb(0x5D, 0x86, 0xAB), new Rgb(0x4A, 0x6A, 0x8A));
+    private static readonly LavaColors Black = new(new Rgb(0, 0, 0), new Rgb(0x10, 0x10, 0x10), new Rgb(0xFF, 0xFF, 0xFF), new Rgb(0xE0, 0xE0, 0xE0));
+
+    // Худший случай: под текстом сплошной цвет лампы, спорящий с текстом сильнее всех.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -41,16 +45,34 @@ public sealed class DesignColorsTests
     {
         var panel = light ? Color.FromRgb(0xE6, 0xE6, 0xE6) : Color.FromRgb(0x20, 0x20, 0x20);
         var ink = PopupInk.Ink(light);
-        var wax = light ? Colors.Black : Colors.White;
-        var shade = light ? Colors.White : Colors.Black;
-        for (var percent = 5; percent <= 100; percent += 5)
+        foreach (var lamp in new[] { Orange, White, Black })
         {
-            var lava = BlockLook.LavaOpacity(percent)!.Value;
-            var under = Over(shade, WidgetShade.Opacity(lava), Over(wax, lava, panel));
-            var text = Over(ink, WidgetShade.ArtistAlpha / 255.0, under);
+            var shade = Wpf(WidgetShade.Color(lamp, light));
+            for (var percent = 5; percent <= 100; percent += 5)
+            {
+                var lava = BlockLook.LavaOpacity(percent)!.Value;
+                foreach (var color in new[] { lamp.Wax, lamp.WaxCool, lamp.Liquid, lamp.Background })
+                {
+                    var under = Over(shade, WidgetShade.Opacity(lamp, lava, light), Over(Wpf(color), lava, panel));
+                    var text = Over(ink, WidgetShade.ArtistAlpha / 255.0, under);
 
-            Assert.True(Contrast(text, under) >= Readable, $"{percent} %: {Contrast(text, under):0.00}");
+                    Assert.True(Contrast(text, under) >= Readable, $"{percent} %: {Contrast(text, under):0.00}");
+                }
+            }
         }
+    }
+
+    private static Color Wpf(Rgb c) => Color.FromRgb(c.R, c.G, c.B);
+
+    // Под оранжевой лавой подложка была такой же чёрной, как под белой, и выглядела плашкой.
+    [Fact]
+    public void Shade_IsOnlyAsStrongAsTheLampNeeds()
+    {
+        var lava = BlockLook.LavaOpacity(70)!.Value;
+
+        Assert.InRange(WidgetShade.Opacity(Orange, lava, lightPanel: false), 0, 0.3);
+        Assert.True(WidgetShade.Opacity(White, lava, lightPanel: false) > WidgetShade.Opacity(Orange, lava, lightPanel: false));
+        Assert.NotEqual(new Rgb(0, 0, 0), WidgetShade.Color(Orange, lightPanel: false));
     }
 
     [Theory]
@@ -86,7 +108,7 @@ public sealed class DesignColorsTests
             progress.Show(null, 0, Colors.White, 9, TaskbarWidget.TextLeftDip);
             strip = progress.Line;
             stripGaps = progress.Gaps;
-            progress.Show(new Rgb(255, 120, 40), 0.7, Colors.White, 9, TaskbarWidget.TextLeftDip);
+            progress.Show(Orange, 0.7, Colors.White, 9, TaskbarWidget.TextLeftDip);
             lava = progress.Line;
             lavaGaps = progress.Gaps;
         });
@@ -99,15 +121,6 @@ public sealed class DesignColorsTests
         // Зона щелчка стоит по этим полям: без лавы за концом линии нажимать нечего, иначе песня заканчивалась.
         Assert.Equal((45, 10), stripGaps);
         Assert.Equal((0, 0), lavaGaps);
-    }
-
-    // Затемнение ровное везде, где строка видна целиком: у самого края длинное название гаснет само.
-    [Fact]
-    public void Shade_CoversTheWholeVisibleText()
-    {
-        const double block = 218, textRight = 208, marqueeFade = 14;
-
-        Assert.True(block * SongProgress.ShadeSolid >= textRight - marqueeFade);
     }
 
     [Fact]

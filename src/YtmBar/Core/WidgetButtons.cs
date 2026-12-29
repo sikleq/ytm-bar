@@ -7,7 +7,7 @@ namespace YtmBar.Core;
 public sealed record ButtonSet(IReadOnlyList<string> All, int ZoneCount, string DefaultText, bool Rows = false);
 
 /// <summary>
-/// Какие кнопки где стоят и в каком порядке (редактор во вкладке настроек, просьба владельца 09.11.2026).
+/// Какие кнопки где стоят и в каком порядке (редактор во вкладке настроек).
 /// Хранится строкой: части через «;», кнопки через «,», «|» — разделитель. Чего нет ни в одной части, то убрано.
 /// </summary>
 public sealed class ButtonLayout
@@ -147,7 +147,7 @@ public static class WidgetButtons
     public const string Play = "play";
     public const string Next = "next";
 
-    /// <summary>Как было до редактора. Лайк и дизлайк по краям: рядом их легко перепутать (просьба владельца 01.11.2026).</summary>
+    /// <summary>Как было до редактора. Лайк и дизлайк по краям: рядом их легко перепутать.</summary>
     public const string DefaultText = "like,|,mix,clip,copy,history,|,dislike;previous,play,next";
 
     public static readonly ButtonSet Set = new([Like, Mix, Clip, Copy, History, Dislike, Previous, Play, Next], 2, DefaultText);
@@ -158,7 +158,7 @@ public static class WidgetButtons
 }
 
 /// <summary>
-/// Всплывающий плеер собирается из рядов (конструктор «ряды и ячейки», просьба владельца 09.11.2026): в любом ряду любые кнопки
+/// Всплывающий плеер собирается из рядов (конструктор «ряды и ячейки»): в любом ряду любые кнопки
 /// и части — обложка, название, перемотка, фильтры микса — плюс разделители и растяжки. Обложка одна в ряду — крупная.
 /// </summary>
 public static class FlyoutButtons

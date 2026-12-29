@@ -133,7 +133,7 @@ public sealed class LavaLampTests
         Assert.True(Brightness(top) < Brightness(bottom));
     }
 
-    // Вокруг шаров нет ореола: жидкость рядом с воском не зависит от цвета воска (11.11.2026 владелец увидел лишний слой свечения).
+    // Вокруг шаров нет ореола: жидкость рядом с воском не зависит от цвета воска (он читался как лишний слой свечения).
     [Fact]
     public void Liquid_NextToWax_HasNoGlow()
     {

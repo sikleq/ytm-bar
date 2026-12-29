@@ -409,7 +409,7 @@ public partial class FlyoutWindow : Window
         CoverBrush.ImageSource = image;
     }
 
-    // Ползунок тянется с любого места дорожки, а не только за ручку: нажал и повёл (просьба владельца 01.11.2026).
+    // Ползунок тянется с любого места дорожки, а не только за ручку: нажал и повёл.
     private void OnSeekMouseDown(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;

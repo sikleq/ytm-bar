@@ -15,7 +15,6 @@ public sealed class MarqueeText : Panel
 {
     private const double FadeDip = 14;
     // Текст движется малыми долями пикселя: шаг в целый пиксель при 30 кадрах дёргался, стоило одному кадру опоздать
-    // (просьба владельца 01.11.2026).
     private const int FramesPerSecond = 60;
     private static readonly TimeSpan EdgeFade = TimeSpan.FromMilliseconds(400);
 

@@ -248,7 +248,7 @@ public sealed class SettingsSectionsTests
         Assert.Equal("Фиолетовый", colors.Children!.Single(o => o.Checked == true).Text);
     }
 
-    // Кружок «Под цвет обложки» — в цветах песни, что играет: в постоянных цветах владелец его не узнал (11.11.2026).
+    // Кружок «Под цвет обложки» — в цветах песни, что играет: в постоянных цветах его не узнать.
     [Fact]
     public void LavaCoverSwatch_ShowsTheCurrentCover()
     {
@@ -368,7 +368,7 @@ public sealed class SettingsSectionsTests
         Assert.DoesNotContain("Уменьшить", glass);
     }
 
-    // Размеры визуализатора в одной группе (просьба владельца 09.11.2026).
+    // Размеры визуализатора в одной группе.
     [Fact]
     public void Visualizer_SizesAreTogether()
     {
@@ -382,7 +382,7 @@ public sealed class SettingsSectionsTests
     private static List<string> Titles(AppSettings settings) =>
         Menu(settings).Sections().SelectMany(s => Flat(s.AllEntries)).Select(e => e.Text).ToList();
 
-    // Владелец просил всю настройку вида одним разделом (09.11.2026): четыре места частями, отдельных разделов у них нет.
+    // Вся настройка вида одним разделом: четыре места частями, отдельных разделов у них нет.
     [Fact]
     public void Sections_LookIsOneSectionWithFourParts()
     {
@@ -449,7 +449,7 @@ public sealed class SettingsSectionsTests
         Assert.All(Flat(section.Entries).Where(e => e.IsHotkey), e => Assert.False(e.Enabled));
     }
 
-    // Таймер сна — выпадающий список с готовыми и своими вариантами (просьба владельца 12.11.2026).
+    // Таймер сна — выпадающий список с готовыми и своими вариантами.
     [Fact]
     public void SleepTimer_IsADropdownWithCustomChoices()
     {
@@ -493,7 +493,7 @@ public sealed class SettingsSectionsTests
             YtmBar.Shell.EditorScene.Empty, new YtmBar.Shell.SleepControl(timer, () => "a"));
     }
 
-    // Ползунки вместо кнопок-вариантов: во вкладке у визуализатора и тем нет сегментов (просьба владельца 10.11.2026).
+    // Ползунки вместо кнопок-вариантов: во вкладке у визуализатора и тем нет сегментов.
     [Fact]
     public void Tab_HasSlidersInsteadOfSegments()
     {
@@ -538,7 +538,7 @@ public sealed class SettingsSectionsTests
         Assert.Contains(look.Parts![0].Entries[0].Children!, e => e.Text == "Заметность блока");
 
         Assert.True(themes.Choice);
-        // Стандартная — первая (просьба владельца 12.11.2026).
+        // Стандартная — первая.
         Assert.Equal(["Стандартная", "Стеклянная"], themes.Children!.Select(c => c.Text));
         Assert.Equal([true, false], themes.Children!.Select(c => c.Checked == true));
     }

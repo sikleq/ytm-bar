@@ -28,7 +28,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
 
     public const string PlaybackSectionTitle = "Воспроизведение";
 
-    /// <summary>Сочетания клавиш — своим разделом: 16 действий в общем списке «Воспроизведения» терялись (владелец, 12.11.2026).</summary>
+    /// <summary>Сочетания клавиш — своим разделом: 16 действий в общем списке «Воспроизведения» терялись.</summary>
     public const string HotkeysSectionTitle = "Горячие клавиши";
 
     /// <summary>Открыть меню у курсора (виджет). Меню собирается заново, чтобы галочки были свежими.</summary>
@@ -47,11 +47,11 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         var current = settings.Current;
         return
         [
-            // Вся настройка вида одним разделом (просьба владельца 09.11.2026): у каждого места свой рисунок и свои пункты.
+            // Вся настройка вида одним разделом: у каждого места свой рисунок и свои пункты.
             // Отдельного раздела «Оформление» нет: тема блоков настраивается у виджета, под его рисунком (просьба 09.11.2026).
             new SettingsSection(LookSectionTitle, [], Icon: "Icon.DashboardCustomize", Parts:
             [
-                // Блок громкости, перемотка и фильтры микса убираются перетаскиванием на полку, как кнопки (просьба владельца 09.11.2026).
+                // Блок громкости, перемотка и фильтры микса убираются перетаскиванием на полку, как кнопки.
                 // Под выбором темы показаны настройки только выбранной (в меню по правому щелчку — обеих).
                 new SettingsSection("Виджет",
                 [
@@ -110,7 +110,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
 
     public const string TraySettingsTitle = "Настройки";
 
-    /// <summary>Пункты меню трея. «Настройки» сразу открывают вкладку настроек, без подменю (просьба владельца 11.11.2026).</summary>
+    /// <summary>Пункты меню трея. «Настройки» сразу открывают вкладку настроек, без подменю.</summary>
     public IEnumerable<SettingsEntry> TrayEntries(IEnumerable<TrayItem> head) =>
         head.Select(h => h.Text == "-" ? Entry.Separator : new Entry(h.Text, Click: h.Click, Enabled: h.Enabled, Note: h.Note))
             .Append(Entry.Separator)
@@ -311,8 +311,8 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
             Toggle("Уменьшить", current.BarsCollapsed, s => s with { BarsCollapsed = !s.BarsCollapsed }),
         ];
 
-    // Во вкладке: стиль выбирают плитки, «Уменьшить» — кнопка в углу рисунка (BarsEditor). Размеры вместе, звук и эффекты вместе
-    // (просьба владельца 09.11.2026). Числа — ползунками (10.11.2026); ширина не больше свободного места на панели.
+    // Во вкладке: стиль выбирают плитки, «Уменьшить» — кнопка в углу рисунка (BarsEditor). Размеры вместе, звук и эффекты вместе.
+    // Числа — ползунками (10.11.2026); ширина не больше свободного места на панели.
     private IReadOnlyList<SettingsEntry> BarsViewEntries(AppSettings current)
     {
         var limit = Math.Max(Tuning.BarsWidth(current), Math.Min(Tuning.BarsWidthMax, barsWidthLimit?.Invoke() ?? Tuning.BarsWidthMax));
@@ -355,7 +355,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         var entries = new List<Entry>();
         if (underGlass)
         {
-            // Лава — дополнение к любой теме, своим выключателем у каждой (просьба владельца 12.11.2026). Выключена — других пунктов нет.
+            // Лава — дополнение к любой теме, своим выключателем у каждой. Выключена — других пунктов нет.
             var on = current.GlassWidgets ? current.GlassLava : current.StandardLava;
             entries.Add(Toggle("Лава под блоками на панели", on, s => s.GlassWidgets ? s with { GlassLava = !s.GlassLava } : s with { StandardLava = !s.StandardLava })
                 with { Note = "Капли воска медленно всплывают под виджетом, громкостью и визуализатором" });
@@ -383,7 +383,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
     }
 
     // Образец лампы: шарик воска на воде, сверху фон. «Из обложки» — в цветах песни, что играет сейчас: в постоянных цветах
-    // владелец его не узнал и спрашивал настройку «под цвет обложки» (11.11.2026).
+    // его не узнавали и искали настройку «под цвет обложки».
     private IReadOnlyList<Rgb> LavaSwatch(AppSettings current, LavaPalette palette)
     {
         var colors = palette switch
@@ -426,8 +426,8 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
             .ToList());
     }
 
-    // Тема — две карточки с рисунком блока в этой теме (просьба владельца 10.11.2026). Настройки каждой темы свои и не сбрасываются.
-    // Стандартная первой (просьба владельца 12.11.2026); лава — не часть темы, а дополнение к любой из них.
+    // Тема — две карточки с рисунком блока в этой теме. Настройки каждой темы свои и не сбрасываются.
+    // Стандартная первой; лава — не часть темы, а дополнение к любой из них.
     private Entry ThemeCards(AppSettings current) => new(ThemeChoiceTitle, Choice: true, Look: ChoiceLook.Cards, Children:
     [
         new Entry("Стандартная", !current.GlassWidgets, () => settings.Update(s => s with { GlassWidgets = false }),
@@ -535,7 +535,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         Toggle("Стекло в окне программы", current.GlassPage, s => s with { GlassPage = !s.GlassPage });
 
     // Под стеклом окна — лава виджета (её цвета и скорость в карточке «Лава» у виджета) или размытая обложка. Рисунок выше
-    // показывает, как это будет выглядеть (просьба владельца 12.11.2026).
+    // показывает, как это будет выглядеть.
     private IEnumerable<Entry> PageLavaEntries(AppSettings current)
     {
         var can = current is { GlassPage: true, GlassLava: true };
@@ -555,7 +555,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         CornersSlider(Tuning.Radius(current, false), (s, v) => s with { StandardRadius = v }),
     ];
 
-    // Скругление: радиус в пикселях, крайнее правое положение — капсула (просьба владельца 10.11.2026).
+    // Скругление: радиус в пикселях, крайнее правое положение — капсула.
     private Entry CornersSlider(double current, Func<AppSettings, double, AppSettings> set) =>
         Slider("Скругление углов", Tuning.RadiusMin, Tuning.RadiusCapsule, current, 1,
             v => v >= Tuning.RadiusCapsule ? "Капсула" : $"{v:0} пикс.", set);
@@ -574,7 +574,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         return group with { Children = [.. group.Children!, custom] };
     }
 
-    // Вкладка: цвет полос — кружки-образцы в цветах каждого варианта, «+» открывает свои цвета (просьба владельца 10.11.2026).
+    // Вкладка: цвет полос — кружки-образцы в цветах каждого варианта, «+» открывает свои цвета.
     private Entry ColorSwatches(AppSettings current)
     {
         var accent = SystemTheme.AccentColor();

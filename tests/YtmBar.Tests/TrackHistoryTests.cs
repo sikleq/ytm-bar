@@ -139,7 +139,7 @@ public sealed class TrackHistoryTests
         Assert.Empty(h.Items);
     }
 
-    // Запись владельца 02.11.2026: дизлайк, сайт включил следующую песню, на её кнопке ещё 1,5 с виден дизлайк.
+    // Настоящая запись 02.11.2026: дизлайк, сайт включил следующую песню, на её кнопке ещё 1,5 с виден дизлайк.
     [Fact]
     public void DislikeLeftOnNextSong_IsNotRecorded_AndUndoReturnsDislikedSong()
     {
@@ -187,7 +187,7 @@ public sealed class TrackHistoryTests
         var h = With(S(Song, LikeStatus.Indifferent), S(Song, LikeStatus.Like));
         h.Undo(h.Items[0].Id, S(Song, LikeStatus.Like), Now);
 
-        // Кнопка сайта так и не обновилась, через 10 с владелец сам снял отметку.
+        // Кнопка сайта так и не обновилась, через 10 с отметку сняли вручную.
         h.Observe(S(Song, LikeStatus.Indifferent), Now.AddSeconds(10));
 
         Assert.Equal(TrackActionKind.RemoveLike, h.Items[0].Kind);

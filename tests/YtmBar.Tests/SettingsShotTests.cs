@@ -10,7 +10,7 @@ using YtmBar.Shell;
 namespace YtmBar.Tests;
 
 /// <summary>
-/// Снимки вкладки настроек без экрана владельца: окно за краем экрана, картинка через RenderTargetBitmap.
+/// Снимки вкладки настроек без экрана: окно за краем экрана, картинка через RenderTargetBitmap.
 /// Запускается только с переменной YTMBAR_SHOT=&lt;папка&gt;: <c>dotnet test --filter SettingsShot</c>.
 /// </summary>
 public sealed class SettingsShotTests

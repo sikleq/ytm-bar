@@ -51,8 +51,8 @@ if ($process.ExitCode -eq 2) { throw 'Файл сборки изменился �
 if ($process.ExitCode -ne 0) { throw "Файл не заменён (код $($process.ExitCode))" }
 Remove-Item $staging -Recurse -Force
 
-# Через WMI, а не напрямую: запущенное из приложения Claude (пакет Microsoft Store) видело бы вместо настоящей
-# %LOCALAPPDATA%\YtmBar личную копию в пакете Claude — со своим входом и настройками (см. CLAUDE.md).
+# Через WMI, а не напрямую: запущенное из программы-пакета Microsoft Store видело бы вместо настоящей
+# %LOCALAPPDATA%\YtmBar личную копию пакета — со своим входом и настройками.
 # Сразу в трей, как при входе в Windows: через Проводник ключ --tray не передать, и после установки открывалось окно (11.11.2026).
 $started = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "cmd /c start `"`" `"$exe`" --tray" }
 if ($started.ReturnValue -ne 0) { Start-Process explorer.exe $exe }

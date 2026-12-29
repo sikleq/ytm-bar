@@ -156,7 +156,7 @@ public sealed class TaskbarHost
         return (widget, new PixelRect(area.Left, area.Top, area.Width, area.Height));
     }
 
-    /// <summary>Где поставить мини-экран клипа: у левого края над панелью (просьба владельца 01.11.2026), в экранных пикселях.</summary>
+    /// <summary>Где поставить мини-экран клипа: у левого края над панелью, в экранных пикселях.</summary>
     internal PixelRect? MiniScreenRect()
     {
         if (_snapshot is not { } snap)
