@@ -34,17 +34,14 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Bg" Background="{StaticResource HitTest}" CornerRadius="4">
-                        <Viewbox x:Name="Glyph" RenderTransformOrigin="0.5,0.5"
-                                 Width="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
-                                 Height="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}">
-                            <Viewbox.RenderTransform>
+                        <shell:Glyph x:Name="Glyph" RenderTransformOrigin="0.5,0.5" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                     Data="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
+                                     Fill="{TemplateBinding Foreground}"
+                                     Size="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}">
+                            <shell:Glyph.RenderTransform>
                                 <ScaleTransform x:Name="GlyphScale" ScaleX="1" ScaleY="1" />
-                            </Viewbox.RenderTransform>
-                            <Canvas Width="960" Height="960">
-                                <Path Data="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
-                                      Fill="{TemplateBinding Foreground}" />
-                            </Canvas>
-                        </Viewbox>
+                            </shell:Glyph.RenderTransform>
+                        </shell:Glyph>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
@@ -79,7 +76,7 @@
                             <Setter TargetName="Glyph" Property="Opacity" Value="0.8" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="Bg" Property="Opacity" Value="0.35" />
+                            <Setter TargetName="Bg" Property="Opacity" Value="0.45" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -148,7 +145,7 @@
                             <Setter TargetName="Glyph" Property="Opacity" Value="0.8" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="Bg" Property="Opacity" Value="0.35" />
+                            <Setter TargetName="Bg" Property="Opacity" Value="0.45" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -199,6 +196,9 @@
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Bg" Property="Opacity" Value="0.85" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Bg" Property="Opacity" Value="0.45" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

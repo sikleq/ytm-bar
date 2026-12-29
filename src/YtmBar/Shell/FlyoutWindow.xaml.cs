@@ -81,7 +81,7 @@ public partial class FlyoutWindow : Window
         SizeChanged += (_, e) =>
         {
             if (e.HeightChanged && IsVisible)
-                KeepBottomOnScreen(e.PreviousSize.Height, e.NewSize.Height);
+                WindowBottom.Keep(this, e.PreviousSize.Height, e.NewSize.Height);
         };
         ToolTipService.SetShowOnDisabled(ClipButton, true);
         ShowPin();
@@ -179,12 +179,11 @@ public partial class FlyoutWindow : Window
         if (ChipsScroll.Parent is RowPanel row)
             row.Visibility = row.Children.OfType<UIElement>().Any(c => c.Visibility == Visibility.Visible && c is not Border { Child: null }) ? Visibility.Visible : Visibility.Collapsed;
     }
-    private Border NewSeparator()
-    {
-        var separator = new Border { Width = 1, Height = 14, Margin = new Thickness(2, 0, 2, 0), Opacity = 0.45, VerticalAlignment = VerticalAlignment.Center };
-        separator.SetResourceReference(Border.BackgroundProperty, "FgSubtle");
-        return separator;
-    }
+
+    // Разделитель раскладки — промежуток: черты между соседними значками спорили с ними (макеты 29.12.2026).
+    private const double SeparatorGap = 8;
+
+    private static Border NewSeparator() => new() { Width = SeparatorGap };
 
     public void Attach(PlayerBridge player)
     {
@@ -224,32 +223,11 @@ public partial class FlyoutWindow : Window
                 .Select(s => new PixelRect(s.WorkingArea.Left, s.WorkingArea.Top, s.WorkingArea.Width, s.WorkingArea.Height));
             place = MiniPlacement.VisibleOr(place with { Left = savedLeft, Top = savedTop }, place, screens);
             // Место сохранено при другой высоте окна: фильтров микса могло стать больше.
-            place = MiniPlacement.InsideArea(place, WorkAreaOf(place));
+            place = MiniPlacement.InsideArea(place, WindowBottom.WorkAreaOf(place));
         }
         Native.SetWindowPos(hwnd, Native.HwndTopmost, place.Left, place.Top, w, h, Native.SwpShowWindow);
         Activate();
         AnimateShow();
-    }
-
-    private static PixelRect WorkAreaOf(PixelRect window)
-    {
-        var area = System.Windows.Forms.Screen.FromRectangle(
-            new System.Drawing.Rectangle(window.Left, window.Top, window.Width, window.Height)).WorkingArea;
-        return new PixelRect(area.Left, area.Top, area.Width, area.Height);
-    }
-
-    // Фильтры микса приходят и уходят при открытом окне. Окно стоит над панелью, поэтому растёт вверх, а не под панель.
-    private void KeepBottomOnScreen(double previousHeightDip, double newHeightDip)
-    {
-        var hwnd = new WindowInteropHelper(this).Handle;
-        if (!Native.GetWindowRect(hwnd, out var r))
-            return;
-        var scale = VisualTreeHelper.GetDpi(this).DpiScaleY;
-        // Высоту берём из раскладки: само окно в этот момент ещё старого размера.
-        var now = new PixelRect(r.Left, r.Top, r.Right - r.Left, (int)Math.Round(newHeightDip * scale));
-        var moved = MiniPlacement.KeepBottom(now, (int)Math.Round(previousHeightDip * scale));
-        moved = MiniPlacement.InsideArea(moved, WorkAreaOf(moved));
-        Native.SetWindowPos(hwnd, Native.HwndTopmost, moved.Left, moved.Top, moved.Width, moved.Height, Native.SwpShowWindow);
     }
 
     // Перетаскивание за пустые места карточки; кнопки и ползунки работают как обычно.
@@ -312,18 +290,7 @@ public partial class FlyoutWindow : Window
 
     public void ApplyInk(bool light)
     {
-        var ink = light ? Color.FromRgb(0x1A, 0x1A, 0x1A) : Colors.White;
-        SolidColorBrush Tint(byte alpha) => new(Color.FromArgb(alpha, ink.R, ink.G, ink.B));
-        Resources["Fg"] = new SolidColorBrush(ink);
-        Resources["FgSubtle"] = Tint(0xA6);
-        Resources["Block"] = Tint(0x14);
-        Resources["BlockHover"] = Tint(0x1F);
-        Resources["Hover"] = Tint(0x1F);
-        Resources["Pressed"] = Tint(0x12);
-        Resources["Track"] = Tint(0x33);
-        Resources["Edge"] = Tint(0x26);
-        Resources["OnAccent"] = new SolidColorBrush(light ? Colors.White : Color.FromRgb(0x14, 0x14, 0x14));
-        Resources["Surface"] = new SolidColorBrush(light ? Color.FromArgb(0xF2, 0xF3, 0xF3, 0xF3) : Color.FromArgb(0xF2, 0x1C, 0x1C, 0x1C));
+        PopupInk.Fill(Resources, light);
         // Эти кнопки берут цвет при показе состояния, а не из ресурсов: без этого булавка оставалась белой на белом.
         ShowPin();
         Apply(_state);
@@ -335,11 +302,13 @@ public partial class FlyoutWindow : Window
         _updating = true;
         try
         {
-            TitleText.Text = state.Title;
+            ShowHasTrack(state.HasTrack);
+            TitleText.Text = state.HasTrack ? state.Title : "Песня не выбрана";
             ArtistText.Text = state.Artist;
+            ArtistText.Visibility = state.HasTrack ? Visibility.Visible : Visibility.Collapsed;
             SetCover(state.Artwork);
-            PositionText.Text = TimeText.Format(state.Position);
-            DurationText.Text = TimeText.Format(state.Duration);
+            PositionText.Text = state.HasTrack ? TimeText.Format(state.Position) : "";
+            DurationText.Text = state.HasTrack ? TimeText.Format(state.Duration) : "";
             SeekSlider.Maximum = Math.Max(1, state.Duration);
             if (!_seeking && DateTime.UtcNow >= _seekHeldUntil)
                 SeekSlider.Value = Math.Min(state.Position, SeekSlider.Maximum);
@@ -369,7 +338,7 @@ public partial class FlyoutWindow : Window
             MixButton.Foreground = (Brush)FindResource(state.MixActive ? "Active" : "Fg");
             MixButton.ToolTip = state.MixActive ? "Выключить микс" : "Включить микс по этой песне";
             ClipButton.Content = FindResource(state.Mini ? "Icon.SmartDisplayFilled" : "Icon.SmartDisplay");
-            ClipButton.IsEnabled = state.HasVideo || state.Mini;
+            ClipButton.IsEnabled = (state.HasTrack && state.HasVideo) || state.Mini;
             ClipButton.ToolTip = !ClipButton.IsEnabled ? "У этого трека нет клипа"
                 : state.Mini ? "Скрыть клип" : "Показать клип над панелью";
             SetChips(state.MixChips);
@@ -378,6 +347,18 @@ public partial class FlyoutWindow : Window
         {
             _updating = false;
         }
+    }
+
+    // Без песни её кнопкам делать нечего: они бледные. Громкость, булавка и «открыть» работают всегда.
+    private void ShowHasTrack(bool hasTrack)
+    {
+        foreach (var control in new Control[] { LikeButton, DislikeButton, MixButton, ShuffleButton, PreviousButton, PlayPauseButton, NextButton, RepeatButton, CopyButton, SeekSlider })
+            control.IsEnabled = hasTrack;
+        // У пустой дорожки не видно и начала заливки: белая точка слева выглядела как позиция.
+        if (hasTrack)
+            SeekSlider.Resources.Remove("Fg");
+        else
+            SeekSlider.Resources["Fg"] = Brushes.Transparent;
     }
 
     // Кнопки фильтров пересобираются только когда набор или выбор изменился.

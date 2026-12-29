@@ -24,7 +24,7 @@ internal sealed class TrackToastWindow : Window
 
     private readonly Image _cover = new() { Width = 44, Height = 44, Stretch = Stretch.UniformToFill };
     private readonly TextBlock _title = new() { FontSize = UiScale.Body, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
-    private readonly TextBlock _artist = new() { FontSize = UiScale.Small, TextTrimming = TextTrimming.CharacterEllipsis, Opacity = 0.72 };
+    private readonly TextBlock _artist = new() { FontSize = UiScale.Small, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly DispatcherTimer _hide = new();
 
     public TrackToastWindow(Action open)
@@ -39,26 +39,30 @@ internal sealed class TrackToastWindow : Window
         SizeToContent = SizeToContent.Height;
         Width = WidthDip;
         Title = "YTM Bar: новая песня";
-        Foreground = (Brush)FindResource("MenuText");
+        PopupInk.Fill(Resources, SystemTheme.IsTaskbarLight());
+        SetResourceReference(ForegroundProperty, "Fg");
+        _artist.SetResourceReference(TextBlock.ForegroundProperty, "FgSubtle");
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), Children = { _title, _artist } };
         var row = new DockPanel();
-        var coverBox = new Border { CornerRadius = new CornerRadius(6), ClipToBounds = true, Child = _cover, Background = new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF)) };
-        coverBox.Loaded += (_, _) => coverBox.Clip = new RectangleGeometry(new Rect(0, 0, 44, 44), 6, 6);
+        var coverBox = new Border { CornerRadius = UiScale.Card, ClipToBounds = true, Child = _cover };
+        coverBox.SetResourceReference(Border.BackgroundProperty, "Block");
+        coverBox.Loaded += (_, _) => coverBox.Clip = new RectangleGeometry(new Rect(0, 0, 44, 44), UiScale.CardRadius, UiScale.CardRadius);
         DockPanel.SetDock(coverBox, Dock.Left);
         row.Children.Add(coverBox);
         row.Children.Add(text);
-        Content = new Border
+        var card = new Border
         {
-            Background = (Brush)FindResource("MenuSurface"),
-            BorderBrush = (Brush)FindResource("MenuEdge"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = UiScale.Card,
             Padding = new Thickness(10),
             Child = row,
             Cursor = System.Windows.Input.Cursors.Hand,
             ToolTip = "Открыть плеер",
         };
+        card.SetResourceReference(Border.BackgroundProperty, "Surface");
+        card.SetResourceReference(Border.BorderBrushProperty, "Edge");
+        Content = card;
         MouseLeftButtonUp += (_, _) =>
         {
             HideNow();
@@ -77,6 +81,8 @@ internal sealed class TrackToastWindow : Window
     /// <summary>Показать песню над виджетом на <paramref name="duration"/>; уже видна — обновить и продлить.</summary>
     public void ShowTrack(PlayerState state, PixelRect widget, PixelRect workArea, TimeSpan duration)
     {
+        // Тему панели могли сменить, пока карточка была скрыта.
+        PopupInk.Fill(Resources, SystemTheme.IsTaskbarLight());
         _title.Text = state.Title;
         _artist.Text = state.Artist;
         _cover.Source = Cover(state.Artwork);

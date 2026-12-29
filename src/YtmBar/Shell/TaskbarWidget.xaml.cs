@@ -31,7 +31,6 @@ public partial class TaskbarWidget : TaskbarChildWindow
     private readonly WidgetActions _actions;
     private static readonly Duration ProgressGlide = TimeSpan.FromSeconds(1);
     private const double ProgressMaxGlide = 0.05;
-    private double _blockRadius;
     private PlayerBridge? _player;
     private PlayerState _state = PlayerState.Empty;
     private string _coverUrl = "";
@@ -103,10 +102,11 @@ public partial class TaskbarWidget : TaskbarChildWindow
     {
         SolidColorBrush Tint(byte alpha) => new(Color.FromArgb(alpha, ink.R, ink.G, ink.B));
         Resources["Fg"] = new SolidColorBrush(ink);
-        Resources["FgSubtle"] = Tint(0xB3);
+        Resources["FgSubtle"] = Tint(WidgetShade.ArtistAlpha);
         Resources["Hover"] = Tint(0x1F);
         Resources["Pressed"] = Tint(0x12);
         Resources["CoverBack"] = Tint(0x33);
+        Resources["Active"] = new SolidColorBrush(PopupInk.Accent(light: ink.R < 0x80));
         Apply(_state);
     }
 
@@ -115,7 +115,7 @@ public partial class TaskbarWidget : TaskbarChildWindow
         _coverWait.Stop();
         TitleText.Stop();
         ArtistText.Stop();
-        ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        Progress.BeginAnimation(SongProgress.FractionProperty, null);
     }
 
     // Позиция приходит раз в секунду: линия доезжает до неё плавно. Перемотка и новая песня ставят сразу.
@@ -125,22 +125,17 @@ public partial class TaskbarWidget : TaskbarChildWindow
         if (_seeking || DateTime.UtcNow < _seekHeldUntil)
             return;
         var to = SeekPosition.Fraction(state.Position, state.Duration);
-        var from = ProgressScale.ScaleX;
+        var from = Progress.Fraction;
         if (state.Playing && to >= from && to - from < ProgressMaxGlide)
         {
             var glide = new DoubleAnimation(to, ProgressGlide);
-            var pixels = ProgressLayer.ActualWidth * VisualTreeHelper.GetDpi(this).DpiScaleX;
+            var pixels = Progress.Line.Width * VisualTreeHelper.GetDpi(this).DpiScaleX;
             Timeline.SetDesiredFrameRate(glide, SeekPosition.GlideFrames(to - from, pixels));
-            ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, glide);
+            Progress.BeginAnimation(SongProgress.FractionProperty, glide);
             return;
         }
-        ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        ProgressScale.ScaleX = to;
-    }
-
-    private void ClipProgress()
-    {
-        ProgressLayer.Clip = new RectangleGeometry(new Rect(0, 0, ProgressLayer.ActualWidth, ProgressLayer.ActualHeight), _blockRadius, _blockRadius);
+        Progress.BeginAnimation(SongProgress.FractionProperty, null);
+        Progress.Fraction = to;
     }
 
     /// <summary>Вид блоков по выбранной теме.</summary>
@@ -150,9 +145,8 @@ public partial class TaskbarWidget : TaskbarChildWindow
         Resources["BlockHover"] = look.BlockHover;
         var theme = look.Theme;
         var radius = new CornerRadius(theme.Radius);
-        _blockRadius = theme.Radius;
-        ClipProgress();
         var edge = new Thickness(look.Edge is null ? 0 : 1);
+        ShowProgressLook(look, edge.Left);
         foreach (var block in new[] { Info, ControlsBlock })
         {
             // Свой размер у каждого блока: лава под стеклом не растягивается (BlockLook.ForAspect).
@@ -168,7 +162,25 @@ public partial class TaskbarWidget : TaskbarChildWindow
         CoverBackBlock.CornerRadius = new CornerRadius(theme.CoverRadius);
         CoverImageBlock.CornerRadius = new CornerRadius(theme.CoverRadius);
         ControlsBlock.Padding = new Thickness(theme.ContentInset, 0, theme.ContentInset, 0);
-        TextPanel.Margin = new Thickness(0, 0, theme.ContentInset * 2, 0);
+        TextPanel.Margin = new Thickness(0, TextTopDip - edge.Top, theme.ContentInset * 2, 0);
+    }
+
+    /// <summary>Отступ текста от верха блока: снизу остаётся место для хода песни.</summary>
+    public const double TextTopDip = 3;
+    /// <summary>Где начинается название внутри блока: поле, обложка и зазор.</summary>
+    public const double TextLeftDip = 45;
+
+    // Поле блока слева и справа (Info.Padding).
+    private const double BlockPaddingDip = 4;
+
+    // Под блоком лава — ход песни показывает она, цветом своего воска; нет лавы — полоска под текстом.
+    private void ShowProgressLook(BlockLook look, double edge)
+    {
+        Rgb? wax = look.Lava is null ? null : LavaSurface.Widget.Colors.Wax;
+        Progress.Show(wax, look.Lava ?? 0, (Resources["Fg"] as SolidColorBrush)?.Color ?? Colors.White, look.Theme.Radius - edge, TextLeftDip);
+        // Зона щелчка — ровно под линией: без лавы низ обложки остаётся за «открыть плеер».
+        var gaps = Progress.Gaps;
+        SeekStrip.Margin = new Thickness(gaps.Left - BlockPaddingDip, 0, gaps.Right - BlockPaddingDip, 0);
     }
 
     private void SetCompact(bool compact)
@@ -411,9 +423,6 @@ public partial class TaskbarWidget : TaskbarChildWindow
 
     // Перемотка по линии прогресса (просьба владельца 09.11.2026): щелчок или протягивание по нижнему краю блока.
     private static readonly TimeSpan SeekHold = TimeSpan.FromSeconds(1.5);
-    private const double ProgressLineDip = 2;
-    private const double ProgressLineHoverDip = 4;
-    private const double SeekTrackOpacity = 0.35;
     private bool _seeking;
     private DateTime _seekHeldUntil;
     private ToolTip? _seekTip;
@@ -421,14 +430,13 @@ public partial class TaskbarWidget : TaskbarChildWindow
     private bool CanSeek => _state.HasTrack && _state.Duration > 0;
 
     private int SecondAt(MouseEventArgs e) =>
-        SeekPosition.SecondAt(e.GetPosition(ProgressLayer).X, ProgressLayer.ActualWidth, _state.Duration);
+        SeekPosition.SecondAt(e.GetPosition(Progress).X - Progress.Line.Left, Progress.Line.Width, _state.Duration);
 
     private void OnSeekEnter(object sender, MouseEventArgs e)
     {
         if (!CanSeek)
             return;
-        ProgressLine.Height = ProgressLineHoverDip;
-        ProgressTrack.Opacity = SeekTrackOpacity;
+        Progress.Hover = true;
         ShowSeekTip(e);
     }
 
@@ -436,8 +444,7 @@ public partial class TaskbarWidget : TaskbarChildWindow
     {
         if (_seeking)
             return;
-        ProgressLine.Height = ProgressLineDip;
-        ProgressTrack.Opacity = 0;
+        Progress.Hover = false;
         if (_seekTip is not null)
             _seekTip.IsOpen = false;
         _seekTip = null;
@@ -447,7 +454,7 @@ public partial class TaskbarWidget : TaskbarChildWindow
     {
         if (!CanSeek)
             return;
-        if (ProgressTrack.Opacity == 0)
+        if (!Progress.Hover)
             OnSeekEnter(sender, e);
         ShowSeekTip(e);
         if (_seeking)
@@ -490,8 +497,8 @@ public partial class TaskbarWidget : TaskbarChildWindow
 
     private void ShowSeekAt(int second)
     {
-        ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        ProgressScale.ScaleX = SeekPosition.Fraction(second, _state.Duration);
+        Progress.BeginAnimation(SongProgress.FractionProperty, null);
+        Progress.Fraction = SeekPosition.Fraction(second, _state.Duration);
     }
 
     // Время под курсором — над линией, едет вслед за мышью.
@@ -500,12 +507,12 @@ public partial class TaskbarWidget : TaskbarChildWindow
         var text = $"{TimeText.Format(SecondAt(e))} / {TimeText.Format(_state.Duration)}";
         _seekTip ??= new ToolTip
         {
-            PlacementTarget = ProgressLayer,
+            PlacementTarget = Progress,
             Placement = System.Windows.Controls.Primitives.PlacementMode.Top,
             IsOpen = true,
         };
         _seekTip.Content = text;
-        _seekTip.HorizontalOffset = e.GetPosition(ProgressLayer).X - ProgressLayer.ActualWidth / 2;
+        _seekTip.HorizontalOffset = e.GetPosition(Progress).X - Progress.ActualWidth / 2;
     }
 
     // Колесо мыши над виджетом: громкость на шаг из настроек.

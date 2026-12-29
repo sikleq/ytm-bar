@@ -9,13 +9,13 @@
     <!-- Стили кнопок и блоков — в Resources/Controls.xaml; здесь только цвета под тему панели (ApplyInk) -->
     <Window.Resources>
         <SolidColorBrush x:Key="Fg" Color="#FFFFFFFF" />
-        <SolidColorBrush x:Key="FgSubtle" Color="#B3FFFFFF" />
+        <SolidColorBrush x:Key="FgSubtle" Color="#E6FFFFFF" />
         <SolidColorBrush x:Key="Block" Color="#14FFFFFF" />
         <SolidColorBrush x:Key="BlockHover" Color="#1FFFFFFF" />
         <SolidColorBrush x:Key="Hover" Color="#1FFFFFFF" />
         <SolidColorBrush x:Key="Pressed" Color="#12FFFFFF" />
         <SolidColorBrush x:Key="CoverBack" Color="#33FFFFFF" />
-        <SolidColorBrush x:Key="Active" Color="#FFFF4E8C" />
+        <SolidColorBrush x:Key="Active" Color="#FF8B8CF8" />
     </Window.Resources>
 
     <Grid x:Name="Root" Margin="0,4" Background="{StaticResource HitTest}"
@@ -35,23 +35,25 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
+                <!-- Ход песни и затемнение под текстом: под обложкой и названием, во весь блок -->
+                <shell:SongProgress x:Name="Progress" Grid.ColumnSpan="2" Margin="-4,0" />
                 <Grid x:Name="Cover" Width="32" Height="32" Margin="0,0,9,0" Background="{StaticResource HitTest}" ToolTip="Открыть плеер"
                       MouseEnter="OnCoverMouseEnter" MouseLeave="OnCoverMouseLeave">
-                    <Border x:Name="CoverBackBlock" CornerRadius="5" Background="{DynamicResource CoverBack}">
+                    <Border x:Name="CoverBackBlock" CornerRadius="4" Background="{DynamicResource CoverBack}">
                         <Viewbox Width="18" Height="18">
                             <Canvas Width="960" Height="960">
                                 <Path Data="{StaticResource Icon.MusicNote}" Fill="{DynamicResource FgSubtle}" />
                             </Canvas>
                         </Viewbox>
                     </Border>
-                    <Border x:Name="CoverImageBlock" CornerRadius="5">
+                    <Border x:Name="CoverImageBlock" CornerRadius="4">
                         <Border.Background>
                             <ImageBrush x:Name="CoverBrush" Stretch="UniformToFill" />
                         </Border.Background>
                     </Border>
                     <!-- Обложка — постоянное место для щелчка «открыть плеер»: кнопки при наведении её не закрывают
                          (просьба владельца 09.11.2026: раньше приходилось целиться в уголки блока) -->
-                    <Border x:Name="CoverOpen" CornerRadius="5" Background="#8C000000" Opacity="0" IsHitTestVisible="False">
+                    <Border x:Name="CoverOpen" CornerRadius="4" Background="#8C000000" Opacity="0" IsHitTestVisible="False">
                         <Viewbox Width="16" Height="16">
                             <Canvas Width="960" Height="960">
                                 <Path Data="{StaticResource Icon.OpenInFull}" Fill="White" />
@@ -65,25 +67,14 @@
                         Background="{StaticResource HitTest}"
                         MouseEnter="OnSeekEnter" MouseLeave="OnSeekLeave" MouseMove="OnSeekMove"
                         MouseLeftButtonDown="OnSeekDown" MouseLeftButtonUp="OnSeekUp" LostMouseCapture="OnSeekCaptureLost" />
-                <StackPanel x:Name="TextPanel" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,4,0">
+                <StackPanel x:Name="TextPanel" Grid.Column="1" VerticalAlignment="Top" Margin="0,3,4,0">
                     <shell:MarqueeText x:Name="TitleText" TextElement.FontSize="12" TextElement.FontWeight="SemiBold"
                                        TextElement.Foreground="{DynamicResource Fg}" />
-                    <shell:MarqueeText x:Name="ArtistText" TextElement.FontSize="12" Margin="0,1,0,0"
+                    <shell:MarqueeText x:Name="ArtistText" TextElement.FontSize="12" Margin="0,-1,0,0"
                                        TextElement.Foreground="{DynamicResource FgSubtle}" />
                 </StackPanel>
             </Grid>
         </Border>
-
-        <!-- Прогресс песни: линия по нижнему краю блока 1, скруглённые углы её обрезают -->
-        <Grid x:Name="ProgressLayer" IsHitTestVisible="False">
-            <Border x:Name="ProgressTrack" Height="4" VerticalAlignment="Bottom" Background="{DynamicResource FgSubtle}" Opacity="0" />
-            <Border x:Name="ProgressLine" Height="2" VerticalAlignment="Bottom" Background="{DynamicResource Fg}" Opacity="0.85"
-                    RenderTransformOrigin="0,0.5">
-                <Border.RenderTransform>
-                    <ScaleTransform x:Name="ProgressScale" ScaleX="0" />
-                </Border.RenderTransform>
-            </Border>
-        </Grid>
 
         <!-- Блок 2: кнопки. Узкий виджет переносит вторые кнопки в блок 1 (видны при наведении, по центру) -->
         <Border x:Name="ControlsBlock" Grid.Column="2" Style="{StaticResource BlockArea}" Padding="2,0">

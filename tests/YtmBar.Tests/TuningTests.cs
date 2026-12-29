@@ -61,8 +61,8 @@ public sealed class TuningTests
         Assert.Equal(alpha, BlockTheme.From(new AppSettings { GlassWidgets = glass, GlassFill = old, StandardFill = old }).FillAlpha);
 
     [Theory]
-    [InlineData(CornerStyle.Small, 6, 5, 2)]
-    [InlineData(CornerStyle.Medium, 9, 6, 3)]
+    [InlineData(CornerStyle.Small, 6, 4, 2)]
+    [InlineData(CornerStyle.Medium, 9, 4, 3)]
     [InlineData(CornerStyle.Capsule, 20, 16, 6)]
     public void OldCorners_GiveTheSameRadii(CornerStyle old, double radius, double cover, double inset)
     {

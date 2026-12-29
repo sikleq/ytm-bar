@@ -82,8 +82,8 @@ public sealed class BarsEditor : UserControl
     {
         Text = text,
         FontSize = UiScale.Body,
-        Foreground = (Brush)FindResource("MenuTextSubtle"),
-        Margin = new Thickness(2, 4, 0, 8),
+        FontWeight = FontWeights.SemiBold,
+        Margin = new Thickness(0, 4, 0, 8),
     };
 
     private FrameworkElement Tile(BarsMode mode, string text, bool selected, Func<BarsMode, FrameworkElement?> preview, SettingsService settings)

@@ -18,6 +18,10 @@ public sealed class HistoryWindow : Window
     private const double CoverDip = 40;
     private const int CoverDecodePixels = 80;
     private const double GapDip = 8;
+    private const double RowDip = 56;
+    private const int RowsBeforeScroll = 8;
+    private const double BadgeDip = 20;
+    private const double ButtonDip = 116;
     // Щелчок по кнопке виджета сначала закрывает окно (оно теряет фокус), и он же открыл бы его снова.
     private static readonly TimeSpan ReopenGuard = TimeSpan.FromMilliseconds(250);
     private static HistoryWindow? _open;
@@ -30,6 +34,7 @@ public sealed class HistoryWindow : Window
     private readonly SettingsService _settings;
     private readonly Button _pin;
     private bool _closing;
+    private bool _light;
 
     private HistoryWindow(TrackHistory history, Func<int, Task> undo, SettingsService settings)
     {
@@ -40,19 +45,23 @@ public sealed class HistoryWindow : Window
         QuickTips.Attach(this);
         Icon = AppIcon.Image();
         Width = 420;
-        Height = 480;
+        // По строкам, до восьми; дальше прокрутка. Было 480 всегда, и под тремя строками пустовала половина окна.
+        SizeToContent = SizeToContent.Height;
+        Glyph.SetEven(this, true);
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
         ShowInTaskbar = false;
         Topmost = true;
-        Foreground = (Brush)FindResource("MenuText");
+        PopupInk.Fill(Resources, SystemTheme.IsTaskbarLight());
+        SetResourceReference(ForegroundProperty, "Fg");
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
-        Resources["Fg"] = Foreground;
-        Resources["Hover"] = new SolidColorBrush(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF));
-        Resources["Pressed"] = new SolidColorBrush(Color.FromArgb(0x12, 0xFF, 0xFF, 0xFF));
-        Resources["Active"] = new SolidColorBrush(Color.FromRgb(0xFF, 0x4E, 0x8C));
+        SizeChanged += (_, e) =>
+        {
+            if (e.HeightChanged && IsVisible)
+                WindowBottom.Keep(this, e.PreviousSize.Height, e.NewSize.Height);
+        };
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape)
@@ -113,7 +122,7 @@ public sealed class HistoryWindow : Window
     // Отступ вокруг карточки: под тень.
     private Grid Card()
     {
-        var header = new Grid { Margin = new Thickness(14, 8, 8, 4), Background = Brushes.Transparent };
+        var header = new Grid { Margin = new Thickness(12, 8, 8, 4), Background = Brushes.Transparent };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -121,6 +130,7 @@ public sealed class HistoryWindow : Window
         Grid.SetColumn(_pin, 1);
         header.Children.Add(_pin);
         var close = HeaderButton("Icon.Close", "Закрыть", Close);
+        close.Tag = 17.33;
         close.ToolTip = "Закрыть";
         Grid.SetColumn(close, 2);
         header.Children.Add(close);
@@ -130,22 +140,27 @@ public sealed class HistoryWindow : Window
 
         var panel = new DockPanel();
         panel.Children.Add(header);
-        panel.Children.Add(new ScrollViewer
+        var scroll = new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Padding = new Thickness(12, 0, 12, 8),
+            MaxHeight = RowsBeforeScroll * RowDip + 8,
             Content = _rows,
-        });
+        };
+        // Системная полоса прокрутки белая на любой теме; своя тонкая, видна при наведении.
+        scroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = FindResource("SettingsScrollBar");
+        panel.Children.Add(scroll);
         var root = new Grid { Margin = new Thickness(12) };
-        root.Children.Add(new Border
+        var card = new Border
         {
-            Background = (Brush)FindResource("MenuSurface"),
-            BorderBrush = (Brush)FindResource("MenuEdge"),
             BorderThickness = new Thickness(1),
             CornerRadius = UiScale.Card,
             Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 18, ShadowDepth = 4, Opacity = 0.45, Color = Colors.Black },
             Child = panel,
-        });
+        };
+        card.SetResourceReference(Border.BackgroundProperty, "Surface");
+        card.SetResourceReference(Border.BorderBrushProperty, "Edge");
+        root.Children.Add(card);
         return root;
     }
 
@@ -173,6 +188,10 @@ public sealed class HistoryWindow : Window
 
     private void Rebuild()
     {
+        // Закреплённое окно могло пережить смену темы панели: цвета берутся заново вместе со строками.
+        _light = SystemTheme.IsTaskbarLight();
+        PopupInk.Fill(Resources, _light);
+        ShowPin();
         _rows.Children.Clear();
         var items = _history.Items;
         if (items.Count == 0)
@@ -182,17 +201,17 @@ public sealed class HistoryWindow : Window
                 Text = "Пока пусто: здесь появятся отметки «нравится» и «не нравится» и переключённые песни.",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = (Brush)FindResource("MenuTextSubtle"),
-                Margin = new Thickness(4, 12, 4, 0),
+                Margin = new Thickness(0, 4, 0, 8),
             });
             return;
         }
         foreach (var action in items)
-            _rows.Children.Add(Row(action));
+            _rows.Children.Add(Row(action, first: _rows.Children.Count == 0));
     }
 
-    private Border Row(TrackAction action)
+    private Border Row(TrackAction action, bool first)
     {
-        var grid = new Grid { Margin = new Thickness(0, 6, 0, 6) };
+        var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -202,23 +221,56 @@ public sealed class HistoryWindow : Window
             Width = CoverDip,
             Height = CoverDip,
             CornerRadius = new CornerRadius(4),
-            Margin = new Thickness(0, 0, 10, 0),
             Background = CoverBrush(action.Artwork),
+        };
+        // Что сделали — значком на углу обложки, словами в подсказке: текст «Переключена» отнимал место у исполнителя.
+        var badge = new Border
+        {
+            Width = BadgeDip,
+            Height = BadgeDip,
+            CornerRadius = new CornerRadius(BadgeDip / 2),
+            Background = new SolidColorBrush(PopupInk.Surface(_light) with { A = 0xFF }),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(0, 0, -5, -5),
+            ToolTip = Describe(action.Kind),
+            Child = new Glyph
+            {
+                Size = 14.67,
+                Data = (Geometry)FindResource(BadgeIcon(action)),
+                Fill = (Brush)FindResource("Fg"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            },
+        };
+        System.Windows.Automation.AutomationProperties.SetName(badge, Describe(action.Kind));
+        var picture = new Grid
+        {
+            Width = CoverDip,
+            Height = CoverDip,
+            Margin = new Thickness(0, 0, 12, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { cover, badge },
         };
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(new TextBlock
         {
             Text = action.Title,
+            FontSize = UiScale.Small,
             FontWeight = FontWeights.SemiBold,
             TextTrimming = TextTrimming.CharacterEllipsis,
         });
-        text.Children.Add(new TextBlock
+        var time = new TextBlock { Text = $"{action.At:HH:mm}", FontSize = UiScale.Small, Foreground = (Brush)FindResource("FgSubtle"), Margin = new Thickness(0, 0, 10, 0) };
+        System.Windows.Documents.Typography.SetNumeralAlignment(time, FontNumeralAlignment.Tabular);
+        DockPanel.SetDock(time, Dock.Left);
+        var artist = new TextBlock
         {
-            Text = $"{action.At:HH:mm}  {Describe(action.Kind)}  {action.Artist}",
+            Text = action.Artist,
             FontSize = UiScale.Small,
-            Foreground = (Brush)FindResource("MenuTextSubtle"),
+            Foreground = (Brush)FindResource("FgSubtle"),
             TextTrimming = TextTrimming.CharacterEllipsis,
-        });
+        };
+        text.Children.Add(new DockPanel { Margin = new Thickness(0, 1, 0, 0), Children = { time, artist } });
         Grid.SetColumn(text, 1);
 
         UIElement right;
@@ -227,9 +279,12 @@ public sealed class HistoryWindow : Window
             right = new TextBlock
             {
                 Text = "Отменено",
+                Width = ButtonDip,
+                FontSize = UiScale.Small,
+                TextAlignment = TextAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
-                Foreground = (Brush)FindResource("MenuTextSubtle"),
-                Margin = new Thickness(10, 0, 4, 0),
+                Foreground = (Brush)FindResource("FgSubtle"),
+                Margin = new Thickness(10, 0, 0, 0),
             };
         }
         else
@@ -238,6 +293,9 @@ public sealed class HistoryWindow : Window
             {
                 Content = action.Kind == TrackActionKind.Switched ? "Включить снова" : "Отменить",
                 Style = (Style)FindResource("DarkButton"),
+                Width = ButtonDip,
+                Padding = new Thickness(0),
+                FontSize = UiScale.Small,
                 Margin = new Thickness(10, 0, 0, 0),
                 ToolTip = UndoHint(action),
             };
@@ -245,17 +303,27 @@ public sealed class HistoryWindow : Window
             right = button;
         }
         Grid.SetColumn(right, 2);
-        grid.Children.Add(cover);
+        grid.Children.Add(picture);
         grid.Children.Add(text);
         grid.Children.Add(right);
         return new Border
         {
             Child = grid,
-            BorderBrush = (Brush)FindResource("MenuEdge"),
-            BorderThickness = new Thickness(0, 0, 0, 1),
+            Height = RowDip,
+            BorderBrush = (Brush)FindResource("Edge"),
+            BorderThickness = new Thickness(0, first ? 0 : 1, 0, 0),
             Opacity = action.Undone ? 0.55 : 1,
         };
     }
+
+    // Снятая отметка — пустой палец той отметки, что была.
+    private static string BadgeIcon(TrackAction action) => action.Kind switch
+    {
+        TrackActionKind.Like => "Icon.ThumbUpFilled",
+        TrackActionKind.Dislike => "Icon.ThumbDownFilled",
+        TrackActionKind.RemoveLike => action.Before == LikeStatus.Dislike ? "Icon.ThumbDown" : "Icon.ThumbUp",
+        _ => "Icon.SkipNext",
+    };
 
     private static string Describe(TrackActionKind kind) => kind switch
     {

@@ -48,11 +48,11 @@ public sealed class TrayIcon : IDisposable
         var hasTrack = _state.HasTrack;
         _menu.ShowTrayMenu(
         [
-            new TrayItem(hasTrack ? _state.ToTrayText() : "Ничего не играет", Enabled: false),
+            hasTrack ? new TrayItem(_state.Title, Enabled: false, Note: _state.Artist.Length > 0 ? _state.Artist : null) : new TrayItem("Ничего не играет", Enabled: false),
             new TrayItem("-"),
             new TrayItem(_state.Playing ? "Пауза" : "Играть", async () => await Run(p => p.PlayPauseAsync()), hasTrack),
-            new TrayItem("Следующий", async () => await Run(p => p.NextAsync()), hasTrack),
-            new TrayItem("Предыдущий", async () => await Run(p => p.PreviousAsync()), hasTrack),
+            new TrayItem("Предыдущая песня", async () => await Run(p => p.PreviousAsync()), hasTrack),
+            new TrayItem("Следующая песня", async () => await Run(p => p.NextAsync()), hasTrack),
             new TrayItem(_state.MixActive ? "Выключить микс" : "Включить микс по этой песне",
                 async () => await Run(p => p.ToggleMixAsync()), hasTrack),
         ]);

@@ -309,6 +309,24 @@ public sealed class SettingsSectionsTests
         Assert.Contains(YtmBar.Shell.SettingsMenu.BarsStyles, s => s.Mode == BarsMode.Lava);
     }
 
+    // Низ меню виджета и трея один (макеты 29.12.2026); автозапуск — только во вкладке настроек.
+    [Fact]
+    public void WidgetAndTrayMenus_EndWithTheSameItems()
+    {
+        var store = new SettingsStore(TestFiles.File("menus"));
+        store.Save(new AppSettings());
+        var menu = new YtmBar.Shell.SettingsMenu(new SettingsService(store), () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, _ => null, YtmBar.Shell.EditorScene.Empty,
+            new YtmBar.Shell.SleepControl(new SleepTimer(), () => "a"));
+        string[] bottom = ["Таймер сна", "История действий", "Настройки", "Открыть YTM Bar", "Выход"];
+
+        var widget = menu.WidgetEntries().Select(e => e.Text).ToList();
+        var tray = menu.TrayEntries([new YtmBar.Shell.TrayItem("Песня", Enabled: false, Note: "Исполнитель")]).ToList();
+
+        Assert.Equal(["Визуализатор", "Оформление", "Блок громкости на панели", "Включать клип, а не трек", "-", .. bottom], widget);
+        Assert.Equal(["Песня", "-", .. bottom], tray.Select(e => e.Text));
+        Assert.Equal("Исполнитель", tray[0].Note);
+    }
+
     // ПКМ по значку в трее: «Настройки» — сразу вкладка, а не выпадающий список.
     [Fact]
     public void TrayMenu_SettingsOpensTheTab()
@@ -376,7 +394,7 @@ public sealed class SettingsSectionsTests
         Assert.DoesNotContain(sections, s => look.Parts!.Any(p => p.Title == s.Title));
         // Плеер настраивается только рисунком; у виджета под рисунком тема блоков, у окна — его стекло (просьба 09.11.2026).
         Assert.Empty(look.Parts![1].Entries);
-        Assert.Equal(YtmBar.Shell.SettingsMenu.ThemeChoiceTitle, look.Parts![0].Entries[0].Text);
+        Assert.Equal([YtmBar.Shell.SettingsMenu.ThemeGroupTitle, YtmBar.Shell.SettingsMenu.LavaTitle], look.Parts![0].Entries.Select(e => e.Text));
         Assert.Equal(["Стекло в окне программы", "Лава за стеклом, как у виджета"], Flat(look.Parts![2].Entries).Where(e => e.Checked is not null).Select(e => e.Text));
         Assert.DoesNotContain(sections, s => s.Title == "Оформление");
     }
@@ -515,7 +533,9 @@ public sealed class SettingsSectionsTests
     public void Choice_MarksCurrentOption()
     {
         var look = Menu(new AppSettings { GlassWidgets = false }).Sections().Single(s => s.Title == YtmBar.Shell.SettingsMenu.LookSectionTitle);
-        var themes = look.Parts![0].Entries[0];
+        var themes = look.Parts![0].Entries[0].Children![0];
+        // Ползунки выбранной темы — в той же карточке.
+        Assert.Contains(look.Parts![0].Entries[0].Children!, e => e.Text == "Заметность блока");
 
         Assert.True(themes.Choice);
         // Стандартная — первая (просьба владельца 12.11.2026).

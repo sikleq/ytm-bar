@@ -68,7 +68,7 @@ public sealed record BlockTheme(bool Glass, double Tint, double Fill, double Cor
     public double Radius => CornerRadius;
 
     /// <summary>Скругление обложки вторит блоку; в капсуле обложка почти круглая.</summary>
-    public double CoverRadius => Tuning.Lerp(CornerRadius, (Tuning.RadiusMin, 2), (6, 5), (9, 6), (Tuning.RadiusCapsule, 16));
+    public double CoverRadius => Tuning.Lerp(CornerRadius, (Tuning.RadiusMin, 2), (6, 4), (9, 4), (Tuning.RadiusCapsule, 16));
 
     /// <summary>Отступ кнопок и текста от края: на сильном скруглении они садились бы на дугу.</summary>
     public double ContentInset => Tuning.Lerp(CornerRadius, (Tuning.RadiusMin, 1), (6, 2), (9, 3), (Tuning.RadiusCapsule, 6));

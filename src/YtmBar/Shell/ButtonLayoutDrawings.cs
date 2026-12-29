@@ -108,13 +108,13 @@ public static class ButtonLayoutDrawings
         var panel = new StackPanel();
         var r = panel.Resources;
         r["Fg"] = Tint(ink, 0xFF);
-        r["FgSubtle"] = Tint(ink, 0xB3);
+        r["FgSubtle"] = Tint(ink, WidgetShade.ArtistAlpha);
         r["Hover"] = Tint(ink, 0x1F);
         r["Pressed"] = Tint(ink, 0x12);
         r["CoverBack"] = Tint(ink, 0x33);
         r["Block"] = look.Block;
         r["BlockHover"] = look.BlockHover;
-        r["Active"] = Tint(Color.FromRgb(0xFF, 0x4E, 0x8C), 0xFF);
+        r["Active"] = Tint(PopupInk.Accent(light), 0xFF);
         var stage = new StackPanel();
         if (compact)
             stage.Children.Add(StateCaption("На панели задач", top: false));
@@ -199,9 +199,15 @@ public static class ButtonLayoutDrawings
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var progress = new SongProgress { Margin = new Thickness(-4, 0, -4, 0), Fraction = ProgressOf(state) };
+        progress.Show(look.Lava is null ? null : LavaSurface.Widget.Colors.Wax, look.Lava ?? 0, Ink(SystemTheme.IsTaskbarLight()), theme.Radius - edge.Left, TaskbarWidget.TextLeftDip);
+        Grid.SetColumnSpan(progress, 2);
+        grid.Children.Add(progress);
         grid.Children.Add(CoverBox(state, 32, theme.CoverRadius, 18, "CoverBack", new Thickness(0, 0, 9, 0)));
         var text = SongText(state, UiScale.Small, UiScale.Small, 1);
-        text.Margin = new Thickness(0, 0, theme.ContentInset * 2, 0);
+        text.VerticalAlignment = VerticalAlignment.Top;
+        text.Margin = new Thickness(0, TaskbarWidget.TextTopDip - edge.Top, theme.ContentInset * 2, 0);
+        ((FrameworkElement)text.Children[1]).Margin = new Thickness(0, -1, 0, 0);
         Grid.SetColumn(text, 1);
         grid.Children.Add(text);
         if (compact && hovered)
@@ -212,9 +218,6 @@ public static class ButtonLayoutDrawings
             Grid.SetColumn(hover, 1);
             grid.Children.Add(hover);
         }
-        var progress = Progress(state, 2);
-        Grid.SetColumnSpan(progress, 2);
-        grid.Children.Add(progress);
         var info = new Border
         {
             Style = (Style)e.FindResource("HoverBlock"),
@@ -224,8 +227,6 @@ public static class ButtonLayoutDrawings
             Padding = new Thickness(4, 0, 4, 0),
             Child = grid,
         };
-        // Линия прогресса обрезана скруглёнными углами, как в настоящем виджете.
-        info.SizeChanged += (_, a) => info.Clip = new RectangleGeometry(new Rect(a.NewSize), theme.Radius, theme.Radius);
         root.Children.Add(info);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -266,21 +267,12 @@ public static class ButtonLayoutDrawings
     private static FrameworkElement DrawFlyout(ButtonLayoutEditor e, EditorScene scene, AppSettings settings)
     {
         var light = SystemTheme.IsTaskbarLight();
-        var ink = Ink(light);
         var state = scene.State();
         var panel = new StackPanel();
         var r = panel.Resources;
-        r["Fg"] = Tint(ink, 0xFF);
-        r["FgSubtle"] = Tint(ink, 0xA6);
-        r["Block"] = Tint(ink, 0x14);
-        r["BlockHover"] = Tint(ink, 0x1F);
-        r["Hover"] = Tint(ink, 0x1F);
-        r["Pressed"] = Tint(ink, 0x12);
-        r["Track"] = Tint(ink, 0x33);
-        r["Edge"] = Tint(ink, 0x26);
-        r["OnAccent"] = Tint(light ? Colors.White : Color.FromRgb(0x14, 0x14, 0x14), 0xFF);
-        r["Surface"] = Tint(light ? Color.FromRgb(0xF3, 0xF3, 0xF3) : Color.FromRgb(0x1C, 0x1C, 0x1C), 0xF2);
-        r["Active"] = Tint(Color.FromRgb(0xFF, 0x4E, 0x8C), 0xFF);
+        PopupInk.Fill(r, light);
+        // Значки одной высоты, как в настоящем плеере.
+        Glyph.SetEven(panel, true);
 
         var rows = new StackPanel();
         for (var i = 0; i < e.RowCount; i++)
@@ -439,7 +431,8 @@ public static class ButtonLayoutDrawings
         switch (id)
         {
             case ButtonLayout.Separator:
-                return Separator(14, 2, "FgSubtle", 0.45);
+                // В плеере это промежуток 8; здесь в нём бледная черта, чтобы его было видно и можно было взять.
+                return Separator(14, 3.5, "FgSubtle", 0.45);
             case ButtonLayout.Spacer:
                 return EditorSpacer();
             case FlyoutButtons.Cover:
@@ -462,14 +455,11 @@ public static class ButtonLayoutDrawings
                 var big = IconButton(e, "IconButton", e.IconOf(id));
                 big.Width = 36;
                 big.Height = 36;
-                big.Tag = 22.0;
+                big.Tag = 17.33;
                 big.Margin = new Thickness(4, 0, 4, 0);
                 return big;
             default:
-                var button = IconButton(e, "SmallIconButton", e.IconOf(id));
-                if (id == FlyoutButtons.Open)
-                    button.Tag = 18.0;
-                return button;
+                return IconButton(e, "SmallIconButton", e.IconOf(id));
         }
     }
 
@@ -777,19 +767,6 @@ public static class ButtonLayoutDrawings
         };
         artist.SetResourceReference(TextBlock.ForegroundProperty, "FgSubtle");
         return new StackPanel { VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Children = { title, artist } };
-    }
-
-    // Линия прогресса по нижнему краю блока названия.
-    private static Grid Progress(PlayerState state, double height)
-    {
-        var fraction = ProgressOf(state);
-        var grid = new Grid { Height = height, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(-4, 0, -4, 0), IsHitTestVisible = false };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(fraction, 0.001), GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(1 - fraction, 0.001), GridUnitType.Star) });
-        var line = new Border { Opacity = 0.85 };
-        line.SetResourceReference(Border.BackgroundProperty, "Fg");
-        grid.Children.Add(line);
-        return grid;
     }
 
     private static double ProgressOf(PlayerState state) =>

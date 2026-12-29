@@ -131,6 +131,7 @@ public partial class VolumePopupWindow : Window
 
     private void Place(PixelRect anchor, PixelRect workArea, bool activate)
     {
+        PopupInk.Fill(Resources, SystemTheme.IsTaskbarLight());
         ShowActivated = activate;
         Show();
         UpdateLayout();

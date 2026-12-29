@@ -24,7 +24,7 @@
   const MINI_CORNER_CLASS = 'ytm-bar-mini-corner';
   let miniOnTop = true;
   let miniOnTopButton = null;
-  const ACTIVE_COLOR = '#ff4e8c'; // включённая кнопка, как в окнах программы
+  const ACTIVE_COLOR = '#8b8cf8'; // включённая кнопка, как в окнах программы
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const $ = (sel) => document.querySelector(sel);
@@ -726,7 +726,7 @@
       .ytm-bar-bar-button svg, .ytm-bar-nav-button svg { transition: none; }
       .ytm-bar-bar-button:hover:not(:disabled) svg, .ytm-bar-nav-button:hover svg { transform: none; }
     }
-    .ytm-bar-bar-button.active { color: #ff4e8c; }
+    .ytm-bar-bar-button.active { color: #8b8cf8; }
     .ytm-bar-bar-button:disabled { opacity: 0.35; cursor: default; background: transparent; }
     .ytm-bar-bar-divider { width: 1px; height: 22px; flex: none; margin: 0 6px; background: rgba(255, 255, 255, 0.14); }
     /* Узкое окно: сначала уходит то, что есть ещё где-то, управление и название остаются. */

@@ -23,13 +23,13 @@ public sealed class BarsColorsWindow : Window
     private const double HandleHeightDip = 30;
     private const double ProfileWidthDip = 56;
     private const double ProfileHeightDip = 24;
-    private static readonly Brush ActiveEdge = new SolidColorBrush(Color.FromRgb(0xFF, 0x4E, 0x8C));
+    private static readonly Brush ActiveEdge = new SolidColorBrush(PopupInk.Accent(light: false));
     private static BarsColorsWindow? _open;
 
     private readonly SettingsService _settings;
     private ColorSpread _spread;
-    private readonly WrapPanel _swatches = new() { HorizontalAlignment = HorizontalAlignment.Center };
-    private readonly WrapPanel _profiles = new() { HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly WrapPanel _swatches = new() { Margin = new Thickness(-SwatchMarginDip, 0, -SwatchMarginDip, 0) };
+    private readonly WrapPanel _profiles = new();
     private readonly Border _preview = new() { Height = 22, CornerRadius = new CornerRadius(6), VerticalAlignment = VerticalAlignment.Center };
     private readonly Canvas _handles = new() { Width = ContentWidthDip, Height = HandleHeightDip };
     private int? _pressedSwatch;
@@ -64,6 +64,13 @@ public sealed class BarsColorsWindow : Window
 
         var save = DialogButton("Готово", Save);
         save.IsDefault = true;
+        // Главная кнопка залита фиолетовым; наведение и нажатие — его же оттенками.
+        save.Foreground = Brushes.White;
+        save.Resources["ButtonFill"] = new SolidColorBrush(Color.FromRgb(0x5B, 0x5B, 0xD6));
+        save.Resources["ButtonHover"] = new SolidColorBrush(Color.FromRgb(0x66, 0x66, 0xDE));
+        save.Resources["ButtonPressed"] = new SolidColorBrush(Color.FromRgb(0x4B, 0x4B, 0xC0));
+        var profilesTitle = new TextBlock { Text = "Профили", Margin = new Thickness(0, 6, 8, 0), Foreground = (Brush)FindResource("MenuTextSubtle") };
+        DockPanel.SetDock(profilesTitle, Dock.Left);
         Content = new StackPanel
         {
             Margin = new Thickness(18),
@@ -72,14 +79,7 @@ public sealed class BarsColorsWindow : Window
             {
                 new Grid { Margin = new Thickness(0, 0, 0, 10), Children = { _preview, _handles } },
                 _swatches,
-                new TextBlock
-                {
-                    Text = "Профили",
-                    Margin = new Thickness(0, 16, 0, 6),
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    Foreground = (Brush)FindResource("MenuTextSubtle"),
-                },
-                _profiles,
+                new DockPanel { Margin = new Thickness(0, 12, 0, 0), Children = { profilesTitle, _profiles } },
                 new StackPanel
                 {
                     Orientation = Orientation.Horizontal,

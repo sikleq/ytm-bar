@@ -22,7 +22,6 @@ public sealed class DesignScaleTests
     [Theory]
     [InlineData("SettingsSegment")]
     [InlineData("SettingsSwatch")]
-    [InlineData("SettingsToggleChip")]
     [InlineData("StageButton")]
     [InlineData("SettingsTab")]
     [InlineData("SettingsBack")]

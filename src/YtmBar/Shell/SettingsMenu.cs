@@ -33,10 +33,10 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
 
     /// <summary>Открыть меню у курсора (виджет). Меню собирается заново, чтобы галочки были свежими.</summary>
     public void ShowAtCursor() =>
-        Open(SettingsEntries()
-            .Append(Entry.Separator)
-            .Append(new Entry("Все настройки…", Click: showSettings))
-            .Concat(Footer().Skip(1)));
+        Open(WidgetEntries());
+
+    /// <summary>Меню виджета: частые настройки вида, ниже — общий с треем низ.</summary>
+    public IEnumerable<SettingsEntry> WidgetEntries() => SettingsEntries().Append(Entry.Separator).Concat(CommonEntries());
 
     /// <summary>Правый щелчок по полоскам: только их настройки.</summary>
     public void ShowBarsMenu() => Open(BarsEntries(settings.Current));
@@ -55,10 +55,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
                 // Под выбором темы показаны настройки только выбранной (в меню по правому щелчку — обеих).
                 new SettingsSection("Виджет",
                 [
-                    ThemeCards(current),
-                    current.GlassWidgets
-                        ? new Entry("Стеклянная тема", Children: GlassTabEntries(current))
-                        : new Entry("Стандартная тема", Children: StandardTabEntries(current)),
+                    new Entry(ThemeGroupTitle, Children: [ThemeCards(current), .. current.GlassWidgets ? GlassTabEntries(current) : StandardTabEntries(current)]),
                     LavaGroup(current, underGlass: true),
                 ], () => ButtonLayoutDrawings.Widget(settings, scene), Icon: "Icon.CallToAction"),
                 new SettingsSection("Всплывающий плеер", [], () => ButtonLayoutDrawings.Flyout(settings, scene), Icon: "Icon.PictureInPictureAlt"),
@@ -99,7 +96,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
                 ]),
                 new Entry("Настройки", Children:
                 [
-                    new Entry(ResetTitle, Click: ResetAll, Note: "Вход в аккаунт, последняя песня и автозапуск останутся"),
+                    new Entry(ResetTitle, Verb: "Вернуть", Click: ResetAll, Note: "Вход в аккаунт, последняя песня и автозапуск останутся"),
                 ]),
             ], Icon: "Icon.Info"),
         ];
@@ -115,15 +112,16 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
 
     /// <summary>Пункты меню трея. «Настройки» сразу открывают вкладку настроек, без подменю (просьба владельца 11.11.2026).</summary>
     public IEnumerable<SettingsEntry> TrayEntries(IEnumerable<TrayItem> head) =>
-        head.Select(h => h.Text == "-" ? Entry.Separator : new Entry(h.Text, Click: h.Click, Enabled: h.Enabled))
+        head.Select(h => h.Text == "-" ? Entry.Separator : new Entry(h.Text, Click: h.Click, Enabled: h.Enabled, Note: h.Note))
             .Append(Entry.Separator)
-            .Append(new Entry(TraySettingsTitle, Click: showSettings))
-            .Concat(Footer().Skip(1));
+            .Concat(CommonEntries());
 
-    private IEnumerable<Entry> Footer() =>
+    // Низ обоих меню одинаковый: то же место для тех же пунктов (макеты 29.12.2026).
+    private IEnumerable<Entry> CommonEntries() =>
     [
-        Entry.Separator,
-        new Entry("История действий…", Click: showHistory),
+        .. SleepMenuEntries(),
+        new Entry("История действий", Click: showHistory),
+        new Entry(TraySettingsTitle, Click: showSettings),
         new Entry("Открыть YTM Bar", Click: showWindow),
         new Entry("Выход", Click: exitApp),
     ];
@@ -136,6 +134,7 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
             Placement = PlacementMode.MousePoint,
             StaysOpen = false,
         };
+        PopupInk.Fill(menu.Resources, SystemTheme.IsTaskbarLight());
         foreach (var entry in entries)
             menu.Items.Add(ToWpf(entry));
         menu.IsOpen = true;
@@ -152,12 +151,11 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         yield return ThemeGroup(current);
         yield return Toggle("Блок громкости на панели", current.ShowVolumeBlock, s => s with { ShowVolumeBlock = !s.ShowVolumeBlock });
         yield return Toggle("Включать клип, а не трек", current.ShowVideo, s => s with { ShowVideo = !s.ShowVideo });
-        foreach (var entry in SleepMenuEntries())
-            yield return entry;
-        yield return AutostartEntry(current);
     }
 
     public const string ThemeChoiceTitle = "Тема блоков на панели задач";
+    /// <summary>Карточка вкладки: выбор темы и ползунки выбранной.</summary>
+    public const string ThemeGroupTitle = "Тема блоков";
     public const string ResetTitle = "Вернуть все настройки по умолчанию";
 
     /// <summary>Страница программы на GitHub: ссылка внизу списка разделов вкладки.</summary>
@@ -234,9 +232,11 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
             SleepChoice.Minutes when timer.Remaining(now) is { } left => $"Пауза в {now + left:HH:mm}",
             SleepChoice.Tracks when timer.TracksLeft is 1 => "Пауза, когда закончится эта песня",
             SleepChoice.Tracks when timer.TracksLeft is { } n => $"Осталось песен: {n}",
-            _ => "Музыка встанет на паузу сама. После перезапуска программы таймер выключен",
+            _ => null,
         };
-        var entries = new List<Entry> { new("Остановить музыку", Choice: true, Look: ChoiceLook.Dropdown, Note: status, Children: options) };
+        var entries = new List<Entry> { new("Остановить музыку", Choice: true, Look: ChoiceLook.Dropdown, Status: status,
+            Note: status is null ? "Музыка встанет на паузу сама. После перезапуска программы таймер выключен" : "После перезапуска программы таймер выключен",
+            Children: options) };
         if (custom)
         {
             entries.Add(new Entry("Через сколько минут", Number: new SettingsNumber(1, SleepTimer.MaxMinutes, current.SleepCustomMinutes, "мин", v =>
@@ -268,11 +268,11 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         var on = current.HotkeysEnabled;
         var list = new List<Entry>
         {
-            new("Сочетания клавиш", Wide: true, Children:
+            new("Сочетания клавиш", Children:
             [
                 Toggle("Работают в любой программе", on, s => s with { HotkeysEnabled = !s.HotkeysEnabled })
                     with { Note = "Даже когда окно закрыто или впереди игра. Щёлкните по клавише и нажмите новое сочетание: Backspace убирает его, Esc отменяет" },
-                new Entry("Вернуть все сочетания по умолчанию", Click: () => settings.Update(HotkeyMap.Reset)),
+                new Entry("Вернуть все сочетания по умолчанию", Verb: "Вернуть", Click: () => settings.Update(HotkeyMap.Reset)),
             ]),
         };
         foreach (var group in HotkeyMap.Actions.GroupBy(a => a.Group))
@@ -625,17 +625,21 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
         Func<AppSettings, double, AppSettings> set) =>
         new(text, Slider: new SettingsSlider(min, max, value, step, format, v => settings.Update(s => set(s, Math.Round(v, 2)))));
 
+    internal static string HeaderName(Entry entry) => entry.Note is null ? entry.Text : $"{entry.Text}, {entry.Note}";
+
     private static object ToWpf(Entry entry)
     {
         if (entry.IsSeparator)
             return new Separator { Style = (Style)Application.Current.FindResource("DarkSeparator") };
         var item = new MenuItem
         {
-            Header = entry.Text,
+            Header = entry.Note is null ? entry.Text : TwoLines(entry.Text, entry.Note),
             Style = (Style)Application.Current.FindResource("DarkMenuItem"),
             IsChecked = entry.Checked == true,
             IsEnabled = entry.Enabled,
         };
+        // Заголовок из двух строк — не текст: без имени экранный диктор молчал бы.
+        System.Windows.Automation.AutomationProperties.SetName(item, HeaderName(entry));
         if (entry.Click is { } click)
             item.Click += (_, _) => click();
         if (entry.Preview is { } preview)
@@ -644,16 +648,27 @@ public sealed class SettingsMenu(SettingsService settings, Action showWindow, Ac
             item.Items.Add(ToWpf(child));
         return item;
     }
+
+    // Песня в меню трея: название и под ним исполнитель, а не одна строка через тире.
+    private static StackPanel TwoLines(string title, string note)
+    {
+        const double maxWidth = 280;
+        var first = new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = maxWidth, HorizontalAlignment = HorizontalAlignment.Left };
+        first.SetResourceReference(TextBlock.ForegroundProperty, "MenuText");
+        var second = new TextBlock { Text = note, FontSize = UiScale.Small, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = maxWidth, HorizontalAlignment = HorizontalAlignment.Left };
+        second.SetResourceReference(TextBlock.ForegroundProperty, "MenuTextSubtle");
+        return new StackPanel { Children = { first, second } };
+    }
 }
 
 /// <summary>Пункт настроек. С <c>Choice</c> — выбор одного из вариантов; с <c>Checked</c> — переключатель; иначе действие.</summary>
-/// <c>Look</c> — как вкладка показывает выбор; <c>Wide</c> — карточка группы во всю ширину; <c>Note</c> — пояснение под пунктом;
+/// <c>Look</c> — как вкладка показывает выбор; <c>Verb</c> — надпись на кнопке действия; <c>Status</c> — что сейчас, рядом с выбором; <c>Note</c> — пояснение под пунктом;
 /// <c>Busy</c> — сочетание клавиш заняла другая программа; <c>Number</c> — поле числа.
 public sealed record SettingsEntry(string Text, bool? Checked = null, Action? Click = null, IReadOnlyList<SettingsEntry>? Children = null,
     bool Enabled = true, bool Choice = false, Func<FrameworkElement?>? Preview = null,
     string? Value = null, Action<string>? Capture = null,
     IReadOnlyList<Rgb>? Swatch = null, Rgb? Color = null, Action<Rgb>? PickColor = null, SettingsSlider? Slider = null,
-    ChoiceLook Look = ChoiceLook.Auto, bool Wide = false, string? Note = null, bool Busy = false, SettingsNumber? Number = null,
+    ChoiceLook Look = ChoiceLook.Auto, string? Verb = null, string? Status = null, string? Note = null, bool Busy = false, SettingsNumber? Number = null,
     bool Stripes = false, bool Plus = false)
 {
     /// <summary>Пункт-сочетание клавиш: <c>Value</c> — текущее («» — нет), <c>Capture</c> — записать новое.</summary>
@@ -695,4 +710,4 @@ public enum ChoiceLook
 public sealed record SleepControl(SleepTimer Timer, Func<string> VideoId);
 
 /// <summary>Пункт верхней части меню трея; текст «-» — разделитель.</summary>
-public sealed record TrayItem(string Text, Action? Click = null, bool Enabled = true);
+public sealed record TrayItem(string Text, Action? Click = null, bool Enabled = true, string? Note = null);
